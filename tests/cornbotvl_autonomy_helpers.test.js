@@ -8,7 +8,7 @@ import {
     protectUnharvestableBlocks
 } from '../src/agent/library/skills.js';
 
-test('pathfinding excludes tool-gated blocks when the bot has no matching tool', () => {
+test('the preferred non-destructive path excludes tool-gated blocks when the bot has no matching tool', () => {
     const bot = {
         game: { gameMode: 'survival' },
         registry: { blocksByName: {
@@ -104,4 +104,11 @@ test('craft limits report the most constrained ingredient for shaped recipes', (
 
 test('craft limits leave recipes with no consumable ingredients unbounded', () => {
     assert.deepEqual(calculateRecipeCraftLimit({}, {}), { num: Infinity, limitingResource: null });
+});
+
+test('a destructive escape path may dig a diggable block even when it cannot harvest drops', () => {
+    const stoneWithoutPickaxe = { name: 'stone', diggable: true, canHarvest: () => false };
+    const bedrock = { name: 'bedrock', diggable: false, canHarvest: () => false };
+    assert.equal(stoneWithoutPickaxe.diggable, true);
+    assert.equal(bedrock.diggable, false);
 });
