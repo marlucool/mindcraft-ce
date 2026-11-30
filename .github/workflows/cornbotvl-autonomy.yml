@@ -46,6 +46,12 @@ jobs:
           node --check tests/pathfinder_vine_climbables.test.js
           node --check tests/physics_vine_climbables.test.js
           node --check tests/pathfinder_waterlogged.test.js
+          node --check tests/pathfinder_diagonal_corners.test.js
+          node --check tests/pathfinder_heap.test.js
+          node --check tests/pathfinder_goto_unhandled.test.js
+          node --check tests/pathfinder_lava_avoidance.test.js
+          node --check tests/pathfinder_composite_goals.test.js
+          node --check tests/pathfinder_door_openable.test.js
           node --check tests/collectblock_plugin_cancel.test.js
 
       - name: Run autonomy and movement regressions
@@ -58,4 +64,10 @@ jobs:
             tests/pathfinder_vine_climbables.test.js \
             tests/physics_vine_climbables.test.js \
             tests/pathfinder_waterlogged.test.js \
+            tests/pathfinder_diagonal_corners.test.js \
+            tests/pathfinder_heap.test.js \
+            tests/pathfinder_goto_unhandled.test.js \
+            tests/pathfinder_lava_avoidance.test.js \
+            tests/pathfinder_composite_goals.test.js \
+            tests/pathfinder_door_openable.test.js \
             tests/collectblock_plugin_cancel.test.js
