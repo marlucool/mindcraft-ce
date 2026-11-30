@@ -81,7 +81,7 @@ test('self_preservation cancels a pathfinder goal and swims up when submerged', 
             goal: { type: 'task' },
             setGoal(goal) { this.goal = goal; },
         },
-        blockAt: position => ({ name: underwater ? 'water' : 'air', position }),
+        blockAt: position => ({ name: underwater && position.y > 56 ? 'water' : 'air', position }),
         clearControlStates() {},
         setControlState(control, enabled) {
             if (control !== 'jump') return;
