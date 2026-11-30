@@ -1,0 +1,61 @@
+name: CornBotVL autonomy regressions
+
+on:
+  pull_request:
+    paths:
+      - 'src/agent/**'
+      - 'patches/**'
+      - 'tests/**'
+      - '.github/workflows/cornbotvl-autonomy.yml'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches:
+      - fix/cornbotvl-autonomy-2026-11-30
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  movement-and-autonomy:
+    name: Node 22 movement and autonomy regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: npm
+
+      - name: Install locked dependencies and apply package patches
+        run: npm ci
+
+      - name: Check modified runtime and test syntax
+        run: |
+          node --check src/agent/library/skills.js
+          node --check src/agent/commands/actions.js
+          node --check src/agent/agent.js
+          node --check tests/cornbotvl_autonomy_helpers.test.js
+          node --check tests/pathfinder_water_exit.test.js
+          node --check tests/pathfinder_bamboo.test.js
+          node --check tests/pathfinder_vine_climbables.test.js
+          node --check tests/physics_vine_climbables.test.js
+          node --check tests/pathfinder_waterlogged.test.js
+          node --check tests/collectblock_plugin_cancel.test.js
+
+      - name: Run autonomy and movement regressions
+        run: |
+          node --test \
+            tests/cornbotvl_autonomy_helpers.test.js \
+            tests/pathfinder_water_exit.test.js \
+            tests/pathfinder_bamboo.test.js \
+            tests/pathfinder_patch_guards.test.js \
+            tests/pathfinder_vine_climbables.test.js \
+            tests/physics_vine_climbables.test.js \
+            tests/pathfinder_waterlogged.test.js \
+            tests/collectblock_plugin_cancel.test.js
