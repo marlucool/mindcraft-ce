@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
 import {
     calculateRecipeCraftLimit,
+    canContinuePathDig,
     findPlaceHerePosition,
     protectUnharvestableBlocks
 } from '../src/agent/library/skills.js';
@@ -109,6 +110,7 @@ test('craft limits leave recipes with no consumable ingredients unbounded', () =
 test('a destructive escape path may dig a diggable block even when it cannot harvest drops', () => {
     const stoneWithoutPickaxe = { name: 'stone', diggable: true, canHarvest: () => false };
     const bedrock = { name: 'bedrock', diggable: false, canHarvest: () => false };
-    assert.equal(stoneWithoutPickaxe.diggable, true);
-    assert.equal(bedrock.diggable, false);
+    assert.equal(canContinuePathDig(stoneWithoutPickaxe), true);
+    assert.equal(canContinuePathDig(bedrock), false);
+    assert.equal(canContinuePathDig(null), false);
 });
