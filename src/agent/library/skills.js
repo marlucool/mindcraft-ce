@@ -19,7 +19,7 @@ export function log(bot, message) {
 
 function reportActionProgress(bot, message) {
     if (actionContext(bot)?.signal.aborted) return;
-    bot.emit?.('action_progress', { message });
+    bot.emit?.('skill_progress', { message });
 }
 
 /**
