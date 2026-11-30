@@ -5,6 +5,9 @@ on:
     branches:
       - ai/cornbotvl-ce-migration
       - integration/cornbotvl-production-customizations
+  pull_request:
+    branches:
+      - integration/cornbotvl-production-customizations
   workflow_dispatch:
 
 permissions:
@@ -12,7 +15,7 @@ permissions:
 
 jobs:
   focused-regressions:
-    name: Focused navigation, physics and model regressions
+    name: Node 22 project unit and regression tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -65,8 +68,18 @@ jobs:
           node --check tests/integration/collect_live_test.mjs
           node --check tests/prompter_fallback.test.js
           node --check tests/spawn_safety.test.js
+          node --check tests/cornbotvl_autonomy_helpers.test.js
+          node --check tests/craft_recipe_fallback.test.js
+          node --check tests/pathfinder_composite_goals.test.js
+          node --check tests/pathfinder_door_openable.test.js
+          node --check tests/pathfinder_goto_unhandled.test.js
+          node --check tests/pathfinder_heap.test.js
+          node --check tests/pathfinder_lava_avoidance.test.js
+          node --check tests/pathfinder_water_exit.test.js
+          node --check tests/pathfinder_waterlogged.test.js
+          node --check tests/physics_vine_climbables.test.js
           node --check tests/task_validation.test.js
           node --check tests/agent_process_restart.test.js
 
-      - name: Run focused regression tests
-        run: node --test tests/collectblock_plugin_cancel.test.js tests/player_physics.test.js tests/pathfinder_vine_climbables.test.js tests/pathfinder_bamboo.test.js tests/pathfinder_diagonal_corners.test.js tests/goto_path_search.test.js tests/door_types.test.js tests/move_away.test.js tests/pathfinder_patch_guards.test.js tests/gpt_qwen_compat.test.js tests/prompter_fallback.test.js tests/startup_goal.test.js tests/chat_test_driver_safety.test.js tests/spawn_safety.test.js tests/task_validation.test.js tests/agent_process_restart.test.js
+      - name: Run all top-level unit and regression tests
+        run: node --test tests/*.test.js

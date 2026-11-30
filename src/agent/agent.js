@@ -248,21 +248,36 @@ export class Agent {
     }
 
     async recoverUnsafeSpawn(context = 'spawn') {
-        const result = await escapeSpawnWater(this.bot, {
-            timeoutMs: 8000,
-            pollIntervalMs: 100
-        });
+        // The spawn event and self-preservation mode can observe the same unsafe
+        // position. Share one recovery operation so they never fight over controls.
+        if (this._spawnRecoveryPromise) return this._spawnRecoveryPromise;
 
-        if (result.recovered) {
-            const pos = this.bot.entity.position;
-            console.warn(
-                '[spawn-safety] ' + this.name + ' surfaced during ' + context
-                + ' after ' + result.elapsedMs + 'ms at '
-                + '(' + pos.x.toFixed(1) + ', ' + pos.y.toFixed(1) + ', ' + pos.z.toFixed(1) + ').'
-            );
+        const recovery = (async () => {
+            const result = await escapeSpawnWater(this.bot, {
+                timeoutMs: 8000,
+                pollIntervalMs: 100
+            });
+
+            if (result.recovered) {
+                const pos = this.bot.entity.position;
+                console.warn(
+                    '[spawn-safety] ' + this.name + ' surfaced during ' + context
+                    + ' after ' + result.elapsedMs + 'ms at '
+                    + '(' + pos.x.toFixed(1) + ', ' + pos.y.toFixed(1) + ', ' + pos.z.toFixed(1) + ').'
+                );
+            }
+
+            return result;
+        })();
+
+        this._spawnRecoveryPromise = recovery;
+        try {
+            return await recovery;
+        } finally {
+            if (this._spawnRecoveryPromise === recovery) {
+                this._spawnRecoveryPromise = null;
+            }
         }
-
-        return result;
     }
 
     checkAllPlayersPresent() {

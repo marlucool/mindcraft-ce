@@ -3,6 +3,7 @@ import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
+import { isUnderwaterSpawn } from '../utils/spawn_safety.js';
 
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
@@ -35,11 +36,12 @@ const modes_list = [
             let blockAbove = bot.blockAt(bot.entity.position.offset(0, 1, 0));
             if (!block) block = {name: 'air'}; // hacky fix when blocks are not loaded
             if (!blockAbove) blockAbove = {name: 'air'};
-            if (blockAbove.name === 'water') {
-                // does not call execute so does not interrupt other actions
-                if (!bot.pathfinder.goal) {
-                    bot.setControlState('jump', true);
-                }
+            if (isUnderwaterSpawn(bot)) {
+                // Clear stale pathfinder goals before swimming. The Agent method
+                // shares an in-flight recovery promise with the spawn event handler.
+                execute(this, agent, async () => {
+                    await agent.recoverUnsafeSpawn('self-preservation');
+                }, 0.25);
             }
             else if (this.fall_blocks.some(name => blockAbove.name.includes(name))) {
                 execute(this, agent, async () => {
@@ -282,8 +284,10 @@ const modes_list = [
             if (world.shouldPlaceTorch(agent.bot)) {
                 if (Date.now() - this.last_place < this.cooldown * 1000) return;
                 execute(this, agent, async () => {
-                    const pos = agent.bot.entity.position;
-                    await skills.placeBlock(agent.bot, 'torch', pos.x, pos.y, pos.z, 'bottom', true);
+                    const pos = skills.findPlaceHerePosition(agent.bot);
+                    if (pos) {
+                        await skills.placeBlock(agent.bot, 'torch', pos.x, pos.y, pos.z, 'bottom', true);
+                    }
                 });
                 this.last_place = Date.now();
             }
