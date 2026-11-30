@@ -100,6 +100,11 @@ export function calculateRecipeCraftLimit(inventory, requiredIngredients) {
     return { num, limitingResource };
 }
 
+export function canContinuePathDig(block) {
+    // Harvestability controls drops, not whether the block can be broken at all.
+    return Boolean(block?.diggable);
+}
+
 function recipeFitsInventory(inventory, recipe) {
     const required = mc.ingredientsFromPrismarineRecipe(recipe);
     return Object.entries(required).every(([itemName, count]) =>
@@ -110,7 +115,8 @@ function recipeFitsInventory(inventory, recipe) {
 async function autoLight(bot) {
     if (world.shouldPlaceTorch(bot)) {
         try {
-            const pos = world.getPosition(bot);
+            const pos = findPlaceHerePosition(bot);
+            if (!pos) return false;
             return await placeBlock(bot, 'torch', pos.x, pos.y, pos.z, 'bottom', true);
         } catch (err) {return false;}
     }
@@ -1429,7 +1435,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
             // canHarvest only determines whether a block drops items. A diggable
             // block can still be broken by hand, which is essential for a bot that
             // spawns trapped underground without a pickaxe.
-            if (!targetBlock.diggable) {
+            if (!canContinuePathDig(targetBlock)) {
                 log(bot, `Pathfinding stopped: ${targetBlock.name} cannot be dug.`);
                 bot.pathfinder.stop();
                 bot.stopDigging();
