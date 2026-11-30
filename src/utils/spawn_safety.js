@@ -52,12 +52,29 @@ export async function escapeSpawnWater(bot, {
     }
 
     const startedAt = Date.now();
-    bot.clearControlStates?.();
-    bot.setControlState('jump', true);
-
     try {
+        // A stale navigation goal can continually steer the bot underwater and
+        // suppress the jump input. Cancel it before taking direct swim control.
+        try {
+            bot.pathfinder?.setGoal?.(null);
+        } catch (error) {
+            console.warn('[spawn-safety] Could not clear the previous pathfinder goal:', error?.message || error);
+        }
+        bot.clearControlStates?.();
+
+        if (bot.interrupt_code) {
+            return { recovered: false, interrupted: true, elapsedMs: Date.now() - startedAt };
+        }
+        bot.setControlState('jump', true);
+
         while (Date.now() - startedAt < timeoutMs) {
+            if (bot.interrupt_code) {
+                return { recovered: false, interrupted: true, elapsedMs: Date.now() - startedAt };
+            }
             await wait(pollIntervalMs);
+            if (bot.interrupt_code) {
+                return { recovered: false, interrupted: true, elapsedMs: Date.now() - startedAt };
+            }
             if (!isUnderwaterSpawn(bot)) {
                 return { recovered: true, elapsedMs: Date.now() - startedAt };
             }
