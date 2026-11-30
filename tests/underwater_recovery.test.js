@@ -59,8 +59,8 @@ test('cancels the active path and swims until the head is clear', async () => {
 test('releases jump after a recovery timeout', async () => {
     const bot = makeBot({ headUnavailable: true });
     // Keep the simulated water state active until after the bounded attempt.
-    bot.setControlState = control => {
-        if (control === 'jump') bot.getJumpStates().push(true);
+    bot.setControlState = (control, enabled) => {
+        if (control === 'jump') bot.getJumpStates().push(enabled);
     };
     await assert.rejects(
         escapeSpawnWater(bot, { timeoutMs: 5, pollIntervalMs: 1 }),
