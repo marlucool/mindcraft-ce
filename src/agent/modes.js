@@ -35,7 +35,7 @@ const modes_list = [
             let blockAbove = bot.blockAt(bot.entity.position.offset(0, 1, 0));
             if (!block) block = {name: 'air'}; // hacky fix when blocks are not loaded
             if (!blockAbove) blockAbove = {name: 'air'};
-            if (block.name === 'water' || blockAbove.name === 'water') {
+            if (blockAbove.name === 'water') {
                 // A pathfinder goal can keep the bot submerged. Treat swimming to the surface as a
                 // self-preservation action so it can cancel that goal and take control of vertical movement.
                 execute(this, agent, async () => {
@@ -44,9 +44,8 @@ const modes_list = [
                     const deadline = Date.now() + 8000;
                     try {
                         while (!bot.interrupt_code && Date.now() < deadline) {
-                            const feet = bot.blockAt(bot.entity.position);
                             const head = bot.blockAt(bot.entity.position.offset(0, 1, 0));
-                            if (feet?.name !== 'water' && head?.name !== 'water') break;
+                            if (head?.name !== 'water') break;
                             bot.setControlState('jump', true);
                             await new Promise(resolve => setTimeout(resolve, 100));
                         }
