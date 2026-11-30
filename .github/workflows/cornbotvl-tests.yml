@@ -5,6 +5,9 @@ on:
     branches:
       - ai/cornbotvl-ce-migration
       - integration/cornbotvl-production-customizations
+  pull_request:
+    branches:
+      - integration/cornbotvl-production-customizations
   workflow_dispatch:
 
 permissions:
@@ -65,8 +68,10 @@ jobs:
           node --check tests/integration/collect_live_test.mjs
           node --check tests/prompter_fallback.test.js
           node --check tests/spawn_safety.test.js
+          node --check tests/cornbotvl_autonomy_helpers.test.js
+          node --check tests/craft_recipe_fallback.test.js
           node --check tests/task_validation.test.js
           node --check tests/agent_process_restart.test.js
 
       - name: Run focused regression tests
-        run: node --test tests/collectblock_plugin_cancel.test.js tests/player_physics.test.js tests/pathfinder_vine_climbables.test.js tests/pathfinder_bamboo.test.js tests/pathfinder_diagonal_corners.test.js tests/goto_path_search.test.js tests/door_types.test.js tests/move_away.test.js tests/pathfinder_patch_guards.test.js tests/gpt_qwen_compat.test.js tests/prompter_fallback.test.js tests/startup_goal.test.js tests/chat_test_driver_safety.test.js tests/spawn_safety.test.js tests/task_validation.test.js tests/agent_process_restart.test.js
+        run: node --test tests/collectblock_plugin_cancel.test.js tests/player_physics.test.js tests/pathfinder_vine_climbables.test.js tests/pathfinder_bamboo.test.js tests/pathfinder_diagonal_corners.test.js tests/goto_path_search.test.js tests/door_types.test.js tests/move_away.test.js tests/pathfinder_patch_guards.test.js tests/gpt_qwen_compat.test.js tests/prompter_fallback.test.js tests/startup_goal.test.js tests/chat_test_driver_safety.test.js tests/spawn_safety.test.js tests/cornbotvl_autonomy_helpers.test.js tests/craft_recipe_fallback.test.js tests/task_validation.test.js tests/agent_process_restart.test.js
