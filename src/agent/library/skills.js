@@ -76,6 +76,36 @@ export function log(bot, message) {
     bot.output += message + '\n';
 }
 
+/**
+ * Keep the preferred, minimally destructive route from selecting blocks that
+ * cannot be harvested with tools the bot actually has. The destructive fallback
+ * remains unrestricted so a trapped bot can still dig a way out by hand.
+ */
+export function protectUnharvestableBlocks(bot, movements) {
+    if (!movements?.blocksCantBreak?.add || bot.game?.gameMode === 'creative') return movements;
+
+    const availableTools = new Set((bot.inventory?.items?.() ?? []).map(item => item.type));
+    if (bot.heldItem?.type != null) availableTools.add(bot.heldItem.type);
+
+    for (const block of Object.values(bot.registry?.blocksByName ?? {})) {
+        if (!Number.isInteger(block?.id)) continue;
+        const requiredTools = Object.keys(block.harvestTools ?? {}).map(Number);
+        if (requiredTools.length === 0) continue;
+        if (!requiredTools.some(toolId => availableTools.has(toolId))) {
+            movements.blocksCantBreak.add(block.id);
+        }
+    }
+    return movements;
+}
+
+/**
+ * Harvestability determines drops, not whether a block can be dug at all.
+ * This lets destructive escape routes mine ordinary stone by hand.
+ */
+export function canContinuePathDig(block) {
+    return Boolean(block?.diggable);
+}
+
 async function autoLight(bot) {
     if (world.shouldPlaceTorch(bot)) {
         try {
@@ -1428,7 +1458,7 @@ export async function goToGoal(bot, goal) {
 
     if (bot.interrupt_code) return false;
 
-    const nonDestructiveMovements = new pf.Movements(bot);
+    const nonDestructiveMovements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
     const dontBreakBlocks = ['glass', 'glass_pane'];
     for (let block of dontBreakBlocks) {
         nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
@@ -1486,6 +1516,7 @@ function startDoorInterval(bot) {
 
 
     const doorCheckInterval = setInterval(() => {
+        if (bot.interrupt_code) return;
         const now = Date.now();
         if (bot.entity.position.distanceTo(prev_pos) >= 0.1) {
             stuck_time = 0;
@@ -1560,11 +1591,11 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
     }
     
     const checkDigProgress = () => {
+        if (bot.interrupt_code) return;
         if (bot.targetDigBlock) {
             const targetBlock = bot.targetDigBlock;
-            const itemId = bot.heldItem ? bot.heldItem.type : null;
-            if (!targetBlock.canHarvest(itemId)) {
-                log(bot, `Pathfinding stopped: Cannot break ${targetBlock.name} with current tools.`);
+            if (!canContinuePathDig(targetBlock)) {
+                log(bot, `Pathfinding stopped: ${targetBlock.name} cannot be dug.`);
                 bot.pathfinder.stop();
                 bot.stopDigging();
             }
