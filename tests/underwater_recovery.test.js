@@ -40,6 +40,13 @@ test('falls back to Mineflayer water state when the head block is not loaded', (
     assert.equal(isUnderwaterSpawn(bot), true);
 });
 
+test('recognises a bubble column as an underwater head block', () => {
+    const bot = makeBot();
+    bot.blockAt = () => ({ name: 'bubble_column' });
+    bot.entity.isInWater = false;
+    assert.equal(isUnderwaterSpawn(bot), true);
+});
+
 test('does not start recovery when the bot is already clear of water', async () => {
     const bot = makeBot({ submerged: false });
     assert.deepEqual(await escapeSpawnWater(bot), { recovered: false, elapsedMs: 0 });
@@ -73,4 +80,17 @@ test('releases jump after a recovery timeout', async () => {
 test('validates recovery timeout settings', async () => {
     const bot = makeBot();
     await assert.rejects(escapeSpawnWater(bot, { timeoutMs: 0 }), /must be positive/);
+});
+
+test('releases jump when the action is interrupted during recovery', async () => {
+    const bot = makeBot();
+    bot.setControlState = (control, enabled) => {
+        if (control !== 'jump') return;
+        bot.getJumpStates().push(enabled);
+        if (enabled) bot.interrupt_code = true;
+    };
+    bot.interrupt_code = false;
+    const result = await escapeSpawnWater(bot, { timeoutMs: 100, pollIntervalMs: 1 });
+    assert.equal(result.interrupted, true);
+    assert.deepEqual(bot.getJumpStates(), [true, false]);
 });
