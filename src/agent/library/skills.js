@@ -7,6 +7,71 @@ import settings from "../../../settings.js";
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
 
+// Cells that can safely be used as a placement destination. Never include solid blocks:
+// the placement helper must not destroy the bot's surroundings just to satisfy !placeHere.
+const PLACE_HERE_REPLACEABLE_BLOCKS = new Set([
+    'air', 'cave_air', 'void_air', 'water', 'lava', 'grass', 'short_grass',
+    'tall_grass', 'fern', 'dead_bush', 'snow', 'seagrass', 'tall_seagrass', 'fire'
+]);
+
+/** Choose a supported empty cell adjacent to the bot, never the cell under its feet. */
+export function findPlaceHerePosition(bot) {
+    const position = bot.entity?.position;
+    if (!position || typeof bot.blockAt !== 'function') return null;
+
+    const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0;
+    const forwardX = -Math.sin(yaw);
+    const forwardZ = Math.cos(yaw);
+    const forward = Math.abs(forwardX) > Math.abs(forwardZ)
+        ? { x: Math.sign(forwardX), z: 0 }
+        : { x: 0, z: Math.sign(forwardZ) || 1 };
+    const directions = [
+        forward,
+        { x: forward.z, z: -forward.x },
+        { x: -forward.z, z: forward.x },
+        { x: -forward.x, z: -forward.z }
+    ];
+
+    const x = Math.floor(position.x);
+    const y = Math.floor(position.y);
+    const z = Math.floor(position.z);
+
+    for (const direction of directions) {
+        const target = new Vec3(x + direction.x, y, z + direction.z);
+        const targetBlock = bot.blockAt(target);
+        if (!targetBlock || !PLACE_HERE_REPLACEABLE_BLOCKS.has(targetBlock.name)) continue;
+
+        const support = bot.blockAt(target.offset(0, -1, 0));
+        if (!support || PLACE_HERE_REPLACEABLE_BLOCKS.has(support.name) || support.boundingBox === 'empty') continue;
+        return target;
+    }
+    return null;
+}
+
+/** Calculate usable craft batches even when shapeless ingredients are encoded negatively. */
+export function calculateRecipeCraftLimit(inventory, requiredIngredients) {
+    let num = Infinity;
+    let limitingResource = null;
+    for (const [itemName, rawCount] of Object.entries(requiredIngredients ?? {})) {
+        const required = Math.abs(Number(rawCount));
+        if (!Number.isFinite(required) || required === 0) continue;
+        const available = Number(inventory?.[itemName]) || 0;
+        const possible = Math.floor(available / required);
+        if (possible < num) {
+            num = possible;
+            limitingResource = itemName;
+        }
+    }
+    return { num, limitingResource };
+}
+
+function recipeFitsInventory(inventory, recipe) {
+    const required = mc.ingredientsFromPrismarineRecipe(recipe);
+    return Object.entries(required).every(([itemName, count]) =>
+        (Number(inventory?.[itemName]) || 0) >= Math.abs(Number(count))
+    );
+}
+
 export function log(bot, message) {
     bot.output += message + '\n';
 }
@@ -14,7 +79,8 @@ export function log(bot, message) {
 async function autoLight(bot) {
     if (world.shouldPlaceTorch(bot)) {
         try {
-            const pos = world.getPosition(bot);
+            const pos = findPlaceHerePosition(bot);
+            if (!pos) return false;
             return await placeBlock(bot, 'torch', pos.x, pos.y, pos.z, 'bottom', true);
         } catch (err) {return false;}
     }
@@ -133,36 +199,47 @@ export async function craftRecipe(bot, itemName, num=1) {
     /**
      * Attempt to craft the given item name from a recipe. May craft many items.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {string} itemName, the item name to craft.
-     * @returns {Promise<boolean>} true if the recipe was crafted, false otherwise.
-     * @example
-     * await skills.craftRecipe(bot, "stick");
-     **/
-    let placedTable = false;
-
-    // An item with no crafting recipe, or a name that is no item, gets null here, not an empty list.
+     * @param {string} itemName, item name to craft.
+     * @param {number} num, maximum number of recipe batches to craft.
+     * @returns {Promise<boolean>} true if crafting succeeded, otherwise false.
+     */
+    if (!Number.isInteger(num) || num < 1) {
+        log(bot, `Invalid number of ${itemName} to craft: ${num}.`);
+        return false;
+    }
     if (!mc.getItemCraftingRecipes(itemName)?.length) {
         log(bot, `${itemName} is either not an item, or it does not have a crafting recipe!`);
         return false;
     }
 
-    // get recipes that don't require a crafting table
-    let recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, null); 
-    let craftingTable = null;
+    const itemId = mc.getItemId(itemName);
     const craftingTableRange = 16;
-    placeTable: if (!recipes || recipes.length === 0) {
-        recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, true);
-        if(!recipes || recipes.length === 0) break placeTable; //Don't bother going to the table if we don't have the required resources.
+    let craftingTable = world.getNearestBlock(bot, 'crafting_table', craftingTableRange);
+    let placedTable = false;
+    const inventory = world.getInventoryCounts(bot);
 
-        // Look for crafting table
-        craftingTable = world.getNearestBlock(bot, 'crafting_table', craftingTableRange);
-        if (craftingTable === null){
+    // recipesFor filters against the bot's current inventory. If it returns no
+    // result, inspect recipesAll and check the signed ingredient counts ourselves.
+    const findCraftableRecipe = station => {
+        const available = bot.recipesFor(itemId, null, 1, station) ?? [];
+        if (available.length > 0) return available[0];
 
-            // Try to place crafting table
-            let hasTable = world.getInventoryCounts(bot)['crafting_table'] > 0;
-            if (hasTable) {
-                // Without a spot, or with a table that didn't go down, a table recipe can't be crafted.
-                let pos = world.getNearestFreeSpace(bot, 1, 6);
+        const all = bot.recipesAll?.(itemId, null, station) ?? [];
+        return all.find(recipe => recipeFitsInventory(inventory, recipe)) ?? null;
+    };
+
+    // First try a recipe that fits in the 2x2 inventory crafting grid.
+    let recipe = findCraftableRecipe(null);
+    if (!recipe) {
+        // A 3x3 recipe needs an existing or newly placed crafting table.
+        const tableRecipe = findCraftableRecipe(true);
+        if (tableRecipe) {
+            if (!craftingTable) {
+                if ((inventory.crafting_table ?? 0) <= 0) {
+                    log(bot, `Crafting ${itemName} requires a crafting table, and you do not have one.`);
+                    return false;
+                }
+                const pos = world.getNearestFreeSpace(bot, 1, 6);
                 if (!pos) {
                     log(bot, `Could not find a free space to place a crafting table for ${itemName}.`);
                     return false;
@@ -176,53 +253,68 @@ export async function craftRecipe(bot, itemName, num=1) {
                     log(bot, `Could not find the crafting table placed for ${itemName}.`);
                     return false;
                 }
-                recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
                 placedTable = true;
             }
-            else {
-                log(bot, `Crafting ${itemName} requires a crafting table.`)
-                return false;
-            }
-        }
-        else {
-            recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
+            recipe = findCraftableRecipe(craftingTable);
         }
     }
-    if (!recipes || recipes.length === 0) {
-        log(bot, `You do not have the resources to craft a ${itemName}. It requires: ${Object.entries(mc.getItemCraftingRecipes(itemName)[0][0]).map(([key, value]) => `${key}: ${value}`).join(', ')}.`);
-        if (placedTable) {
-            await collectBlock(bot, 'crafting_table', 1);
+
+    if (!recipe) {
+        const candidates = [
+            ...(bot.recipesAll?.(itemId, null, null) ?? []),
+            ...(bot.recipesAll?.(itemId, null, true) ?? [])
+        ];
+        const diagnosticRecipe = candidates[0] ?? null;
+        if (diagnosticRecipe) {
+            const requirements = mc.ingredientsFromPrismarineRecipe(diagnosticRecipe);
+            const missing = Object.entries(requirements)
+                .map(([name, amount]) => {
+                    const required = Math.abs(Number(amount));
+                    const available = Number(inventory[name]) || 0;
+                    return available < required ? `${name}: need ${required}, have ${available}` : null;
+                })
+                .filter(Boolean);
+            log(bot, missing.length
+                ? `You do not have the resources to craft ${itemName}. Missing: ${missing.join(', ')}.`
+                : `Could not resolve a usable recipe for ${itemName}; check the crafting station and Minecraft data version.`);
+        } else {
+            log(bot, `${itemName} is either not an item, or it does not have a crafting recipe.`);
         }
+        if (placedTable) await collectBlock(bot, 'crafting_table', 1);
         return false;
     }
-    
+
     if (craftingTable && bot.entity.position.distanceTo(craftingTable.position) > 4) {
         const reachedTable = await goToNearestBlock(bot, 'crafting_table', 4, craftingTableRange);
         if (!reachedTable) {
+            log(bot, `Could not reach the crafting table to craft ${itemName}.`);
             if (placedTable) await collectBlock(bot, 'crafting_table', 1);
-            log(bot, 'Could not reach the crafting table.');
             return false;
         }
     }
 
-    const recipe = recipes[0];
+    const requiredIngredients = mc.ingredientsFromPrismarineRecipe(recipe);
+    const craftLimit = calculateRecipeCraftLimit(inventory, requiredIngredients);
+    const craftCount = Math.min(craftLimit.num, num);
+    if (craftCount <= 0) {
+        log(bot, `No complete batch of ${itemName} can be crafted with the current inventory.`);
+        if (placedTable) await collectBlock(bot, 'crafting_table', 1);
+        return false;
+    }
+
     console.log('crafting...');
-    //Check that the agent has sufficient items to use the recipe `num` times.
-    const inventory = world.getInventoryCounts(bot); //Items in the agents inventory
-    const requiredIngredients = mc.ingredientsFromPrismarineRecipe(recipe); //Items required to use the recipe once.
-    const craftLimit = mc.calculateLimitingResource(inventory, requiredIngredients);
-    
-    await bot.craft(recipe, Math.min(craftLimit.num, num), craftingTable);
-    if(craftLimit.num<num) log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftLimit.num}. You now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
-    else log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
+    await bot.craft(recipe, craftCount === Infinity ? num : craftCount, craftingTable);
+    if (craftCount < num) {
+        log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftCount}. You now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
+    } else {
+        log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
+    }
     if (placedTable) {
         await collectBlock(bot, 'crafting_table', 1);
     }
 
-    //Equip any armor the bot may have crafted.
-    //There is probablly a more efficient method than checking the entire inventory but this is all mineflayer-armor-manager provides. :P
-    bot.armorManager.equipAll(); 
-
+    // Equip any armor the bot may have crafted.
+    bot.armorManager?.equipAll?.();
     return true;
 }
 
