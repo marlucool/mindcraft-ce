@@ -14,6 +14,10 @@ function makeBot({ headBlock = 'air', isInWater = false, onJump = null } = {}) {
         },
         oxygenLevel: 300,
         blockAt: () => ({ name: typeof headBlock === 'function' ? headBlock() : headBlock }),
+        pathfinder: {
+            goal: { name: 'stale-spawn-goal' },
+            setGoal(goal) { this.goal = goal; }
+        },
         clearControlStates() {},
         setControlState(control, state) {
             if (control === 'jump') {
@@ -40,7 +44,7 @@ test('uses Mineflayer water state when the head block is not available', () => {
     assert.equal(isUnderwaterSpawn(bot), true);
 });
 
-test('swims upward and releases jump after reaching air', async () => {
+test('clears a stale navigation goal before swimming and releases jump after reaching air', async () => {
     let headBlock = 'water';
     const bot = makeBot({
         headBlock: () => headBlock,
@@ -50,8 +54,23 @@ test('swims upward and releases jump after reaching air', async () => {
 
     const result = await escapeSpawnWater(bot, { timeoutMs: 200, pollIntervalMs: 5 });
     assert.equal(result.recovered, true);
+    assert.equal(bot.pathfinder.goal, null, 'the stale navigation goal is removed');
     assert.equal(bot.jumping, false);
     assert.ok(result.elapsedMs >= 0);
+});
+
+test('stops swimming when the action is interrupted and always releases jump', async () => {
+    const bot = makeBot({
+        headBlock: 'water',
+        isInWater: true,
+        onJump: state => { if (state) bot.interrupt_code = true; }
+    });
+
+    const result = await escapeSpawnWater(bot, { timeoutMs: 200, pollIntervalMs: 5 });
+    assert.equal(result.recovered, false);
+    assert.equal(result.interrupted, true);
+    assert.equal(bot.jumping, false);
+    assert.equal(bot.pathfinder.goal, null);
 });
 
 test('releases jump and reports failure when the bot cannot reach air', async () => {
