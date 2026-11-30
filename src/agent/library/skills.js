@@ -23,8 +23,9 @@ function reportActionProgress(bot, message) {
 }
 
 /**
- * Do not plan paths through blocks that require a tool the bot does not carry.
- * Include tools in inventory, not only the currently held item.
+ * Keep the non-destructive path search from choosing blocks that will not drop
+ * resources without the right tool. The destructive fallback remains unrestricted
+ * so a bot spawned inside stone can still dig its way out by hand if necessary.
  */
 export function protectUnharvestableBlocks(bot, movements) {
     if (!movements?.blocksCantBreak?.add || bot.game?.gameMode === 'creative') return movements;
@@ -1295,7 +1296,7 @@ export async function goToGoal(bot, goal) {
     nonDestructiveMovements.placeCost = 2;
     nonDestructiveMovements.digCost = 10;
 
-    const destructiveMovements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
+    const destructiveMovements = new pf.Movements(bot);
 
     let final_movements = destructiveMovements;
 
@@ -1425,11 +1426,11 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         if (bot.interrupt_code) return;
         if (bot.targetDigBlock) {
             const targetBlock = bot.targetDigBlock;
-            let bestTool = null;
-            try { bestTool = bot.pathfinder?.bestHarvestTool?.(targetBlock) ?? null; } catch {}
-            const itemId = bestTool?.type ?? bot.heldItem?.type ?? null;
-            if (!targetBlock.canHarvest(itemId)) {
-                log(bot, `Pathfinding stopped: Cannot break ${targetBlock.name} with current tools.`);
+            // canHarvest only determines whether a block drops items. A diggable
+            // block can still be broken by hand, which is essential for a bot that
+            // spawns trapped underground without a pickaxe.
+            if (!targetBlock.diggable) {
+                log(bot, `Pathfinding stopped: ${targetBlock.name} cannot be dug.`);
                 bot.pathfinder.stop();
                 bot.stopDigging();
             }
