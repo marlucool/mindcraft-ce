@@ -6,7 +6,7 @@ patched package, compare its upstream source before rebasing or removing the pat
 
 ## Pathfinder 2.4.5
 
-This is the latest published npm release checked on November 30, 2026. The patch
+This is the latest published npm release checked on November 25, 2026. The patch
 backports the following changes from PrismarineJS master:
 - [Water-containing blocks and waterlogged movement](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/384). Recognize water plants, bubble columns and waterlogged block states as liquid while preserving solid collision shapes and correct waypoint heights.
 - [A* heap ordering and composite-goal heuristic](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/369). Fix the final-child sift-down comparison and use the correct negative-infinity identity for `GoalCompositeAll`.
