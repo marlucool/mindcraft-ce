@@ -19,6 +19,16 @@
         "description": "The minecraft server port to connect to. -1 for auto-detect.",
         "default": 55916
     },
+    "mindserver_port": {
+        "type": "number",
+        "description": "Port for the MindServer that manages agents and hosts the UI.",
+        "default": 8080
+    },
+    "auto_open_ui": {
+        "type": "boolean",
+        "description": "Open the MindServer UI in a browser on startup.",
+        "default": false
+    },
     "auth": {
         "type": "string",
         "description": "The authentication method to use",
@@ -37,6 +47,13 @@
             "assistant",
             "creative",
             "god_mode"
+        ]
+    },
+    "profiles": {
+        "type": "array",
+        "description": "Profile files to load. Individual profiles override the base profile and settings.",
+        "default": [
+            "./andy.json"
         ]
     },
     "load_memory": {
@@ -109,6 +126,23 @@
         "description": "Whether to log all prompts to file. Can be very verbose.",
         "default": false
     },
+    "log_level": {
+        "type": "string",
+        "description": "Minimum log level for all modules.",
+        "default": "info",
+        "options": [
+            "debug",
+            "info",
+            "warn",
+            "error",
+            "none"
+        ]
+    },
+    "log_module_levels": {
+        "type": "object",
+        "description": "Per-module log level overrides, keyed by module name.",
+        "default": {}
+    },
     "show_command_syntax": {
         "type": "string",
         "description": "Whether to show \"full\" command syntax, \"shortened\" command syntax, or \"none\"",
@@ -143,6 +177,11 @@
         "type": "number",
         "description": "Number of minutes to allow code execution. -1 for no timeout",
         "default": -1
+    },
+    "block_place_delay": {
+        "type": "number",
+        "description": "Delay in milliseconds between block placements when using native actions.",
+        "default": 0
     },
     "task": {
         "type": "object",
@@ -279,6 +318,70 @@
     "model_pricing": {
         "type": "object",
         "default": {},
-        "description": "Optional input_per_million, output_per_million, cached_input_per_million USD pricing when usage has no cost."
+        "description": "Optional input_per_million, output_per_million, cached_input_per_million, cache_write_per_million USD pricing when usage has no cost."
+    },
+    "cartography_enabled": {
+        "type": "boolean",
+        "default": false,
+        "description": "Enable the optional Cartography map service and its terrain tools."
+    },
+    "cartography_service_url": {
+        "type": "string",
+        "default": "",
+        "description": "Cartography service base URL. Empty uses CARTOGRAPHY_SERVICE_URL, then http://127.0.0.1:8090."
+    },
+    "cartography_token": {
+        "type": "string",
+        "default": "",
+        "description": "Bearer token for the Cartography service, when it requires one."
+    },
+    "topography_perception": {
+        "type": "boolean",
+        "default": true,
+        "description": "Add the TOPOGRAPHY terrain block to prompts while Cartography is enabled."
+    },
+    "topography_seen_only": {
+        "type": "boolean",
+        "default": true,
+        "description": "Send the service the chunks this bot has loaded so unseen ground stays unexplored."
+    },
+    "topography_feed": {
+        "type": "string",
+        "default": "bot",
+        "description": "Chunk feed mode: bot forwards loaded chunks, off disables the feed.",
+        "options": [
+            "bot",
+            "off"
+        ]
+    },
+    "topography_debug": {
+        "type": "boolean",
+        "default": false,
+        "description": "Log Cartography request timing and failures."
+    },
+    "topography_far_line": {
+        "type": "boolean",
+        "default": true,
+        "description": "Include the far-features line from previously seen ground in the TOPOGRAPHY block."
+    },
+    "topography_max_chars": {
+        "type": "number",
+        "default": 1200,
+        "description": "Maximum characters for the TOPOGRAPHY prompt block."
+    },
+    "topography_render_chunks": {
+        "type": "number",
+        "default": 16,
+        "description": "Width in chunks of the TOPOGRAPHY window."
+    },
+    "topography_perception_materials": {
+        "type": "boolean",
+        "default": false,
+        "description": "Ask the service for material composition in perception responses."
+    },
+    "topography_perception_timeout_ms": {
+        "type": "number",
+        "default": 1500,
+        "description": "Timeout in milliseconds for one perception request."
     }
 }

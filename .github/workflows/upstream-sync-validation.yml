@@ -1,0 +1,40 @@
+name: Upstream sync validation
+
+on:
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - '**.js'
+      - '**.json'
+      - '**.xml'
+      - 'patches/**'
+      - '.github/workflows/upstream-sync-validation.yml'
+  push:
+    branches:
+      - sync/upstream-develop-2026-11-30
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-test-suite:
+    name: Install and run full repository test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run all automated tests
+        run: npm test
