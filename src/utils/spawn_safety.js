@@ -1,3 +1,5 @@
+import { withoutAction } from '../agent/action_context.js';
+
 const WATER_BLOCK_NAMES = new Set(['water', 'bubble_column']);
 
 function wait(ms) {
@@ -52,7 +54,9 @@ export async function escapeSpawnWater(bot, {
 
     try {
         while (Date.now() - startedAt < timeoutMs) {
+            if (bot.interrupt_code) return { recovered: false, interrupted: true, elapsedMs: Date.now() - startedAt };
             await wait(pollIntervalMs);
+            if (bot.interrupt_code) return { recovered: false, interrupted: true, elapsedMs: Date.now() - startedAt };
             if (!isUnderwaterSpawn(bot)) {
                 return { recovered: true, elapsedMs: Date.now() - startedAt };
             }
@@ -60,7 +64,7 @@ export async function escapeSpawnWater(bot, {
         throw new Error(`Bot remained underwater after ${timeoutMs}ms of upward swimming.`);
     } finally {
         try {
-            bot.setControlState('jump', false);
+            withoutAction(() => bot.setControlState('jump', false));
         } catch {
             // A disconnect may close the connection during cleanup; preserve the original result.
         }
