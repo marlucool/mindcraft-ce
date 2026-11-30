@@ -41,6 +41,7 @@ jobs:
           node --check src/agent/commands/actions.js
           node --check src/agent/agent.js
           node --check tests/cornbotvl_autonomy_helpers.test.js
+          node --check tests/craft_recipe_fallback.test.js
           node --check tests/pathfinder_water_exit.test.js
           node --check tests/pathfinder_bamboo.test.js
           node --check tests/pathfinder_vine_climbables.test.js
@@ -58,6 +59,7 @@ jobs:
         run: |
           node --test \
             tests/cornbotvl_autonomy_helpers.test.js \
+            tests/craft_recipe_fallback.test.js \
             tests/pathfinder_water_exit.test.js \
             tests/pathfinder_bamboo.test.js \
             tests/pathfinder_patch_guards.test.js \
