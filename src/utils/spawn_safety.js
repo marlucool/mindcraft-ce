@@ -48,11 +48,10 @@ export async function escapeSpawnWater(bot, {
     if (!isUnderwaterSpawn(bot)) return { recovered: false, elapsedMs: 0 };
 
     const startedAt = Date.now();
-    bot.pathfinder?.setGoal?.(null);
-    bot.clearControlStates?.();
-    bot.setControlState('jump', true);
-
     try {
+        bot.pathfinder?.setGoal?.(null);
+        bot.clearControlStates?.();
+        bot.setControlState('jump', true);
         while (Date.now() - startedAt < timeoutMs) {
             if (bot.interrupt_code) return { recovered: false, interrupted: true, elapsedMs: Date.now() - startedAt };
             await wait(pollIntervalMs);
