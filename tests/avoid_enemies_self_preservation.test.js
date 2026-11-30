@@ -67,3 +67,56 @@ test('an active retreat ignores generic low health and still lets fire or lava t
     }
     assert.equal(skills.isFleeing(bot), false);
 });
+
+
+test('self_preservation cancels a pathfinder goal and swims up when submerged', async () => {
+    let underwater = true;
+    const jumpStates = [];
+    const started = [];
+    let actionPromise;
+    const bot = {
+        output: '', interrupt_code: false, registry: minecraftData('1.21.6'),
+        entity: { position: new Vec3(0, 56, 0) },
+        pathfinder: {
+            goal: { type: 'task' },
+            setGoal(goal) { this.goal = goal; },
+        },
+        blockAt: position => ({ name: underwater ? 'water' : 'air', position }),
+        clearControlStates() {},
+        setControlState(control, enabled) {
+            if (control !== 'jump') return;
+            jumpStates.push(enabled);
+            if (enabled) underwater = false;
+        },
+    };
+    const agent = {
+        bot, shut_up: true, isIdle: () => false,
+        prompter: { getInitModes: () => ({self_preservation:true}) },
+        actions: {
+            currentActionLabel: 'task:travel',
+            resume_func: () => {},
+            runAction: (label, fn) => {
+                started.push(label);
+                actionPromise = (async () => {
+                    await fn();
+                    return { message: '', interrupted: false };
+                })();
+                return actionPromise;
+            },
+        },
+        self_prompter: { isActive: () => false },
+        handleMessage: () => {},
+    };
+    initModes(agent);
+    for (const mode of Object.keys(bot.modes.getJson())) bot.modes.setOn(mode, mode === 'self_preservation');
+
+    await bot.modes.update();
+    assert.ok(actionPromise, 'underwater recovery starts even while a task path is active');
+    await actionPromise;
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(started, ['mode:self_preservation']);
+    assert.equal(bot.pathfinder.goal, null, 'the old pathfinder goal is cleared');
+    assert.equal(underwater, false, 'the recovery loop continues until the bot is out of water');
+    assert.deepEqual(jumpStates, [true, false], 'jump is held during ascent and released afterwards');
+});
