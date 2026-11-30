@@ -4,8 +4,60 @@ import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
 import {
     calculateRecipeCraftLimit,
-    findPlaceHerePosition
+    canContinuePathDig,
+    findPlaceHerePosition,
+    protectUnharvestableBlocks
 } from '../src/agent/library/skills.js';
+
+test('the non-destructive path avoids tool-gated blocks when no matching tool is available', () => {
+    const bot = {
+        game: { gameMode: 'survival' },
+        registry: { blocksByName: {
+            stone: { id: 1, harvestTools: { 101: true } },
+            oak_log: { id: 2, harvestTools: { 102: true } },
+            dirt: { id: 3, harvestTools: {} }
+        }},
+        inventory: { items: () => [] },
+        heldItem: null
+    };
+    const movements = { blocksCantBreak: new Set() };
+    protectUnharvestableBlocks(bot, movements);
+    assert.deepEqual([...movements.blocksCantBreak].sort(), [1, 2]);
+});
+
+test('pathfinding recognises matching tools anywhere in the inventory', () => {
+    const bot = {
+        game: { gameMode: 'survival' },
+        registry: { blocksByName: {
+            stone: { id: 1, harvestTools: { 101: true } },
+            oak_log: { id: 2, harvestTools: { 102: true } }
+        }},
+        inventory: { items: () => [{ type: 101 }] },
+        heldItem: null
+    };
+    const movements = { blocksCantBreak: new Set() };
+    protectUnharvestableBlocks(bot, movements);
+    assert.deepEqual([...movements.blocksCantBreak], [2]);
+});
+
+test('creative mode does not add harvest-tool restrictions', () => {
+    const bot = {
+        game: { gameMode: 'creative' },
+        registry: { blocksByName: { stone: { id: 1, harvestTools: { 101: true } } } },
+        inventory: { items: () => [] }
+    };
+    const movements = { blocksCantBreak: new Set() };
+    protectUnharvestableBlocks(bot, movements);
+    assert.equal(movements.blocksCantBreak.size, 0);
+});
+
+test('diggable stone can be dug by hand even when it cannot be harvested', () => {
+    const stoneWithoutPickaxe = { name: 'stone', diggable: true, canHarvest: () => false };
+    const bedrock = { name: 'bedrock', diggable: false, canHarvest: () => false };
+    assert.equal(canContinuePathDig(stoneWithoutPickaxe), true);
+    assert.equal(canContinuePathDig(bedrock), false);
+    assert.equal(canContinuePathDig(null), false);
+});
 
 function placementBot({ blocked = [], unsupported = [] } = {}) {
     const position = new Vec3(0.5, 64, 0.5);
