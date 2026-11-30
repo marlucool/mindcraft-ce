@@ -293,13 +293,17 @@ export const actionsList = [
             await skills.clearNearestFurnace(agent.bot);
         })
     },
-        {
+    {
         name: '!placeHere',
-        description: 'Place a given block in the current location. Do NOT use to build structures, only use for single blocks/torches.',
+        description: 'Place one block in a supported empty space immediately beside or in front of you. This avoids replacing the block you are standing in. Use explicit coordinates for structures.',
         params: {'type': { type: 'BlockOrItemName', description: 'The block type to place.' }},
         perform: runAsAction(async (agent, type) => {
-            let pos = agent.bot.entity.position;
-            await skills.placeBlock(agent.bot, type, pos.x, pos.y, pos.z);
+            const position = skills.findPlaceHerePosition(agent.bot);
+            if (!position) {
+                skills.log(agent.bot, 'No supported empty placement space is available beside you. Move to clear ground and try again.');
+                return false;
+            }
+            return await skills.placeBlock(agent.bot, type, position.x, position.y, position.z);
         })
     },
     {
