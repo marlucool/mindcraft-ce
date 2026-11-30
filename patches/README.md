@@ -6,8 +6,11 @@ patched package, compare its upstream source before rebasing or removing the pat
 
 ## Pathfinder 2.4.5
 
-This is the latest published npm release checked on September 30, 2026. The patch
+This is the latest published npm release checked on November 30, 2026. The patch
 backports the following changes from PrismarineJS master:
+- [Water-containing blocks and waterlogged movement](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/384). Recognize water plants, bubble columns and waterlogged block states as liquid while preserving solid collision shapes and correct waypoint heights.
+- [A* heap ordering and composite-goal heuristic](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/369). Fix the final-child sift-down comparison and use the correct negative-infinity identity for `GoalCompositeAll`.
+- [Upward swimming and shore exits](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/394). Add safe-water ascent and adjacent shore neighbors without scaffolding; reject blocked head space, unsafe liquids, and excluded cells.
 
 - [Unreachable and partial path results, and idle stop handling](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/375)
   (`84c3bd29a7fb`). An empty failed search must reject; a partial search must keep
@@ -23,14 +26,24 @@ backports the following changes from PrismarineJS master:
   and a raised block is climbed straight on. The walker can't cut a solid corner,
   so it stood still at every turn of a tunnel one block wide.
 
-Local changes clear a rejected goal, enable wooden doors and fence gates, finish
+Local changes remove the feet-to-target distance precheck from `GoalLookAtBlock`; the raycast reach is measured from the bot's eye to each visible face, so reachable blocks above the bot are accepted. GoalBreakBlock forwards its candidate node to the same visibility check. Other local changes clear a rejected goal, enable non-iron doors and fence gates, finish
 door interaction state, release jump after placement, and allow escape from lava
-while restoring lava avoidance after leaving it. Vine climbing is restricted to
-the normal vines supported by the installed physics engine.
+while restoring lava avoidance after leaving it. Pathfinder detects modern
+non-iron doors and fence gates by their block names rather than a stale list.
+
+## Prismarine-physics 1.11.1
+
+The pathfinder planner and movement simulator must agree about climbable blocks.
+The patch extends the physics engine's ladder/vine check to the Java Edition
+vine families: normal, weeping, twisting, and cave vines, including their plant
+segments. This keeps planned vertical routes executable instead of allowing the
+pathfinder to select climbs that the physics engine cannot perform.
 
 The old fake block-state write before placement, tightened waypoint tolerance,
 and two-block climbing shortcuts have been removed. Paths use confirmed world
 state and upstream movement constraints.
+
+`goto()` also marks its returned promise as rejection-handled for callers that stop awaiting an active route. The original promise is still returned, so awaited callers continue to receive `PathStopped`, `NoPath`, and other errors.
 
 ## Collectblock 1.6.0
 
