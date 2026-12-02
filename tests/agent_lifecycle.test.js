@@ -144,3 +144,28 @@ test('cleanKill saves history and exits when the disconnected bot chat throws', 
     ]);
     assert.ok(errors.some(args => String(args[0]).includes('failed to send exit message')));
 });
+test('cleanKill still sends the normal exit message when chat is available', t => {
+    const agent = new Agent();
+    const events = [];
+    Object.assign(agent, {
+        name: 'CornBotVL',
+        bot: { chat: message => events.push(['chat', message]) },
+        agentSystem: { cancelTask: () => events.push('cancel') },
+        history: {
+            add: (role, message) => events.push(['add', role, message]),
+            save: () => events.push('save')
+        }
+    });
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(process, 'exit', code => events.push(['exit', code]));
+
+    agent.cleanKill('Normal shutdown', 0);
+
+    assert.deepEqual(events, [
+        'cancel',
+        ['add', 'system', 'Normal shutdown'],
+        ['chat', 'Exiting.'],
+        'save',
+        ['exit', 0]
+    ]);
+});
