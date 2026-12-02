@@ -1,0 +1,78 @@
+name: CornBotVL autonomy regressions
+
+on:
+  pull_request:
+    paths:
+      - 'src/agent/**'
+      - 'patches/**'
+      - 'tests/**'
+      - '.github/workflows/cornbotvl-autonomy.yml'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches:
+      - fix/cornbotvl-autonomy-2026-11-30
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  movement-and-autonomy:
+    name: Node 22 movement and autonomy regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: npm
+
+      - name: Install locked dependencies and apply package patches
+        run: npm ci
+
+      - name: Check modified runtime and test syntax
+        run: |
+          node --check src/agent/library/skills.js
+          node --check src/agent/commands/actions.js
+          node --check src/agent/agent.js
+          node --check src/utils/spawn_safety.js
+          node --check tests/underwater_recovery.test.js
+          node --check tests/cornbotvl_autonomy_helpers.test.js
+          node --check tests/craft_recipe_fallback.test.js
+          node --check tests/pathfinder_water_exit.test.js
+          node --check tests/pathfinder_bamboo.test.js
+          node --check tests/pathfinder_vine_climbables.test.js
+          node --check tests/physics_vine_climbables.test.js
+          node --check tests/pathfinder_waterlogged.test.js
+          node --check tests/pathfinder_diagonal_corners.test.js
+          node --check tests/pathfinder_heap.test.js
+          node --check tests/pathfinder_goto_unhandled.test.js
+          node --check tests/pathfinder_lava_avoidance.test.js
+          node --check tests/pathfinder_composite_goals.test.js
+          node --check tests/pathfinder_door_openable.test.js
+          node --check tests/collectblock_plugin_cancel.test.js
+
+      - name: Run autonomy and movement regressions
+        run: |
+          node --test \
+            tests/cornbotvl_autonomy_helpers.test.js \
+            tests/underwater_recovery.test.js \
+            tests/craft_recipe_fallback.test.js \
+            tests/pathfinder_water_exit.test.js \
+            tests/pathfinder_bamboo.test.js \
+            tests/pathfinder_patch_guards.test.js \
+            tests/pathfinder_vine_climbables.test.js \
+            tests/physics_vine_climbables.test.js \
+            tests/pathfinder_waterlogged.test.js \
+            tests/pathfinder_diagonal_corners.test.js \
+            tests/pathfinder_heap.test.js \
+            tests/pathfinder_goto_unhandled.test.js \
+            tests/pathfinder_lava_avoidance.test.js \
+            tests/pathfinder_composite_goals.test.js \
+            tests/pathfinder_door_openable.test.js \
+            tests/collectblock_plugin_cancel.test.js

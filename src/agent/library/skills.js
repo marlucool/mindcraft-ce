@@ -17,10 +17,106 @@ export function log(bot, message) {
     bot.output += message + '\n';
 }
 
+function reportActionProgress(bot, message) {
+    if (actionContext(bot)?.signal.aborted) return;
+    bot.emit?.('skill_progress', { message });
+}
+
+/**
+ * Keep the non-destructive path search from choosing blocks that will not drop
+ * resources without the right tool. The destructive fallback remains unrestricted
+ * so a bot spawned inside stone can still dig its way out by hand if necessary.
+ */
+export function protectUnharvestableBlocks(bot, movements) {
+    if (!movements?.blocksCantBreak?.add || bot.game?.gameMode === 'creative') return movements;
+
+    const availableTools = new Set((bot.inventory?.items?.() ?? []).map(item => item.type));
+    if (bot.heldItem?.type != null) availableTools.add(bot.heldItem.type);
+
+    for (const block of Object.values(bot.registry?.blocksByName ?? {})) {
+        if (!Number.isInteger(block?.id)) continue;
+        const requiredTools = Object.keys(block.harvestTools ?? {}).map(Number);
+        if (requiredTools.length === 0) continue;
+        if (!requiredTools.some(toolId => availableTools.has(toolId))) {
+            movements.blocksCantBreak.add(block.id);
+        }
+    }
+    return movements;
+}
+
+/** Choose a supported empty cell adjacent to the bot, never the cell under its feet. */
+const PLACE_HERE_REPLACEABLE_BLOCKS = new Set([
+    'air', 'cave_air', 'void_air', 'water', 'lava', 'grass', 'short_grass',
+    'tall_grass', 'fern', 'dead_bush', 'snow', 'seagrass', 'tall_seagrass', 'fire'
+]);
+
+export function findPlaceHerePosition(bot) {
+    const position = bot.entity?.position;
+    if (!position || typeof bot.blockAt !== 'function') return null;
+
+    const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0;
+    const forwardX = -Math.sin(yaw);
+    const forwardZ = Math.cos(yaw);
+    const forward = Math.abs(forwardX) > Math.abs(forwardZ)
+        ? { x: Math.sign(forwardX), z: 0 }
+        : { x: 0, z: Math.sign(forwardZ) || 1 };
+    const directions = [
+        forward,
+        { x: forward.z, z: -forward.x },
+        { x: -forward.z, z: forward.x },
+        { x: -forward.x, z: -forward.z }
+    ];
+
+    const x = Math.floor(position.x);
+    const y = Math.floor(position.y);
+    const z = Math.floor(position.z);
+
+    for (const direction of directions) {
+        const target = new Vec3(x + direction.x, y, z + direction.z);
+        const targetBlock = bot.blockAt(target);
+        if (!targetBlock || !PLACE_HERE_REPLACEABLE_BLOCKS.has(targetBlock.name)) continue;
+
+        const support = bot.blockAt(target.offset(0, -1, 0));
+        if (!support || PLACE_HERE_REPLACEABLE_BLOCKS.has(support.name) || support.boundingBox === 'empty') continue;
+        return target;
+    }
+    return null;
+}
+
+/** Calculate usable craft batches even when prismarine recipes encode shapeless ingredients negatively. */
+export function calculateRecipeCraftLimit(inventory, requiredIngredients) {
+    let num = Infinity;
+    let limitingResource = null;
+    for (const [itemName, rawCount] of Object.entries(requiredIngredients ?? {})) {
+        const required = Math.abs(Number(rawCount));
+        if (!Number.isFinite(required) || required === 0) continue;
+        const available = Number(inventory?.[itemName]) || 0;
+        const possible = Math.floor(available / required);
+        if (possible < num) {
+            num = possible;
+            limitingResource = itemName;
+        }
+    }
+    return { num, limitingResource };
+}
+
+export function canContinuePathDig(block) {
+    // Harvestability controls drops, not whether the block can be broken at all.
+    return Boolean(block?.diggable);
+}
+
+function recipeFitsInventory(inventory, recipe) {
+    const required = mc.ingredientsFromPrismarineRecipe(recipe);
+    return Object.entries(required).every(([itemName, count]) =>
+        (Number(inventory?.[itemName]) || 0) >= Math.abs(Number(count))
+    );
+}
+
 async function autoLight(bot) {
     if (world.shouldPlaceTorch(bot)) {
         try {
-            const pos = world.getPosition(bot);
+            const pos = findPlaceHerePosition(bot);
+            if (!pos) return false;
             return await placeBlock(bot, 'torch', pos.x, pos.y, pos.z, 'bottom', true);
         } catch (err) {return false;}
     }
@@ -57,23 +153,33 @@ export async function craftRecipe(bot, itemName, num=1) {
         return false;
     }
 
-    // get recipes that don't require a crafting table
-    let recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, null); 
-    let craftingTable = null;
+    const itemId = mc.getItemId(itemName);
+    let craftingTable = world.getNearestBlock(bot, 'crafting_table', 16);
     const craftingTableRange = 16;
-    placeTable: if (!recipes || recipes.length === 0) {
-        recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, true);
-        if(!recipes || recipes.length === 0) break placeTable; //Don't bother going to the table if we don't have the required resources.
+    const inventory = world.getInventoryCounts(bot);
 
-        // Look for crafting table
-        craftingTable = world.getNearestBlock(bot, 'crafting_table', craftingTableRange);
-        if (craftingTable === null){
+    const findCraftableRecipe = station => {
+        const available = bot.recipesFor(itemId, null, 1, station) ?? [];
+        if (available.length > 0) return available[0];
 
-            // Try to place crafting table
-            let hasTable = world.getInventoryCounts(bot)['crafting_table'] > 0;
-            if (hasTable) {
-                // Without a spot, or with a table that didn't go down, a table recipe can't be crafted.
-                let pos = world.getNearestFreeSpace(bot, 1, 6);
+        // recipesFor filters against current inventory. recipesAll lets us inspect the
+        // actual recipe and distinguish missing ingredients from a recipe lookup failure.
+        const all = bot.recipesAll?.(itemId, null, station) ?? [];
+        return all.find(recipe => recipeFitsInventory(inventory, recipe)) ?? null;
+    };
+
+    // First try recipes that fit in the 2x2 inventory grid.
+    let recipe = findCraftableRecipe(null);
+    if (!recipe) {
+        // A 3x3 recipe requires an existing or newly placed crafting table.
+        const tableRecipe = findCraftableRecipe(true);
+        if (tableRecipe) {
+            if (!craftingTable) {
+                if ((inventory.crafting_table ?? 0) <= 0) {
+                    log(bot, `Crafting ${itemName} requires a crafting table, and you do not have one.`);
+                    return false;
+                }
+                const pos = world.getNearestFreeSpace(bot, 1, 6);
                 if (!pos) {
                     log(bot, `Could not find a free space to place a crafting table for ${itemName}.`);
                     return false;
@@ -87,40 +193,63 @@ export async function craftRecipe(bot, itemName, num=1) {
                     log(bot, `Could not find the crafting table placed for ${itemName}.`);
                     return false;
                 }
-                recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
                 placedTable = true;
             }
-            else {
-                log(bot, `Crafting ${itemName} requires a crafting table.`)
-                return false;
-            }
+            recipe = findCraftableRecipe(craftingTable);
         }
-        else {
-            recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
-        }
-    }
-    if (!recipes || recipes.length === 0) {
-        log(bot, `You do not have the resources to craft a ${itemName}. It requires: ${Object.entries(mc.getItemCraftingRecipes(itemName)[0][0]).map(([key, value]) => `${key}: ${value}`).join(', ')}.`);
-        if (placedTable) {
-            await collectBlock(bot, 'crafting_table', 1);
-        }
-        return false;
-    }
-    
-    if (craftingTable && bot.entity.position.distanceTo(craftingTable.position) > 4) {
-        await goToNearestBlock(bot, 'crafting_table', 4, craftingTableRange);
     }
 
-    const recipe = recipes[0];
+    if (!recipe) {
+        const candidates = [
+            ...(bot.recipesAll?.(itemId, null, null) ?? []),
+            ...(bot.recipesAll?.(itemId, null, true) ?? [])
+        ];
+        const diagnosticRecipe = candidates[0] ?? null;
+        if (diagnosticRecipe) {
+            const requirements = mc.ingredientsFromPrismarineRecipe(diagnosticRecipe);
+            const missing = Object.entries(requirements)
+                .map(([name, amount]) => {
+                    const required = Math.abs(Number(amount));
+                    const available = Number(inventory[name]) || 0;
+                    return available < required ? `${name}: need ${required}, have ${available}` : null;
+                })
+                .filter(Boolean);
+            log(bot, missing.length
+                ? `You do not have the resources to craft ${itemName}. Missing: ${missing.join(', ')}.`
+                : `Could not resolve a usable recipe for ${itemName}; check the crafting station and Minecraft data version.`);
+        } else {
+            log(bot, `${itemName} is either not an item, or it does not have a crafting recipe.`);
+        }
+        if (placedTable) await collectBlock(bot, 'crafting_table', 1);
+        return false;
+    }
+
+    if (craftingTable && bot.entity.position.distanceTo(craftingTable.position) > 4) {
+        const reachedTable = await goToPosition(bot, craftingTable.position.x, craftingTable.position.y, craftingTable.position.z, 4);
+        if (!reachedTable) {
+            log(bot, `Could not reach the crafting table to craft ${itemName}.`);
+            if (placedTable) await collectBlock(bot, 'crafting_table', 1);
+            return false;
+        }
+    }
+
+    const requiredIngredients = mc.ingredientsFromPrismarineRecipe(recipe);
+    const craftLimit = calculateRecipeCraftLimit(inventory, requiredIngredients);
+    const craftCount = Math.min(craftLimit.num, num);
+    if (craftCount <= 0) {
+        log(bot, `No complete batch of ${itemName} can be crafted with the current inventory.`);
+        if (placedTable) await collectBlock(bot, 'crafting_table', 1);
+        return false;
+    }
+
     console.log('crafting...');
-    //Check that the agent has sufficient items to use the recipe `num` times.
-    const inventory = world.getInventoryCounts(bot); //Items in the agents inventory
-    const requiredIngredients = mc.ingredientsFromPrismarineRecipe(recipe); //Items required to use the recipe once.
-    const craftLimit = mc.calculateLimitingResource(inventory, requiredIngredients);
-    
-    await bot.craft(recipe, Math.min(craftLimit.num, num), craftingTable);
-    if(craftLimit.num<num) log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftLimit.num}. You now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
-    else log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
+    await bot.craft(recipe, craftCount === Infinity ? num : craftCount, craftingTable);
+    reportActionProgress(bot, `Crafted ${itemName}.`);
+    if (craftCount < num) {
+        log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftCount}. You now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
+    } else {
+        log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
+    }
     if (placedTable) {
         await collectBlock(bot, 'crafting_table', 1);
     }
@@ -459,6 +588,7 @@ export async function collectBlockResult(bot, blockType, num=1, exclude=null) {
         liquid: block => useToolOnBlock(bot, 'bucket', block), exclude,
     });
     log(bot, result.text);
+    if (result.status === 'ok' || result.status === 'partial') reportActionProgress(bot, result.text);
     return result;
 }
 
@@ -627,6 +757,7 @@ export async function breakBlockAt(bot, x, y, z) {
             }
         }
         await bot.dig(block, true);
+        reportActionProgress(bot, `Broke ${block.name} at ${block.position}.`);
         log(bot, `Broke ${block.name} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
     }
     else {
@@ -822,6 +953,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
             await bot.equip(block_item, 'hand');
             await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
             await bot.placeBlock(buildOffBlock, faceVec);
+            reportActionProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             log(bot, `Placed ${blockType} at ${target_dest}.`);
             await new Promise(resolve => setTimeout(resolve, 200));
             return true;
@@ -829,6 +961,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     } catch (err) {
         assertActionOwner(bot);
         if (placementMatches(bot.blockAt(target_dest)?.name, blockType)) {
+            reportActionProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             log(bot, `Confirmed ${blockType} at ${target_dest} after placement feedback: ${err.message}.`);
             return true;
         }
@@ -1057,46 +1190,7 @@ export async function consume(bot, itemName="") {
 }
 
 
-// A tossed stack carries a couple of blocks before it lands. Standing 2-3.5 blocks from the player
-// drops it at their feet; the old code backed away until the player was 5 blocks off, so the stack
-// landed short of a player who stayed still.
-const GIVE_STAND_MIN = 1.5;
-const GIVE_STAND_TARGET = 2.5;
-const GIVE_STAND_MAX = 3.5;
-const GIVE_BACKOFF_TARGET = 2;
-const GIVE_COLLECT_TIMEOUT_MS = 10000;
-const GIVE_POLL_MS = 100;
-
-// A player on a pillar needs more room: thrown from right below them the stack sails over the top.
-// Backing off to the normal 2.5-block toss distance drops it onto the pillar instead.
-const GIVE_ELEVATED_MIN = 2.2;
-
-export function giveStandingPlan(distance, { elevated = false } = {}) {
-    const min = elevated ? GIVE_ELEVATED_MIN : GIVE_STAND_MIN;
-    if (distance < min) return { action: 'backoff', distance: elevated ? GIVE_STAND_TARGET : GIVE_BACKOFF_TARGET };
-    if (distance > GIVE_STAND_MAX) return { action: 'approach', distance: GIVE_STAND_TARGET };
-    return { action: 'toss', distance };
-}
-
-// A GoalFollow on the player measures 3D distance, so it is already "satisfied" when the player is
-// two blocks above the bot. Walk to a point the same distance away horizontally instead.
-async function backOffHorizontally(bot, player, distance) {
-    const dx = bot.entity.position.x - player.position.x;
-    const dz = bot.entity.position.z - player.position.z;
-    const length = Math.hypot(dx, dz);
-    const ux = length > 0.001 ? dx / length : 1;
-    const uz = length > 0.001 ? dz / length : 0;
-    await goToPosition(bot, player.position.x + ux * distance, bot.entity.position.y,
-        player.position.z + uz * distance, 0.25);
-}
-
-function inventoryCount(bot, itemName) {
-    return bot.inventory.items()
-        .filter(item => item.name === itemName)
-        .reduce((total, item) => total + item.count, 0);
-}
-
-export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
+export async function giveToPlayer(bot, itemType, username, num=1) {
     assertActionOwner(bot);
     /**
      * Give one of the specified item to the specified player
@@ -1108,125 +1202,63 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
      * @example
      * await skills.giveToPlayer(bot, "oak_log", "player1");
      **/
-    const timeoutMs = options.collectTimeoutMs ?? GIVE_COLLECT_TIMEOUT_MS;
-    const pollMs = options.pollMs ?? GIVE_POLL_MS;
     if (bot.username === username) {
         log(bot, `You cannot give items to yourself.`);
         return false;
     }
-    let player = bot.players[username]?.entity;
+    let player = bot.players[username]?.entity
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
     }
-    const available = inventoryCount(bot, itemType);
-    if (available === 0) {
-        log(bot, `You do not have any ${itemType} to give ${username}.`);
-        return false;
+    await goToPlayer(bot, username, 3);
+    // if we are 2 below the player
+    if (bot.entity.position.y < player.position.y - 1) {
+        await goToPlayer(bot, username, 1);
     }
-    const requested = num === -1 ? available : Math.min(num, available);
-    if (num !== -1 && requested < num) {
-        log(bot, `You only have ${available} ${itemType}; giving ${requested}.`);
-    }
-
-    // Measure the gap horizontally: a player two blocks up a pillar is only 1 block away in 3D when
-    // the bot is at their feet, and a 1-block throw carries the stack right over the pillar.
-    // Recheck once after moving: a 3D GoalFollow can stop short of the horizontal toss distance
-    // when the player is above the bot.
-    for (let attempt = 0; attempt < 2; attempt++) {
-        const current = bot.players[username]?.entity ?? player;
-        const horizontal = Math.hypot(bot.entity.position.x - current.position.x,
-            bot.entity.position.z - current.position.z);
-        const elevated = current.position.y > bot.entity.position.y + 1.2;
-        const plan = giveStandingPlan(horizontal, { elevated });
-        if (plan.action === 'toss') break;
-        if (elevated) await backOffHorizontally(bot, current, plan.distance);
-        else if (plan.action === 'approach') await goToPlayer(bot, username, plan.distance);
-        else await moveAwayFromEntity(bot, current, plan.distance);
-    }
-    player = bot.players[username]?.entity ?? player;
-
-    // Aim at the player's eyes rather than their feet, so the arc still reaches them when they
-    // stand on a block or a pillar.
-    const eyeHeight = player.eyeHeight ?? Math.min(player.height ?? 1.62, 1.62);
-    await bot.lookAt(player.position.offset(0, eyeHeight, 0));
-
-    // Watch for our own stacks landing, and for the target player picking them up. Both listeners
-    // go on before the toss: the drop can land and be collected before discard() has even returned.
-    const origin = bot.entity.position.clone();
-    const known = new Set();
-    for (const entity of Object.values(bot.entities ?? {})) {
-        if (entity?.name === 'item') known.add(entity.id);
-    }
-    const dropped = new Map(); // item entity id -> stack size
-    const pending = new Set(); // spawned near us, item metadata not seen yet
-    const dropCount = entity => {
-        // entitySpawn arrives before the item metadata packet, and getDroppedItem() throws while
-        // the stack is still missing. Treat that as "wait for itemDrop" rather than crashing the bot.
-        try {
-            const item = typeof entity?.getDroppedItem === 'function' ? entity.getDroppedItem() : null;
-            return item?.name === itemType ? (item.count ?? 1) : 0;
+    // if we are too close, make some distance
+    if (bot.entity.position.distanceTo(player.position) < 2) {
+        let too_close = true;
+        let start_moving_away = Date.now();
+        await moveAwayFromEntity(bot, player, 2);
+        while (too_close && !bot.interrupt_code) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            too_close = bot.entity.position.distanceTo(player.position) < 5;
+            if (too_close) {
+                await moveAwayFromEntity(bot, player, 5);
+            }
+            if (Date.now() - start_moving_away > 3000) {
+                break;
+            }
         }
-        catch {
-            return 0;
-        }
-    };
-    const trackDrop = entity => {
-        if (!entity || entity.name !== 'item' || entity.id == null) return;
-        if (known.has(entity.id) || dropped.has(entity.id)) return;
-        if (entity.position && entity.position.distanceTo(origin) > 4) return;
-        const count = dropCount(entity);
-        if (count > 0) {
-            dropped.set(entity.id, count);
-            pending.delete(entity.id);
-        }
-        else {
-            pending.add(entity.id);
-        }
-    };
-    let received = 0;
-    const onCollect = (collector, collected) => {
-        if (collector?.username !== username) return; // the bot picking up its own stack is not a gift
-        const id = collected?.id;
-        if (id == null) return;
-        let count = dropped.get(id);
-        if (count == null && pending.has(id)) {
-            count = dropCount(collected);
-            if (count > 0) pending.delete(id);
-        }
-        if (!count) return;
-        dropped.delete(id);
-        received += count;
-    };
-
-    bot.on('entitySpawn', trackDrop);
-    bot.on('itemDrop', trackDrop);
-    bot.on('playerCollect', onCollect);
-    try {
-        if (!await discard(bot, itemType, requested)) {
-            log(bot, `You do not have any ${itemType} to give ${username}.`);
+        if (too_close) {
+            log(bot, `Failed to give ${itemType} to ${username}, too close.`);
             return false;
         }
-        // Stay put while the player collects: walking over our own stack would pick it back up.
-        bot.pathfinder?.setGoal?.(null);
-        const start = Date.now();
-        while (received < requested && !bot.interrupt_code) {
-            const remaining = timeoutMs - (Date.now() - start);
-            if (remaining <= 0) break;
-            await new Promise(resolve => setTimeout(resolve, Math.min(pollMs, remaining)));
-        }
-    }
-    finally {
-        bot.off('entitySpawn', trackDrop);
-        bot.off('itemDrop', trackDrop);
-        bot.off('playerCollect', onCollect);
     }
 
-    if (received >= requested) {
-        log(bot, `${username} received ${received} ${itemType}.`);
-        return true;
+    await bot.lookAt(player.position);
+    if (await discard(bot, itemType, num)) {
+        let given = false;
+        bot.once('playerCollect', (collector, collected) => {
+            console.log(collected.name);
+            if (collector.username === username) {
+                log(bot, `${username} received ${itemType}.`);
+                given = true;
+            }
+        });
+        let start = Date.now();
+        while (!given && !bot.interrupt_code) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+            if (given) {
+                return true;
+            }
+            if (Date.now() - start > 3000) {
+                break;
+            }
+        }
     }
-    log(bot, `${username} received ${received} of ${requested} ${itemType}; ${requested - received} still on the ground near you.`);
+    log(bot, `Failed to give ${itemType} to ${username}, it was never received.`);
     return false;
 }
 
@@ -1262,7 +1294,7 @@ export async function goToGoal(bot, goal) {
 
     if (bot.interrupt_code) return false;
 
-    const nonDestructiveMovements = new pf.Movements(bot);
+    const nonDestructiveMovements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
     const dontBreakBlocks = ['glass', 'glass_pane'];
     for (let block of dontBreakBlocks) {
         nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
@@ -1400,9 +1432,11 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         if (bot.interrupt_code) return;
         if (bot.targetDigBlock) {
             const targetBlock = bot.targetDigBlock;
-            const itemId = bot.heldItem ? bot.heldItem.type : null;
-            if (!targetBlock.canHarvest(itemId)) {
-                log(bot, `Pathfinding stopped: Cannot break ${targetBlock.name} with current tools.`);
+            // canHarvest only determines whether a block drops items. A diggable
+            // block can still be broken by hand, which is essential for a bot that
+            // spawns trapped underground without a pickaxe.
+            if (!canContinuePathDig(targetBlock)) {
+                log(bot, `Pathfinding stopped: ${targetBlock.name} cannot be dug.`);
                 bot.pathfinder.stop();
                 bot.stopDigging();
             }
@@ -1465,8 +1499,7 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
         return false;
     }
     log(bot, `Found ${blockType} at ${block.position}. Navigating...`);
-    await goToPosition(bot, block.position.x, block.position.y, block.position.z, min_distance);
-    return true;
+    return await goToPosition(bot, block.position.x, block.position.y, block.position.z, min_distance);
 }
 
 export async function goToNearestEntity(bot, entityType, min_distance=2, range=64) {
@@ -1486,8 +1519,7 @@ export async function goToNearestEntity(bot, entityType, min_distance=2, range=6
     }
     let distance = bot.entity.position.distanceTo(entity.position);
     log(bot, `Found ${entityType} ${distance} blocks away.`);
-    await goToPosition(bot, entity.position.x, entity.position.y, entity.position.z, min_distance);
-    return true;
+    return await goToPosition(bot, entity.position.x, entity.position.y, entity.position.z, min_distance);
 }
 
 export async function goToPlayer(bot, username, distance=3) {
@@ -1522,9 +1554,18 @@ export async function goToPlayer(bot, username, distance=3) {
     distance = Math.max(distance, 0.5);
     const goal = new pf.goals.GoalFollow(player, distance);
 
-    await goToGoal(bot, goal, true);
-
-    log(bot, `You have reached ${username}.`);
+    try {
+        const reached = await goToGoal(bot, goal);
+        if (!reached) {
+            log(bot, `Could not reach ${username}.`);
+            return false;
+        }
+        log(bot, `You have reached ${username}.`);
+        return true;
+    } catch (error) {
+        log(bot, `Could not reach ${username}: ${error.message}.`);
+        return false;
+    }
 }
 
 
