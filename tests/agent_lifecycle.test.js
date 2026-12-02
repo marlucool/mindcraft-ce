@@ -91,3 +91,81 @@ test('a legacy stop ends the command chain and suppresses an already pending tur
     assert.equal(stops, 1);
     assert.ok(!replies.includes('Starting the earlier task.'));
 });
+test('cleanKill saves history and exits when the bot is already disconnected', t => {
+    const agent = new Agent();
+    const events = [];
+    Object.assign(agent, {
+        name: 'CornBotVL',
+        bot: {},
+        agentSystem: { cancelTask: () => events.push('cancel') },
+        history: {
+            add: (role, message) => events.push(['add', role, message]),
+            save: () => events.push('save')
+        }
+    });
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(process, 'exit', code => events.push(['exit', code]));
+
+    agent.cleanKill('Connection closed', 0);
+
+    assert.deepEqual(events, [
+        'cancel',
+        ['add', 'system', 'Connection closed'],
+        'save',
+        ['exit', 0]
+    ]);
+});
+
+test('cleanKill saves history and exits when the disconnected bot chat throws', t => {
+    const agent = new Agent();
+    const events = [];
+    Object.assign(agent, {
+        name: 'CornBotVL',
+        bot: {
+            chat() { throw new Error('socket closed'); }
+        },
+        agentSystem: { cancelTask: () => events.push('cancel') },
+        history: {
+            add: (role, message) => events.push(['add', role, message]),
+            save: () => events.push('save')
+        }
+    });
+    const errors = [];
+    t.mock.method(console, 'error', (...args) => errors.push(args));
+    t.mock.method(process, 'exit', code => events.push(['exit', code]));
+
+    agent.cleanKill('Connection lost', 2);
+
+    assert.deepEqual(events, [
+        'cancel',
+        ['add', 'system', 'Connection lost'],
+        'save',
+        ['exit', 2]
+    ]);
+    assert.ok(errors.some(args => String(args[0]).includes('failed to send exit message')));
+});
+test('cleanKill still sends the normal exit message when chat is available', t => {
+    const agent = new Agent();
+    const events = [];
+    Object.assign(agent, {
+        name: 'CornBotVL',
+        bot: { chat: message => events.push(['chat', message]) },
+        agentSystem: { cancelTask: () => events.push('cancel') },
+        history: {
+            add: (role, message) => events.push(['add', role, message]),
+            save: () => events.push('save')
+        }
+    });
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(process, 'exit', code => events.push(['exit', code]));
+
+    agent.cleanKill('Normal shutdown', 0);
+
+    assert.deepEqual(events, [
+        'cancel',
+        ['add', 'system', 'Normal shutdown'],
+        ['chat', 'Exiting.'],
+        'save',
+        ['exit', 0]
+    ]);
+});
