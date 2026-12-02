@@ -576,7 +576,15 @@ export class Agent {
         this.agentSystem?.cancelTask();
         console.error(`[cleanKill] ${this.name}: ${msg} (exit code ${code})`);
         this.history.add('system', msg);
-        this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
+        // The connection may already be gone when cleanKill runs from an 'end'/'kicked'
+        // handler. A failed chat must not prevent history persistence or process exit.
+        try {
+            if (typeof this.bot?.chat === 'function') {
+                this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
+            }
+        } catch (error) {
+            console.error(`[cleanKill] ${this.name}: failed to send exit message`, error?.message || error);
+        }
         this.history.save();
         process.exit(code);
     }
