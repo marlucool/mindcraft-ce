@@ -57,7 +57,10 @@ test('creative mode leaves harvest restrictions untouched', () => {
 });
 
 test('diggable blocks remain valid escape-route targets even without harvestable drops', () => {
-    assert.equal(canContinuePathDig({ diggable: true, canHarvest: () => false }), true);
-    assert.equal(canContinuePathDig({ diggable: false, canHarvest: () => false }), false);
-    assert.equal(canContinuePathDig(null), false);
+    const bot = { digTime: block => block.digMs };
+    assert.equal(canContinuePathDig(bot, { diggable: true, digMs: 5000 }), true);
+    assert.equal(canContinuePathDig(bot, { diggable: true, digMs: 20000 }), false);
+    assert.equal(canContinuePathDig(bot, { diggable: true, digMs: Infinity }), false);
+    assert.equal(canContinuePathDig(bot, { diggable: false, digMs: 500 }), false);
+    assert.equal(canContinuePathDig(bot, null), false);
 });
