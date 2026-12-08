@@ -37,8 +37,15 @@ function botInWorld(openCells, raisedCells = []) {
         blockAt(pos) {
             const p = pos.floored();
             const key = `${p.x},${p.z}`;
-            if (raised.has(key)) return make(p.y === 64 ? 'stone' : p.y >= 65 && p.y <= 66 ? 'air' : 'stone', p);
-            if ((p.y === 64 || p.y === 65) && open.has(key)) return make('air', p);
+            if (raised.has(key)) {
+            if (p.y === 64) {
+                const block = make('stone', p);
+                block.digTime = () => 100; // Cheap enough that a default dig-cost would beat a jump.
+                return block;
+            }
+            return make(p.y >= 65 && p.y <= 66 ? 'air' : 'stone', p);
+        }
+            if (p.y >= 64 && p.y <= 66 && open.has(key)) return make('air', p);
             return make('stone', p);
         },
     };
@@ -85,4 +92,20 @@ test('a raised block is climbed straight on, not slantwise', () => {
     const moves = movesFrom(new pf.Movements(botInWorld(open, [[1, 1], [0, -1]])), 0, 0);
     assert.ok(!moves.includes('1,65,1'), 'no slantwise jump onto the raised block');
     assert.ok(moves.includes('0,65,-1'), 'the straight jump up is still there');
+});
+
+
+test('a one-block step is cheaper to jump onto than to break through', () => {
+    const open = [];
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) open.push([x, z]);
+    const movements = new pf.Movements(botInWorld(open, [[0, -1]]));
+    const moves = movements.getNeighbors({ x: 0, y: 64, z: 0, remainingBlocks: 0 });
+    const jump = moves.find(move => move.x === 0 && move.y === 65 && move.z === -1);
+    const dig = moves.find(move => move.x === 0 && move.y === 64 && move.z === -1 && move.toBreak.length > 0);
+
+    assert.equal(movements.digCost, 8, 'navigation should discourage unnecessary digging');
+    assert.ok(jump, 'the cardinal one-block jump is available');
+    assert.ok(dig, 'the destructive alternative remains available when needed');
+    assert.equal(jump.toBreak.length, 0);
+    assert.ok(jump.cost < dig.cost);
 });
