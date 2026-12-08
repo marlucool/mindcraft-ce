@@ -893,6 +893,46 @@ export async function equip(bot, itemName) {
     return true;
 }
 
+const armorDestinations = ['head', 'torso', 'legs', 'feet'];
+
+export function findInventoryOrEquipmentItem(bot, itemName) {
+    const inventoryItem = bot.inventory.findInventoryItem(itemName);
+    if (inventoryItem) return { item: inventoryItem, equipmentDestination: null };
+
+    const equipmentDestinations = [...armorDestinations];
+    if (!bot.supportFeature('doesntHaveOffHandSlot')) equipmentDestinations.push('off-hand');
+    for (const equipmentDestination of equipmentDestinations) {
+        const slot = bot.getEquipmentDestSlot(equipmentDestination);
+        const item = bot.inventory.slots[slot];
+        if (item && item.name === itemName) return { item, equipmentDestination };
+    }
+    return { item: null, equipmentDestination: null };
+}
+
+export function canMoveToInventory(bot, item) {
+    const inventory = bot.inventory;
+    const matchingStack = inventory.findItemRange(
+        inventory.inventoryStart,
+        inventory.inventoryEnd,
+        item.type,
+        item.metadata,
+        true,
+        item.nbt
+    );
+    return matchingStack !== null || inventory.firstEmptyInventorySlot() !== null;
+}
+
+export function findPlayerName(bot, username) {
+    const wanted = String(username ?? '').toLowerCase();
+    if (!wanted) return null;
+    return Object.keys(bot.players ?? {}).find(name => name.toLowerCase() === wanted) ?? null;
+}
+
+function findPlayerEntity(bot, username) {
+    const name = findPlayerName(bot, username);
+    return name === null ? null : (bot.players[name]?.entity ?? null);
+}
+
 export async function discard(bot, itemName, num=-1) {
     assertActionOwner(bot);
     /**
@@ -906,12 +946,21 @@ export async function discard(bot, itemName, num=-1) {
      **/
     let discarded = 0;
     while (true) {
-        let item = bot.inventory.findInventoryItem(itemName);
+        const { item } = findInventoryOrEquipmentItem(bot, itemName);
         if (!item) {
             break;
         }
         let to_discard = num === -1 ? item.count : Math.min(num - discarded, item.count);
-        await bot.toss(item.type, null, to_discard);
+        await bot.transfer({
+            window: bot.inventory,
+            itemType: item.type,
+            metadata: item.metadata,
+            nbt: item.nbt,
+            count: to_discard,
+            sourceStart: item.slot,
+            sourceEnd: item.slot + 1,
+            destStart: -999
+        });
         discarded += to_discard;
         if (num !== -1 && discarded >= num) {
             break;
@@ -948,10 +997,22 @@ export async function putInChest(bot, itemName, num=-1) {
         log(bot, `Could not find a chest or barrel nearby.`);
         return false;
     }
-    let item = bot.inventory.findInventoryItem(itemName);
+    let { item, equipmentDestination } = findInventoryOrEquipmentItem(bot, itemName);
     if (!item) {
         log(bot, `You do not have any ${itemName} to put in the chest.`);
         return false;
+    }
+    if (equipmentDestination) {
+        if (!canMoveToInventory(bot, item)) {
+            log(bot, `No inventory space is available to unequip ${itemName}.`);
+            return false;
+        }
+        await bot.unequip(equipmentDestination);
+        item = bot.inventory.findInventoryItem(itemName);
+        if (!item) {
+            log(bot, `Failed to move ${itemName} into the inventory.`);
+            return false;
+        }
     }
     let to_put = num === -1 ? item.count : Math.min(num, item.count);
     await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
@@ -1122,7 +1183,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
         log(bot, `You cannot give items to yourself.`);
         return false;
     }
-    let player = bot.players[username]?.entity;
+    let player = findPlayerEntity(bot, username);
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
@@ -1142,7 +1203,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
     // Recheck once after moving: a 3D GoalFollow can stop short of the horizontal toss distance
     // when the player is above the bot.
     for (let attempt = 0; attempt < 2; attempt++) {
-        const current = bot.players[username]?.entity ?? player;
+        const current = findPlayerEntity(bot, username) ?? player;
         const horizontal = Math.hypot(bot.entity.position.x - current.position.x,
             bot.entity.position.z - current.position.z);
         const elevated = current.position.y > bot.entity.position.y + 1.2;
@@ -1152,7 +1213,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
         else if (plan.action === 'approach') await goToPlayer(bot, username, plan.distance);
         else await moveAwayFromEntity(bot, current, plan.distance);
     }
-    player = bot.players[username]?.entity ?? player;
+    let player = findPlayerEntity(bot, username);
 
     // Aim at the player's eyes rather than their feet, so the arc still reaches them when they
     // stand on a block or a pillar.
@@ -1522,7 +1583,7 @@ export async function goToPlayer(bot, username, distance=3) {
 
     bot.modes.pause('self_defense');
     bot.modes.pause('cowardice');
-    let player = bot.players[username]?.entity
+    let player = findPlayerEntity(bot, username);
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
@@ -1547,7 +1608,7 @@ export async function followPlayer(bot, username, distance=4) {
      * @example
      * await skills.followPlayer(bot, "player");
      **/
-    let player = bot.players[username]?.entity
+    let player = findPlayerEntity(bot, username);
     if (!player)
         return false;
 
