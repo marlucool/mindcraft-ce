@@ -54,9 +54,19 @@ export class BuildGoal {
 
                     let world_pos = new Vec3(position.x + x, position.y + y, position.z + z);
                     let current_block = this.agent.bot.blockAt(world_pos);
+                    if (current_block === null) {
+                        return {
+                            missing,
+                            acted,
+                            position,
+                            orientation,
+                            blocked: true,
+                            error: `World data is not loaded at ${world_pos}; construction progress is unverified.`
+                        };
+                    }
 
                     let res = null;
-                    if (current_block !== null && !blockSatisfied(block_name, current_block)) {
+                    if (!blockSatisfied(block_name, current_block)) {
                         acted = true;
 
                         if (current_block.name !== 'air') {
