@@ -9,16 +9,19 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout })
      const { value: { result, astarContext: context } } = generator.next()
      astarContext = context
-@@ -160,6 +161,9 @@
+@@ -160,6 +161,12 @@
    }
-
+ 
    bot.pathfinder.stop = () => {
 +    // Nothing is running, so there is nothing to stop; the flag would otherwise survive until the
 +    // next goal and stop that one instead.
 +    if (!stateGoal && path.length === 0) return
      stopPathing = true
++    // With no path yet, monitorMovement returns before it can consume stopPathing.
++    // Reset now so an in-progress A* search is cancelled and goto() receives path_stop.
++    if (path.length === 0) resetPath('stopped')
    }
-
+ 
 @@ -168,9 +172,16 @@
    function postProcessPath (path) {
      for (let i = 0; i < path.length; i++) {
@@ -38,7 +41,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
          curPoint.z = Math.floor(curPoint.z) + 0.5
-@@ -524,6 +535,7 @@
+@@ -524,6 +535,8 @@
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -46,14 +49,8 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          }, err => {
            console.error(err)
            lockUseBlock.release()
-@@ -557,6 +569,7 @@
-               .then(function () {
-                 // Dont release Sneak if the block placement was not successful
-                 bot.setControlState('sneak', false)
-+                bot.setControlState('jump', false)
-                 if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
-               })
-               .catch(_ignoreError => {
++          resetPath('use_one_error')
+
 @@ -609,6 +622,9 @@
      bot.setControlState('jump', false)
 
@@ -186,6 +183,10 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mine
 diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
 --- a/node_modules/mineflayer-pathfinder/lib/goto.js
 +++ b/node_modules/mineflayer-pathfinder/lib/goto.js
+@@ -16,2 +16,2 @@
+ function goto (bot, goal) {
+-  return new Promise((resolve, reject) => {
++  const promise = new Promise((resolve, reject) => {
 @@ -20,12 +20,14 @@
      }
 
@@ -214,3 +215,10 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/minef
 
        // Run callback on next event stack to let pathfinder properly cleanup,
        // otherwise chaining waypoints does not work properly.
+@@ -63,3 +63,6 @@
+     bot.pathfinder.setGoal(goal)
+   })
++  // Keep cancellation rejections handled if an upper layer has stopped awaiting.
++  promise.catch(() => {})
++  return promise
+ }
