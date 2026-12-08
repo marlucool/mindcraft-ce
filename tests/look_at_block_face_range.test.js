@@ -11,8 +11,10 @@ test('look-at goal accepts a visible face within reach when the block origin is 
     const target = new Vec3(0, 0, 0);
     const world = {
         raycast(start, direction, reach) {
-            const face = new Vec3(0, 0, 0);
-            return { position: face, face: 2 };
+            const targetFace = new Vec3(0.5, 0.5, 1);
+            const expectedDirection = targetFace.clone().subtract(start).normalize();
+            if (start.distanceTo(targetFace) > reach || direction.distanceTo(expectedDirection) > 0.001) return null;
+            return { position: target.clone(), face: 2 };
         },
     };
     const goal = new GoalLookAtBlock(target, world, { reach: 4.5, entityHeight: 1.6 });
