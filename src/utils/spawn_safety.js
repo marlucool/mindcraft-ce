@@ -50,9 +50,13 @@ export async function escapeSpawnWater(bot, {
 
     const startedAt = Date.now();
     try {
-        bot.pathfinder?.setGoal?.(null);
-        bot.clearControlStates?.();
-        bot.setControlState('jump', true);
+        // Spawn recovery must be able to take control even if a previous action
+        // was cancelled as the bot died or disconnected.
+        withoutAction(() => {
+            bot.pathfinder?.setGoal?.(null);
+            bot.clearControlStates?.();
+            bot.setControlState('jump', true);
+        });
         while (Date.now() - startedAt < timeoutMs) {
             if (bot.interrupt_code) return { recovered: false, interrupted: true, elapsedMs: Date.now() - startedAt };
             await wait(pollIntervalMs);
