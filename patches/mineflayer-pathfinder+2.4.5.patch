@@ -121,11 +121,12 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 
      this.exclusionAreasStep = []
      this.exclusionAreasBreak = []
-@@ -235,3 +235,3 @@
+@@ -235,4 +235,4 @@
      b.replaceable = this.replaceables.has(b.type) && !b.physical
 -    b.liquid = this.liquids.has(b.type)
 +    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
      b.height = pos.y + dy
+     b.canFall = this.gravityBlocks.has(b.type)
 @@ -284,6 +284,7 @@
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
