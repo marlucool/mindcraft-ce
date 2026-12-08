@@ -17,6 +17,7 @@ export class NPCContoller {
         this.build_goal = new BuildGoal(agent);
         this.constructions = {};
         this.last_goals = {};
+        this.idleTimer = null;
     }
 
     getBuiltPositions() {
@@ -67,17 +68,21 @@ export class NPCContoller {
             }
         }
 
-        this.agent.bot.on('idle', async () => {
+        this.agent.bot.on('idle', () => {
             if (this.data.goals.length === 0 && !this.data.curr_goal) return;
-            // Wait a while for inputs before acting independently
-            await new Promise((resolve) => setTimeout(resolve, 5000));
-            if (!this.agent.isIdle()) return;
+            // Debounce repeated idle events so they cannot queue overlapping autonomous runs.
+            clearTimeout(this.idleTimer);
+            this.idleTimer = setTimeout(async () => {
+                this.idleTimer = null;
+                if (!this.agent.isIdle() || this.agent.actions.resume_func) return;
 
-            // Persue goal
-            if (!this.agent.actions.resume_func) {
-                this.executeNext();
-                this.agent.history.save();
-            }
+                try {
+                    await this.executeNext();
+                    await this.agent.history.save();
+                } catch (error) {
+                    console.error('NPC autonomous goal execution failed:', error);
+                }
+            }, 5000);
         });
     }
 
