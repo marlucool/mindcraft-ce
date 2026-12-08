@@ -358,15 +358,31 @@ export function getItemCraftingRecipes(itemName) {
             {craftedCount : r.result.count}
         ]);
     }
-    // sort recipes by if their ingredients include common items
-    const commonItems = ['oak_planks', 'oak_log', 'coal', 'cobblestone'];
-    recipes.sort((a, b) => {
-        let commonCountA = Object.keys(a[0]).filter(key => commonItems.includes(key)).reduce((acc, key) => acc + a[0][key], 0);
-        let commonCountB = Object.keys(b[0]).filter(key => commonItems.includes(key)).reduce((acc, key) => acc + b[0][key], 0);
+    return sortCraftingRecipes(recipes);
+}
+
+/**
+ * Identify commonly available crafting ingredients using the active Minecraft
+ * registry, so new wood families do not need to be added manually.
+ */
+export function getCommonRecipeIngredients(registry = mcdata) {
+    const commonItems = new Set(['coal', 'cobblestone']);
+    for (const name of Object.keys(registry?.itemsByName ?? {})) {
+        if (name.endsWith('_planks') || name.endsWith('_log') ||
+            name.endsWith('_stem') || name.endsWith('_hyphae') || name === 'bamboo_block') {
+            commonItems.add(name);
+        }
+    }
+    return commonItems;
+}
+
+export function sortCraftingRecipes(recipes, registry = mcdata) {
+    const commonItems = getCommonRecipeIngredients(registry);
+    return recipes.sort((a, b) => {
+        const commonCountA = Object.keys(a[0]).filter(key => commonItems.has(key)).reduce((acc, key) => acc + a[0][key], 0);
+        const commonCountB = Object.keys(b[0]).filter(key => commonItems.has(key)).reduce((acc, key) => acc + b[0][key], 0);
         return commonCountB - commonCountA;
     });
-
-    return recipes;
 }
 
 export function isSmeltable(itemName) {
