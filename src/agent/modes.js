@@ -3,6 +3,7 @@ import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
+import { escapeSpawnWater, isUnderwaterSpawn } from '../utils/spawn_safety.js';
 
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
@@ -35,11 +36,12 @@ const modes_list = [
             let blockAbove = bot.blockAt(bot.entity.position.offset(0, 1, 0));
             if (!block) block = {name: 'air'}; // hacky fix when blocks are not loaded
             if (!blockAbove) blockAbove = {name: 'air'};
-            if (blockAbove.name === 'water') {
-                // does not call execute so does not interrupt other actions
-                if (!bot.pathfinder.goal) {
-                    bot.setControlState('jump', true);
-                }
+            if (isUnderwaterSpawn(bot)) {
+                // A pathfinder goal can keep a newly spawned bot submerged. Let
+                // self-preservation cancel that goal and take control until its head is clear.
+                execute(this, agent, async () => {
+                    await escapeSpawnWater(bot);
+                }, 0.25);
             }
             else if (this.fall_blocks.some(name => blockAbove.name.includes(name))) {
                 execute(this, agent, async () => {
