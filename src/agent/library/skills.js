@@ -97,10 +97,12 @@ export async function craftRecipe(bot, itemName, num=1) {
 
     // First try recipes that fit in the 2x2 inventory grid.
     let recipe = findCraftableRecipe(null);
+    let requiresTable = false;
     if (!recipe) {
         // A 3x3 recipe requires an existing or newly placed crafting table.
         const tableRecipe = findCraftableRecipe(true);
         if (tableRecipe) {
+            requiresTable = true;
             if (!craftingTable) {
                 if ((inventory.crafting_table ?? 0) <= 0) {
                     log(bot, `Crafting ${itemName} requires a crafting table, and you do not have one.`);
@@ -151,7 +153,7 @@ export async function craftRecipe(bot, itemName, num=1) {
         return false;
     }
 
-    if (craftingTable && bot.entity.position.distanceTo(craftingTable.position) > 4) {
+    if (requiresTable && craftingTable && bot.entity.position.distanceTo(craftingTable.position) > 4) {
         const reachedTable = await goToPosition(bot, craftingTable.position.x, craftingTable.position.y, craftingTable.position.z, 4);
         if (!reachedTable) {
             log(bot, `Could not reach the crafting table to craft ${itemName}.`);
@@ -170,7 +172,7 @@ export async function craftRecipe(bot, itemName, num=1) {
     }
 
     console.log('crafting...');
-    await bot.craft(recipe, craftCount === Infinity ? num : craftCount, craftingTable);
+    await bot.craft(recipe, craftCount === Infinity ? num : craftCount, requiresTable ? craftingTable : null);
     if (craftCount < num) {
         log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftCount}. You now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
     } else {
