@@ -2,6 +2,11 @@ import OpenAIApi from 'openai';
 import { getKey, hasKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
 
+export function supportsStopSequences(modelName) {
+    const name = String(modelName ?? '').trim().toLowerCase();
+    return !/(^|[/:])(?:o1|o3|gpt-5)(?:[-./:]|$)/.test(name);
+}
+
 export class GPT {
     static prefix = 'openai';
     constructor(model_name, url, params) {
@@ -38,7 +43,7 @@ export class GPT {
                     stop: stop_seq,
                     ...(this.params || {})
                 };
-                if (model.includes('o1') || model.includes('o3') || model.includes('5')) {
+                if (!supportsStopSequences(model)) {
                     delete pack.stop;
                 }
                 const completion = await this.openai.chat.completions.create(pack);
