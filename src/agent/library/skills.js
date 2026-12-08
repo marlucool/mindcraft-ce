@@ -1458,7 +1458,7 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
         }
         block = blocks[0];
     }
-    else if (searchTypes.size > 1) {
+    else if (blockType === 'log' || blockType === 'logs' || searchTypes.size > 1) {
         block = world.getNearestBlocksWhere(bot, candidate => searchTypes.has(candidate.name), range, 1)[0] ?? null;
     }
     else {
