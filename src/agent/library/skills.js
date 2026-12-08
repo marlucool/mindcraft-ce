@@ -1179,7 +1179,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
      **/
     const timeoutMs = options.collectTimeoutMs ?? GIVE_COLLECT_TIMEOUT_MS;
     const pollMs = options.pollMs ?? GIVE_POLL_MS;
-    if (bot.username === username) {
+    if (String(bot.username).toLowerCase() === String(username).toLowerCase()) {
         log(bot, `You cannot give items to yourself.`);
         return false;
     }
