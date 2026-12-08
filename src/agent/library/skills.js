@@ -327,26 +327,37 @@ export async function clearNearestFurnace(bot) {
         return false;
     }
     if (bot.entity.position.distanceTo(furnaceBlock.position) > 4) {
-        await goToNearestBlock(bot, 'furnace', 4, 32);
+        if (!await goToNearestBlock(bot, 'furnace', 4, 32)) {
+            log(bot, 'Could not reach the furnace.');
+            return false;
+        }
     }
 
     console.log('clearing furnace...');
     const furnace = await bot.openFurnace(furnaceBlock);
-    console.log('opened furnace...')
-    // take the items out of the furnace
-    let smelted_item, intput_item, fuel_item;
-    if (furnace.outputItem())
-        smelted_item = await furnace.takeOutput();
-    if (furnace.inputItem())
-        intput_item = await furnace.takeInput();
-    if (furnace.fuelItem())
-        fuel_item = await furnace.takeFuel();
-    console.log(smelted_item, intput_item, fuel_item)
-    let smelted_name = smelted_item ? `${smelted_item.count} ${smelted_item.name}` : `0 smelted items`;
-    let input_name = intput_item ? `${intput_item.count} ${intput_item.name}` : `0 input items`;
-    let fuel_name = fuel_item ? `${fuel_item.count} ${fuel_item.name}` : `0 fuel items`;
-    log(bot, `Cleared furnace, received ${smelted_name}, ${input_name}, and ${fuel_name}.`);
-    return true;
+    try {
+        console.log('opened furnace...');
+        // take the items out of the furnace
+        let smelted_item, input_item, fuel_item;
+        if (furnace.outputItem())
+            smelted_item = await furnace.takeOutput();
+        if (furnace.inputItem())
+            input_item = await furnace.takeInput();
+        if (furnace.fuelItem())
+            fuel_item = await furnace.takeFuel();
+        console.log(smelted_item, input_item, fuel_item);
+        let smelted_name = smelted_item ? `${smelted_item.count} ${smelted_item.name}` : `0 smelted items`;
+        let input_name = input_item ? `${input_item.count} ${input_item.name}` : `0 input items`;
+        let fuel_name = fuel_item ? `${fuel_item.count} ${fuel_item.name}` : `0 fuel items`;
+        log(bot, `Cleared furnace, received ${smelted_name}, ${input_name}, and ${fuel_name}.`);
+        return true;
+    } finally {
+        try {
+            await bot.closeWindow(furnace);
+        } catch (error) {
+            log(bot, `Could not close furnace window cleanly: ${error.message}`);
+        }
+    }
 
 }
 
