@@ -1,7 +1,19 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
-@@ -61,6 +61,7 @@
+@@ -28,8 +28,10 @@
+   let placingBlock = null
+   let lastNodeTime = performance.now()
+   let returningPos = null
+   let stopPathing = false
++  let failedDigKey = null
++  let failedDigCount = 0
+   const physics = new Physics(bot)
+   const lockPlaceBlock = new Lock()
+   const lockEquipItem = new Lock()
+   const lockUseBlock = new Lock()
+
+@@ -61,6 +63,7 @@
    }
 
    bot.pathfinder.getPathTo = (movements, goal, timeout) => {
@@ -9,7 +21,17 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout })
      const { value: { result, astarContext: context } } = generator.next()
      astarContext = context
-@@ -160,6 +161,9 @@
+@@ -142,6 +145,8 @@
+   bot.pathfinder.setGoal = (goal, dynamic = false) => {
++    failedDigKey = null
++    failedDigCount = 0
+     stateGoal = goal
+     dynamicGoal = dynamic
+     bot.emit('goal_updated', goal, dynamic)
+     resetPath('goal_updated')
+   }
+
+@@ -160,6 +165,9 @@
    }
 
    bot.pathfinder.stop = () => {
@@ -38,7 +60,29 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
          curPoint.z = Math.floor(curPoint.z) + 0.5
-@@ -524,6 +535,7 @@
+@@ -491,9 +506,18 @@
+         const digBlock = () => {
+           bot.dig(block, true)
+             .catch(_ignoreError => {
++              const key = `${block.position.x},${block.position.y},${block.position.z}`
++              if (failedDigKey === key) failedDigCount++
++              else { failedDigKey = key; failedDigCount = 1 }
++              // A protected or unbreakable block can otherwise trigger the same failed dig forever.
++              if (failedDigCount >= 3) {
++                bot.emit('pathfinder_dig_failed', { position: block.position.clone(), attempts: failedDigCount, error: _ignoreError })
++                resetPath('dig_error')
++                stop()
++                return
++              }
+               resetPath('dig_error')
+             })
+             .then(function () {
+               lastNodeTime = performance.now()
+               digging = false
+             })
+         }
+
+@@ -524,6 +548,7 @@
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -46,7 +90,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          }, err => {
            console.error(err)
            lockUseBlock.release()
-@@ -557,6 +569,7 @@
+@@ -557,6 +582,7 @@
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
                  bot.setControlState('sneak', false)
@@ -54,7 +98,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
                  if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
                })
                .catch(_ignoreError => {
-@@ -609,6 +622,9 @@
+@@ -609,6 +635,9 @@
      bot.setControlState('jump', false)
 
      if (bot.entity.isInWater) {
