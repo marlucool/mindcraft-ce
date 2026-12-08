@@ -1554,7 +1554,12 @@ function startDoorInterval(bot) {
                      block.name.includes('fence_gate') ||
                      block.name.includes('trapdoor'))) 
                 {
-                    bot.activateBlock(block);
+                    // activateBlock toggles doors/gates; do not close one that is
+                    // already open (the pathfinder may just have opened it).
+                    if (block.getProperties?.().open === true) continue;
+                    Promise.resolve(bot.activateBlock(block)).catch(error =>
+                        console.warn('Door interaction:', error?.message || error)
+                    );
                     break;
                 }
             }
