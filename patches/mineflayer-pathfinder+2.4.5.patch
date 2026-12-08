@@ -76,7 +76,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 
      this.liquids = new Set()
      this.liquids.add(registry.blocksByName.water.id)
-@@ -62,7 +62,7 @@
+@@ -62,7 +62,9 @@
 
      this.climbables = new Set()
      this.climbables.add(registry.blocksByName.ladder.id)
