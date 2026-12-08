@@ -26,6 +26,15 @@ export class BuildGoal {
                 position = world.getNearestFreeSpace(this.agent.bot, sizex - x, 16);
                 if (position) break;
             }
+            if (!position) {
+                return {
+                    missing: {},
+                    acted: false,
+                    position: null,
+                    orientation,
+                    error: 'No suitable free space was found for this construction.'
+                };
+            }
         }
         if (orientation === null) {
             orientation = Math.floor(Math.random() * 4);
