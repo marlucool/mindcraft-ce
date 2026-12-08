@@ -26,8 +26,9 @@ export function isUnderwaterSpawn(bot) {
         }
     }
 
-    if (headBlock) return WATER_BLOCK_NAMES.has(headBlock.name);
-    return bot.entity.isInWater === true;
+    // Water plants and waterlogged blocks may occupy the head cell while Mineflayer
+    // still correctly reports that the entity is in water. Treat either signal as submerged.
+    return WATER_BLOCK_NAMES.has(headBlock?.name) || bot.entity.isInWater === true;
 }
 
 /**
