@@ -9,6 +9,45 @@ import settings from "../../../settings.js";
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
 
+const REPLACEABLE_PLACEMENT_BLOCKS = new Set([
+    'air', 'cave_air', 'void_air', 'water', 'lava', 'grass', 'short_grass',
+    'tall_grass', 'fern', 'dead_bush', 'snow', 'seagrass', 'tall_seagrass', 'fire'
+]);
+
+/** Find a supported adjacent placement cell without targeting the bot's occupied space. */
+export function findPlaceHerePosition(bot) {
+    const position = bot.entity?.position;
+    if (!position || typeof bot.blockAt !== 'function') return null;
+
+    const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0;
+    const forwardX = -Math.sin(yaw);
+    const forwardZ = Math.cos(yaw);
+    const forward = Math.abs(forwardX) > Math.abs(forwardZ)
+        ? { x: Math.sign(forwardX), z: 0 }
+        : { x: 0, z: Math.sign(forwardZ) || 1 };
+    const directions = [
+        forward,
+        { x: forward.z, z: -forward.x },
+        { x: -forward.z, z: forward.x },
+        { x: -forward.x, z: -forward.z }
+    ];
+
+    const x = Math.floor(position.x);
+    const y = Math.floor(position.y);
+    const z = Math.floor(position.z);
+
+    for (const direction of directions) {
+        const target = new Vec3(x + direction.x, y, z + direction.z);
+        const targetBlock = bot.blockAt(target);
+        if (!targetBlock || !REPLACEABLE_PLACEMENT_BLOCKS.has(targetBlock.name)) continue;
+
+        const support = bot.blockAt(target.offset(0, -1, 0));
+        if (!support || REPLACEABLE_PLACEMENT_BLOCKS.has(support.name) || support.boundingBox === 'empty') continue;
+        return target;
+    }
+    return null;
+}
+
 export function log(bot, message) {
     if (actionContext(bot)?.signal.aborted) {
         console.debug('Cancelled action output:', message);
@@ -747,7 +786,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         return false;
     }
 
-    const empty_blocks = ['air', 'water', 'lava', 'grass', 'short_grass', 'tall_grass', 'snow', 'dead_bush', 'fern'];
+    const empty_blocks = REPLACEABLE_PLACEMENT_BLOCKS;
     if (!empty_blocks.includes(targetBlock.name)) {
         log(bot, `${targetBlock.name} in the way at ${targetBlock.position}.`);
         const removed = await breakBlockAt(bot, x, y, z);
