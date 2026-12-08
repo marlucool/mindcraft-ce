@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
 import { escapeSpawnWater, isUnderwaterSpawn } from '../src/utils/spawn_safety.js';
+import { withAction } from '../src/agent/action_context.js';
 
 function makeBot({ submerged = true, headUnavailable = false } = {}) {
     const jumpStates = [];
@@ -75,6 +76,20 @@ test('cancels the active path and swims until the head is clear', async () => {
     assert.deepEqual(bot.getGoals(), [null]);
     assert.deepEqual(bot.getJumpStates(), [true, false]);
     assert.equal(isUnderwaterSpawn(bot), false);
+});
+
+test('spawn recovery can take control after the previous action was aborted', async () => {
+    const bot = makeBot();
+    const controller = new AbortController();
+    controller.abort(new Error('Previous action cancelled'));
+    const owner = { bot, signal: controller.signal, cleanups: new Set() };
+
+    const result = await withAction(owner, () =>
+        escapeSpawnWater(bot, { timeoutMs: 200, pollIntervalMs: 1 })
+    );
+
+    assert.equal(result.recovered, true);
+    assert.deepEqual(bot.getJumpStates(), [true, false]);
 });
 
 test('releases jump after a recovery timeout', async () => {
