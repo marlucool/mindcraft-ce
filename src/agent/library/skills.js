@@ -17,6 +17,33 @@ export function log(bot, message) {
     bot.output += message + '\n';
 }
 
+/**
+ * Exclude blocks that require a harvest tool the bot does not currently carry
+ * from the preferred, non-destructive route. The destructive fallback remains
+ * available for emergency escape routes.
+ */
+export function protectUnharvestableBlocks(bot, movements) {
+    if (!movements?.blocksCantBreak?.add || bot.game?.gameMode === 'creative') return movements;
+
+    const availableTools = new Set((bot.inventory?.items?.() ?? []).map(item => item.type));
+    if (bot.heldItem?.type != null) availableTools.add(bot.heldItem.type);
+
+    for (const block of Object.values(bot.registry?.blocksByName ?? {})) {
+        if (!Number.isInteger(block?.id)) continue;
+        const requiredTools = Object.keys(block.harvestTools ?? {}).map(Number);
+        if (requiredTools.length === 0) continue;
+        if (!requiredTools.some(toolId => availableTools.has(toolId))) {
+            movements.blocksCantBreak.add(block.id);
+        }
+    }
+    return movements;
+}
+
+/** A block may be dug without harvesting its drops; only non-diggable blocks stop the route. */
+export function canContinuePathDig(block) {
+    return Boolean(block?.diggable);
+}
+
 async function autoLight(bot) {
     if (world.shouldPlaceTorch(bot)) {
         try {
@@ -1262,7 +1289,7 @@ export async function goToGoal(bot, goal) {
 
     if (bot.interrupt_code) return false;
 
-    const nonDestructiveMovements = new pf.Movements(bot);
+    const nonDestructiveMovements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
     const dontBreakBlocks = ['glass', 'glass_pane'];
     for (let block of dontBreakBlocks) {
         nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
@@ -1400,9 +1427,10 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         if (bot.interrupt_code) return;
         if (bot.targetDigBlock) {
             const targetBlock = bot.targetDigBlock;
-            const itemId = bot.heldItem ? bot.heldItem.type : null;
-            if (!targetBlock.canHarvest(itemId)) {
-                log(bot, `Pathfinding stopped: Cannot break ${targetBlock.name} with current tools.`);
+            // Harvestability controls drops, not whether a diggable block can be broken.
+            // Hand-digging is slower but can be necessary to escape an underground spawn.
+            if (!canContinuePathDig(targetBlock)) {
+                log(bot, `Pathfinding stopped: ${targetBlock.name} cannot be dug.`);
                 bot.pathfinder.stop();
                 bot.stopDigging();
             }
