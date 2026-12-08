@@ -1425,6 +1425,9 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
             return false;
         }
     } catch (err) {
+        // Preserve action cancellation; callers must not mistake an aborted action
+        // for an ordinary unreachable destination.
+        assertActionOwner(bot);
         log(bot, `Pathfinding stopped: ${err.message}.`);
         clearInterval(progressInterval);
         return false;
@@ -1486,8 +1489,7 @@ export async function goToNearestEntity(bot, entityType, min_distance=2, range=6
     }
     let distance = bot.entity.position.distanceTo(entity.position);
     log(bot, `Found ${entityType} ${distance} blocks away.`);
-    await goToPosition(bot, entity.position.x, entity.position.y, entity.position.z, min_distance);
-    return true;
+    return await goToPosition(bot, entity.position.x, entity.position.y, entity.position.z, min_distance);
 }
 
 export async function goToPlayer(bot, username, distance=3) {
@@ -1522,9 +1524,20 @@ export async function goToPlayer(bot, username, distance=3) {
     distance = Math.max(distance, 0.5);
     const goal = new pf.goals.GoalFollow(player, distance);
 
-    await goToGoal(bot, goal, true);
-
-    log(bot, `You have reached ${username}.`);
+    try {
+        const reached = await goToGoal(bot, goal);
+        if (!reached) {
+            log(bot, `Could not reach ${username}.`);
+            return false;
+        }
+        log(bot, `You have reached ${username}.`);
+        return true;
+    } catch (error) {
+        // Do not swallow a newer action taking ownership while this route was active.
+        assertActionOwner(bot);
+        log(bot, `Could not reach ${username}: ${error.message}.`);
+        return false;
+    }
 }
 
 
