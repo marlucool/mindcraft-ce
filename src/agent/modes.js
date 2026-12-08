@@ -289,7 +289,7 @@ async function execute(mode, agent, func, timeout=-1) {
         mode.active = false;
     }
 
-${mode.name} finished executing, code_return: ${code_return.message}`);
+    console.log(`Mode ${mode.name} finished executing, code_return: ${code_return.message}`);
 
     let should_reprompt = 
         interrupted_action && // it interrupted a previous action
