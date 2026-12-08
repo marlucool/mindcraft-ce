@@ -39,9 +39,15 @@ export function protectUnharvestableBlocks(bot, movements) {
     return movements;
 }
 
-/** A block may be dug without harvesting its drops; only non-diggable blocks stop the route. */
-export function canContinuePathDig(block) {
-    return Boolean(block?.diggable);
+/**
+ * Allow hand-digging only when the block is diggable and the current tool can
+ * break it within a bounded time. This permits escape through ordinary stone
+ * without letting a fallback route spend minutes on obsidian or bedrock.
+ */
+export function canContinuePathDig(bot, block, maxDigMs = 15000) {
+    if (!block?.diggable || typeof bot?.digTime !== 'function') return false;
+    const digTime = bot.digTime(block);
+    return Number.isFinite(digTime) && digTime >= 0 && digTime <= maxDigMs;
 }
 
 async function autoLight(bot) {
@@ -1429,7 +1435,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
             const targetBlock = bot.targetDigBlock;
             // Harvestability controls drops, not whether a diggable block can be broken.
             // Hand-digging is slower but can be necessary to escape an underground spawn.
-            if (!canContinuePathDig(targetBlock)) {
+            if (!canContinuePathDig(bot, targetBlock)) {
                 log(bot, `Pathfinding stopped: ${targetBlock.name} cannot be dug.`);
                 bot.pathfinder.stop();
                 bot.stopDigging();
