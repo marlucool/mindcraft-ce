@@ -9,10 +9,10 @@ import settings from "../../../settings.js";
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
 
-const REPLACEABLE_PLACEMENT_BLOCKS = new Set([
+const REPLACEABLE_PLACEMENT_BLOCKS = [
     'air', 'cave_air', 'void_air', 'water', 'lava', 'grass', 'short_grass',
     'tall_grass', 'fern', 'dead_bush', 'snow', 'seagrass', 'tall_seagrass', 'fire'
-]);
+];
 
 /** Find a supported adjacent placement cell without targeting the bot's occupied space. */
 export function findPlaceHerePosition(bot) {
@@ -39,10 +39,10 @@ export function findPlaceHerePosition(bot) {
     for (const direction of directions) {
         const target = new Vec3(x + direction.x, y, z + direction.z);
         const targetBlock = bot.blockAt(target);
-        if (!targetBlock || !REPLACEABLE_PLACEMENT_BLOCKS.has(targetBlock.name)) continue;
+        if (!targetBlock || !REPLACEABLE_PLACEMENT_BLOCKS.includes(targetBlock.name)) continue;
 
         const support = bot.blockAt(target.offset(0, -1, 0));
-        if (!support || REPLACEABLE_PLACEMENT_BLOCKS.has(support.name) || support.boundingBox === 'empty') continue;
+        if (!support || REPLACEABLE_PLACEMENT_BLOCKS.includes(support.name) || support.boundingBox === 'empty') continue;
         return target;
     }
     return null;
