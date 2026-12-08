@@ -218,7 +218,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/minef
 diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mineflayer-pathfinder/lib/goals.js
 --- a/node_modules/mineflayer-pathfinder/lib/goals.js
 +++ b/node_modules/mineflayer-pathfinder/lib/goals.js
-@@ -275,5 +275,5 @@
+@@ -275,4 +275,4 @@
    heuristic (node) {
 -    let max = Number.MIN_VALUE
 +    let max = -Infinity
