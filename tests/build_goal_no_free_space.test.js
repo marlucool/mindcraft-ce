@@ -53,3 +53,13 @@ test('construction goal does not count unloaded block data as completed', async 
     assert.equal(result.acted, false);
     assert.match(result.error, /World data is not loaded/);
 });
+
+test('build goal propagates failed block actions instead of treating them as success', async () => {
+    const agent = {
+        isIdle: () => true,
+        actions: {runAction: async () => ({success: false, interrupted: false})},
+    };
+    const goal = new BuildGoal(agent);
+
+    assert.equal(await goal.wrapSkill(async () => false), false);
+});
