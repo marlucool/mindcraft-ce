@@ -3,7 +3,6 @@ import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
-import { isUnderwaterSpawn } from '../utils/spawn_safety.js';
 
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
@@ -36,14 +35,10 @@ const modes_list = [
             let blockAbove = bot.blockAt(bot.entity.position.offset(0, 1, 0));
             if (!block) block = {name: 'air'}; // hacky fix when blocks are not loaded
             if (!blockAbove) blockAbove = {name: 'air'};
-            if (isUnderwaterSpawn(bot)) {
-                // Clear stale pathfinder goals before swimming. The Agent method
-                // shares an in-flight recovery promise with the spawn event handler.
-                execute(this, agent, async () => {
-                    await agent.recoverUnsafeSpawn('self-preservation');
-                }, 0.25);
-            }
-            else if (this.fall_blocks.some(name => blockAbove.name.includes(name))) {
+            // Submerged-spawn recovery is handled by the initial-spawn and
+            // respawn handlers. Do not continuously force the bot to the surface:
+            // intentional underwater work must remain possible.
+            if (this.fall_blocks.some(name => blockAbove.name.includes(name))) {
                 execute(this, agent, async () => {
                     await skills.moveAway(bot, 2);
                 });
