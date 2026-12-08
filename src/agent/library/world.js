@@ -156,7 +156,7 @@ export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
     let positions = bot.findBlocks({matching: predicate, maxDistance: distance, count: count});
     // A chunk can unload between findBlocks and blockAt. Ignore positions that no longer
     // resolve instead of passing null entries to callers that expect Block objects.
-    let blocks = positions.map(position => bot.blockAt(position)).filter(block => block !== null);
+    let blocks = positions.map(position => bot.blockAt(position)).filter(Boolean);
     return blocks;
 }
 
