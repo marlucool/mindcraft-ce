@@ -154,21 +154,10 @@ const modes_list = [
                 this.recovery_attempts++;
                 say(agent, `I'm stuck. Recovery attempt ${this.recovery_attempts}/${this.max_recovery_attempts}.`);
                 this.stuck_time = 0;
+                // Use the ActionManager timeout so the timer is tied to this
+                // recovery action, rather than calling stop() on a later action.
                 execute(this, agent, async () => {
-                    const recoveryTimeout = setTimeout(() => {
-                        const stopResult = agent.actions.stop();
-                        if (stopResult && typeof stopResult.catch === 'function') {
-                            stopResult.catch(error => console.warn('Could not stop timed-out recovery action:', error));
-                        }
-                        say(agent, 'Recovery timed out; stopping this attempt.');
-                    }, 15000);
-
-                    let recovered = false;
-                    try {
-                        recovered = await skills.moveAway(bot, 5);
-                    } finally {
-                        clearTimeout(recoveryTimeout);
-                    }
+                    const recovered = await skills.moveAway(bot, 5);
 
                     if (recovered) {
                         this.recovery_attempts = 0;
@@ -181,7 +170,7 @@ const modes_list = [
                             say(agent, 'Recovery limit reached. Pausing automatic recovery.');
                         }
                     }
-                });
+                }, 0.25); // 15 seconds, expressed in ActionManager minutes
             }
             this.last_time = Date.now();
         },
