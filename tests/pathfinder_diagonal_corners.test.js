@@ -38,13 +38,13 @@ function botInWorld(openCells, raisedCells = []) {
             const p = pos.floored();
             const key = `${p.x},${p.z}`;
             if (raised.has(key)) {
-            if (p.y === 64) {
-                const block = make('stone', p);
-                block.digTime = () => 100; // Cheap enough that a default dig-cost would beat a jump.
-                return block;
+                if (p.y === 64) {
+                    const block = make('stone', p);
+                    block.digTime = () => 100; // Cheap enough that the default dig-cost would beat a jump.
+                    return block;
+                }
+                return make(p.y >= 65 && p.y <= 66 ? 'air' : 'stone', p);
             }
-            return make(p.y >= 65 && p.y <= 66 ? 'air' : 'stone', p);
-        }
             if (p.y >= 64 && p.y <= 66 && open.has(key)) return make('air', p);
             return make('stone', p);
         },
