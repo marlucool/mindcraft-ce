@@ -3,6 +3,14 @@ import { strictFormat } from '../utils/text.js';
 import { getKey } from '../utils/keys.js';
 
 
+export function extractEmbeddingVector(result) {
+    const vector = result?.embeddings?.[0]?.values;
+    if (!Array.isArray(vector) || !vector.every(value => typeof value === 'number' && Number.isFinite(value))) {
+        throw new Error('Gemini returned no numeric embedding vector.');
+    }
+    return vector;
+}
+
 export class Gemini {
     static prefix = 'google';
     constructor(model_name, url, params) {
@@ -114,7 +122,7 @@ export class Gemini {
             contents: text,
         })
 
-        return result.embeddings;
+        return extractEmbeddingVector(result);
     }
 }
 
