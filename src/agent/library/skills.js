@@ -896,6 +896,12 @@ export async function discard(bot, itemName, num=-1) {
      * @example
      * await skills.discard(bot, "oak_log");
      **/
+    if (typeof itemName !== 'string' || itemName.trim().length === 0 ||
+        !(num === -1 || (Number.isSafeInteger(num) && num > 0))) {
+        log(bot, 'Discard amount must be a positive whole number or -1 to discard all.');
+        return false;
+    }
+
     let discarded = 0;
     while (true) {
         let item = bot.inventory.findInventoryItem(itemName);
@@ -946,7 +952,10 @@ export async function putInChest(bot, itemName, num=-1) {
         return false;
     }
     let to_put = num === -1 ? item.count : Math.min(num, item.count);
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
+    if (!await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2)) {
+        log(bot, 'Could not reach the chest.');
+        return false;
+    }
     const chestContainer = await bot.openContainer(chest);
     await chestContainer.deposit(item.type, null, to_put);
     await chestContainer.close();
@@ -2200,7 +2209,10 @@ export async function goToSurface(bot) {
         if (!block || block.name === 'air' || block.name === 'cave_air') {
             continue;
         }
-        await goToPosition(bot, block.position.x, block.position.y + 1, block.position.z, 0); // this will probably work most of the time but a custom mining and towering up implementation could be added if needed
+        if (!await goToPosition(bot, block.position.x, block.position.y + 1, block.position.z, 0)) {
+            log(bot, 'Could not reach the surface.');
+            return false;
+        }
         log(bot, `Going to the surface at y=${y+1}.`);
         return true;
     }
