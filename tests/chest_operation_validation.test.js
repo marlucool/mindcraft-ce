@@ -75,6 +75,15 @@ test('takeFromChest rejects invalid names and quantities before opening a contai
     assert.equal(opened, 0);
 });
 
+test('putInChest does not open a container when navigation fails', async () => {
+    const bot = fakeBot({ cheat: false });
+    let opened = false;
+    bot.openContainer = async () => { opened = true; return {}; };
+    assert.equal(await putInChest(bot, 'oak_log', 1), false);
+    assert.equal(opened, false);
+    assert.match(bot.output, /Could not reach the chest/);
+});
+
 test('takeFromChest does not open a container when navigation fails', async () => {
     const bot = fakeBot({ cheat: false });
     let opened = false;
