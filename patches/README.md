@@ -84,6 +84,13 @@ belonging to that attack. A delayed stop timeout cannot cancel a newer movement
 command. Stopping or force-stopping also invalidates pending attack requests so
 they cannot restart combat after interruption.
 
+## Prismarine-physics 1.11.1
+
+The physics simulator treats all Java Edition vine families as climbable:
+regular, weeping, twisting and cave vines (including their plant blocks).
+Path planning already recognises these blocks; this keeps simulated movement
+consistent with the route the pathfinder selects.
+
 ## Prismarine-item 1.18.0
 
 Modern enchantment components contain registry IDs and levels inside an
