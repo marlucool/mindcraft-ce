@@ -18,7 +18,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 -  bot.pathfinder.enablePathShortcut = false // disabled by default as it can cause bugs in specific configurations
 +  bot.pathfinder.enablePathShortcut = true // Collapse only segments confirmed safe by the physics simulator
 
-@@ -61,6 +64,7 @@@@ -61,6 +61,7 @@
+@@ -61,6 +64,7 @@
    }
 
    bot.pathfinder.getPathTo = (movements, goal, timeout) => {
@@ -47,7 +47,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      resetPath('goal_updated')
    }
 
-@@ -160,6 +167,9 @@@@ -160,6 +161,9 @@
+@@ -160,6 +167,9 @@
    }
 
    bot.pathfinder.stop = () => {
@@ -123,7 +123,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
              })
          }
 
-@@ -524,6 +559,7 @@@@ -524,6 +535,7 @@
+@@ -524,6 +559,7 @@
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -150,20 +150,14 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
        bot.setControlState('sprint', false)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
+--- a/node_modules/mineflayer-pathfinder/lib/movements.js
++++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -23,3 +23,3 @@
      this.canDig = true
 -    this.digCost = 1
 +    this.digCost = 8 // Prefer jumping or a safe detour over breaking ordinary terrain.
      this.placeCost = 1
 
-@@ -23,3 +23,3 @@
-    this.canDig = true
--    this.digCost = 1
-+    this.digCost = 8 // Prefer jumping or a safe detour over breaking ordinary terrain.
-    this.placeCost = 1
-
---- a/node_modules/mineflayer-pathfinder/lib/movements.js
-+++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -50,7 +50,7 @@
      this.blocksToAvoid.add(registry.blocksByName.fire.id)
      if (registry.blocksByName.cobweb) this.blocksToAvoid.add(registry.blocksByName.cobweb.id)
