@@ -547,6 +547,14 @@ export async function pickupNearbyItems(bot, allowDig=false) {
     digging.canDig = true;
     digging.allow1by1towers = false;
     let pickedUp = 0;
+    const targeted = new Set();
+    const collectedByBot = new Set();
+    const onCollect = (collector, collected) => {
+        if (collector?.username === bot.username && targeted.has(collected?.id)) {
+            collectedByBot.add(collected.id);
+        }
+    };
+    bot.on('playerCollect', onCollect);
     const restore = () => { if (previous) bot.pathfinder.setMovements(previous); };
     const unregister = onActionCleanup(bot, restore);
     try {
@@ -562,6 +570,7 @@ export async function pickupNearbyItems(bot, allowDig=false) {
             if (!nearest) break;
             const tries = attempts.get(nearest.id) || 0;
             attempts.set(nearest.id, tries + 1);
+            targeted.add(nearest.id);
             bot.pathfinder.setMovements(tries > 0 && allowDig ? digging : walking);
             try {
                 await cancellable(bot, () => bot.pathfinder.goto(new GoalPickUp(nearest, approaches.get(nearest.id))),
@@ -572,13 +581,16 @@ export async function pickupNearbyItems(bot, allowDig=false) {
                     await stepToward(bot, nearest);
                     await new Promise(resolve => setTimeout(resolve, 250));
                 }
-                if (!bot.entities[nearest.id]) pickedUp++;
+                // Entity disappearance alone is not proof of pickup: it may have despawned
+                // or another player may have collected it. Count only this bot's collect event.
+                if (collectedByBot.has(nearest.id)) pickedUp++;
             } catch (error) {
                 if (bot.interrupt_code) break;
             }
         }
     } finally {
         unregister();
+        bot.off('playerCollect', onCollect);
         if (!actionContext(bot)?.signal.aborted) restore();
     }
     if (pickedUp > 0 && !bot.interrupt_code) {
