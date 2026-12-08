@@ -35,6 +35,20 @@ test('detects a water block above the bot even when Mineflayer water state is un
     assert.equal(isUnderwaterSpawn(bot), true);
 });
 
+test('uses Mineflayer water state when the head cell contains a water plant', () => {
+    const bot = makeBot();
+    bot.blockAt = () => ({ name: 'seagrass' });
+    bot.entity.isInWater = true;
+    assert.equal(isUnderwaterSpawn(bot), true);
+});
+
+test('uses Mineflayer water state for a waterlogged head block', () => {
+    const bot = makeBot();
+    bot.blockAt = () => ({ name: 'oak_slab', getProperties: () => ({ waterlogged: true }) });
+    bot.entity.isInWater = true;
+    assert.equal(isUnderwaterSpawn(bot), true);
+});
+
 test('falls back to Mineflayer water state when the head block is not loaded', () => {
     const bot = makeBot({ headUnavailable: true });
     assert.equal(isUnderwaterSpawn(bot), true);
