@@ -184,9 +184,22 @@ export async function smeltItem(bot, itemName, num=1) {
         // Try to place furnace
         let hasFurnace = world.getInventoryCounts(bot)['furnace'] > 0;
         if (hasFurnace) {
-            let pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
-            await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z);
-            furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange);
+            const pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
+            if (!pos) {
+                log(bot, `Could not find a free space to place a furnace for ${itemName}.`);
+                return false;
+            }
+            if (!await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z)) {
+                log(bot, `Could not place a furnace for ${itemName}.`);
+                return false;
+            }
+            const placedPosition = new Vec3(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z));
+            furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange)
+                ?? (bot.blockAt(placedPosition)?.name === 'furnace' ? bot.blockAt(placedPosition) : null);
+            if (!furnaceBlock) {
+                log(bot, `Could not find the furnace placed for ${itemName}.`);
+                return false;
+            }
             placedFurnace = true;
         }
     }
@@ -222,7 +235,8 @@ export async function smeltItem(bot, itemName, num=1) {
     }
 
     // fuel the furnace
-    if (!furnace.fuelItem()) {
+    const hasActiveFuel = typeof furnace.fuel === 'number' && Number.isFinite(furnace.fuel) && furnace.fuel > 0;
+    if (!furnace.fuelItem() && !hasActiveFuel) {
         let fuel = mc.getSmeltingFuel(bot);
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
@@ -249,19 +263,35 @@ export async function smeltItem(bot, itemName, num=1) {
     // wait for the items to smelt
     let total = 0;
     let smelted_item = null;
-    await new Promise(resolve => setTimeout(resolve, 200));
-    let last_collected = Date.now();
+    let lastProgress = typeof furnace.progress === 'number' && Number.isFinite(furnace.progress) ? furnace.progress : null;
+    let lastFuel = typeof furnace.fuel === 'number' && Number.isFinite(furnace.fuel) ? furnace.fuel : null;
+    let lastProgressAt = Date.now();
     while (total < num) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        // Progress and burn-time changes show that the furnace is still working even
+        // when no output stack has finished yet. A fixed 11-second output timeout
+        // incorrectly aborted slower or already-burning smelts.
+        const currentProgress = typeof furnace.progress === 'number' && Number.isFinite(furnace.progress)
+            ? furnace.progress : null;
+        const currentFuel = typeof furnace.fuel === 'number' && Number.isFinite(furnace.fuel)
+            ? furnace.fuel : null;
+        if ((currentProgress !== null && currentProgress !== lastProgress) ||
+            (currentFuel !== null && currentFuel !== lastFuel)) {
+            lastProgressAt = Date.now();
+            if (currentProgress !== null) lastProgress = currentProgress;
+            if (currentFuel !== null) lastFuel = currentFuel;
+        }
+
         if (furnace.outputItem()) {
             smelted_item = await furnace.takeOutput();
             if (smelted_item) {
                 total += smelted_item.count;
-                last_collected = Date.now();
+                lastProgressAt = Date.now();
             }
         }
-        if (Date.now() - last_collected > 11000) {
-            break; // if nothing has been collected in 11 seconds, stop
+        if (Date.now() - lastProgressAt > 30000) {
+            break; // no furnace progress, burn-time change or output for 30 seconds
         }
         if (bot.interrupt_code) {
             break;
