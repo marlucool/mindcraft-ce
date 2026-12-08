@@ -15,6 +15,11 @@ backports the following changes from PrismarineJS master:
 - [Door and gate waypoint processing](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/372)
   (`e37bff8992dd`). Interaction nodes use the floor center, and opening a door
   does not prevent later waypoints from being processed.
+The patch also treats water plants, bubble columns and waterlogged block
+states as liquid for movement planning while preserving solid collision and
+landing geometry. This prevents pathfinder from treating seagrass and kelp as
+scaffolding targets or planning through a waterlogged slab as if it were air.
+
 - [Correct placement exclusion block](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/351)
   (`874949196ac1`).
 - [Pass the node to GoalBreakBlock.isEnd](https://github.com/PrismarineJS/mineflayer-pathfinder/commit/d69a02904bc8).
