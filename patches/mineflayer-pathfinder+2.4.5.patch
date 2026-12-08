@@ -62,10 +62,9 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 -    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
 +    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
        // arrived at next point
-
 @@ -609,6 +622,10 @@
      bot.setControlState('jump', false)
-
+ 
      if (bot.entity.isInWater) {
 +      if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35) bot.setControlState('forward', false)
 +      bot.setControlState('jump', true)
@@ -73,7 +72,8 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +    } else if (bot.entity.isInLava) {
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
-     } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
+     } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
+diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -50,7 +50,7 @@
@@ -127,6 +127,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
      b.height = pos.y + dy
      b.canFall = this.gravityBlocks.has(b.type)
+
 @@ -284,6 +284,7 @@
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
@@ -184,15 +185,15 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
    }
  
 +  getMoveWaterExit (node, neighbors) {
-+    const lava = this.bot.registry.blocksByName.lava.id
++    const water = this.bot.registry.blocksByName.water.id
 +    const current = this.getBlock(node, 0, 0, 0)
-+    if (!current.liquid || current.type === lava || !current.safe) return
++    if (current.type !== water || !current.safe) return
 +    const above = this.getBlock(node, 0, 1, 0)
 +    const overhead = this.getBlock(node, 0, 2, 0)
 +    if (!above.safe || !overhead.safe) return
 +
-+    // Swim upward through water and passable water plants without scaffolding.
-+    if (above.liquid && above.type !== lava) {
++    // Swimming upward needs no scaffolding, unlike the ordinary tower move.
++    if (above.type === water) {
 +      const toBreak = []
 +      const cost = 1 + this.liquidCost + this.safeOrBreak(above, toBreak) + this.safeOrBreak(overhead, toBreak)
 +      if (cost < 100) {
@@ -229,10 +230,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +  }
  }
  
- module.exports = Movement
-diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mineflayer-pathfinder/lib/goals.js
---- a/node_modules/mineflayer-pathfinder/lib/goals.js
-+++ b/node_modules/mineflayer-pathfinder/lib/goals.js
+ module.exports = Movements
 @@ -175 +175 @@
 -    if (node.distanceTo(this.pos.offset(0, this.entityHeight, 0)) > this.reach) return false
 +    if (node.offset(0, this.entityHeight, 0).distanceTo(this.pos) > this.reach) return false
