@@ -400,7 +400,7 @@ export class Prompter {
     async promptConvo(messages, from_player = false) {
         this.most_recent_msg_time = Date.now();
         let current_msg_time = this.most_recent_msg_time;
-        const superseded = () => !from_player && superseded();
+        const superseded = () => !from_player && current_msg_time !== this.most_recent_msg_time;
 
         for (let i = 0; i < 3; i++) { // try 3 times to avoid hallucinations
             await this.checkCooldown();
