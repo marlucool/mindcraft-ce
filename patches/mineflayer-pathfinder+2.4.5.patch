@@ -218,28 +218,12 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/minef
 diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mineflayer-pathfinder/lib/goals.js
 --- a/node_modules/mineflayer-pathfinder/lib/goals.js
 +++ b/node_modules/mineflayer-pathfinder/lib/goals.js
-@@ -174,3 +174,2 @@
-   isEnd (node) {
--    if (node.distanceTo(this.pos.offset(0, this.entityHeight, 0)) > this.reach) return false
-     // Check faces that could be seen from the current position. If the delta is smaller then 0.5 that means the bot cam most likely not see the face as the block is 1 block thick
-@@ -212,8 +212,8 @@
-     this.goal = new GoalLookAtBlock(new Vec3(x, y, z), bot, options)
-   }
- 
--  isEnd () {
--    return this.goal.isEnd()
-+  isEnd (node) {
-+    return this.goal.isEnd(node)
-   }
- 
-   heuristic (node) {
 @@ -275,5 +275,5 @@
    heuristic (node) {
 -    let max = Number.MIN_VALUE
 +    let max = -Infinity
      for (const i in this.goals) {
        max = Math.max(max, this.goals[i].heuristic(node))
-     }
 
 diff --git a/node_modules/mineflayer-pathfinder/lib/heap.js b/node_modules/mineflayer-pathfinder/lib/heap.js
 --- a/node_modules/mineflayer-pathfinder/lib/heap.js
