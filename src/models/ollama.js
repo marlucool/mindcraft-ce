@@ -8,12 +8,12 @@ export function selectResponseText(content, thinking) {
         ? '<think>' + raw
         : raw;
     const thinkingBlocks = [];
-    const visible = normalized.replace(/<think>([\\s\\S]*?)<\\/think>/g, (_match, inner) => {
+    const visible = normalized.replace(/<think>([\s\S]*?)<\/think>/g, (_match, inner) => {
         if (inner.trim()) thinkingBlocks.push(inner.trim());
         return '';
     }).trim();
     if (visible) return visible;
-    if (thinkingBlocks.length) return thinkingBlocks.join('\\n');
+    if (thinkingBlocks.length) return thinkingBlocks.join('\n');
     return typeof thinking === 'string' ? thinking.trim() : '';
 }
 
