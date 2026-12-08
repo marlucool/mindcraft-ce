@@ -142,6 +142,9 @@ export function getNearestBlocks(bot, block_types=null, distance=8, count=10000)
     return getNearestBlocksWhere(bot, block_ids, distance, count);  
 }
 
+const MAX_BLOCK_SEARCH_DISTANCE = 128;
+const MAX_BLOCK_SEARCH_COUNT = 4000;
+
 export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
     /**
      * Get a list of the nearest blocks that satisfy the given predicate.
@@ -153,8 +156,16 @@ export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
      * @example
      * let waterBlocks = world.getNearestBlocksWhere(bot, block => block.name === 'water', 16, 10);
      **/
-    let positions = bot.findBlocks({matching: predicate, maxDistance: distance, count: count});
-    let blocks = positions.map(position => bot.blockAt(position));
+    const requestedDistance = Number(distance);
+    const requestedCount = Number(count);
+    distance = Number.isFinite(requestedDistance)
+        ? Math.min(Math.max(requestedDistance, 1), MAX_BLOCK_SEARCH_DISTANCE)
+        : 8;
+    count = Number.isFinite(requestedCount)
+        ? Math.min(Math.max(Math.floor(requestedCount), 1), MAX_BLOCK_SEARCH_COUNT)
+        : MAX_BLOCK_SEARCH_COUNT;
+    const positions = bot.findBlocks({matching: predicate, maxDistance: distance, count});
+    const blocks = positions.map(position => bot.blockAt(position));
     return blocks;
 }
 
