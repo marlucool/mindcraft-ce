@@ -92,7 +92,7 @@ export class NPCContoller {
 
         if (!this.data.do_set_goal) return;
 
-        for (let goal in this.data.goals) {
+        for (const goal of this.data.goals) {
             if (past_goals[goal.name] === undefined) past_goals[goal.name] = true;
         }
         let res = await this.agent.prompter.promptGoalSetting(this.agent.history.getHistory(), past_goals);
