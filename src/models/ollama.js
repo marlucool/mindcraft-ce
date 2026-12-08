@@ -49,10 +49,13 @@ export class Ollama {
                     stream: false,
                     ...(this.params || {})
                 });
-                if (typeof apiResponse?.message?.content !== 'string') {
+                if (typeof apiResponse?.message?.content !== 'string' &&
+                    typeof apiResponse?.message?.thinking !== 'string') {
                     throw new Error('Ollama returned no chat message.');
                 }
-                const rawContent = apiResponse.message.content;
+                const rawContent = typeof apiResponse.message.content === 'string'
+                    ? apiResponse.message.content
+                    : '';
                 if (rawContent.includes('<think>') && !rawContent.includes('</think>')) {
                     console.warn("Partial <think> block detected. Re-generating...");
                     if (attempt < maxAttempts) continue;
