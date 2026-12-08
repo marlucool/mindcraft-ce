@@ -50,7 +50,14 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
            console.error(err)
            lockUseBlock.release()
 +          resetPath('use_one_error')
-
+@@ -557,6 +569,7 @@
+               .then(function () {
+                 // Dont release Sneak if the block placement was not successful
+                 bot.setControlState('sneak', false)
++                bot.setControlState('jump', false)
+                 if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
+               })
+               .catch(_ignoreError => {
 @@ -609,6 +622,9 @@
      bot.setControlState('jump', false)
 
