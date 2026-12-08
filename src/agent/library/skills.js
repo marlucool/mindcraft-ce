@@ -1370,7 +1370,6 @@ export function startDoorInterval(bot) {
     doorIntervals.set(bot, doorCheckInterval);
     return doorCheckInterval;
 }
-}
 
 function stopDoorInterval(bot, interval) {
     if (!interval) return;
