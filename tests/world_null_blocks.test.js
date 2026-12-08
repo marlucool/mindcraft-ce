@@ -11,10 +11,11 @@ test('getNearestBlocksWhere filters blocks that unload before blockAt resolves',
     const positions = [
         { x: 1, y: 64, z: 1 },
         { x: 2, y: 64, z: 1 },
+        { x: 3, y: 64, z: 1 },
     ];
     const bot = {
         findBlocks: () => positions,
-        blockAt: position => position.x === 1 ? loadedBlock : null,
+        blockAt: position => position.x === 1 ? loadedBlock : position.x === 2 ? null : undefined,
     };
 
     const blocks = getNearestBlocksWhere(bot, () => true, 8, 10);
