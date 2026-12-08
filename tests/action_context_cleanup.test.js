@@ -41,10 +41,11 @@ test('cancellable abort still rejects when asynchronous cleanup fails', async ()
         }));
         controller.abort(new Error('cancel requested'));
         await assert.rejects(pending, error => error.message === 'cancel requested');
+        const rejection = await pending.catch(error => error);
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(cleanupCalls, 1);
         // Cleanup failure is reported after the cancellation has already settled.
-        assert.equal(pending.catch(error => error.cleanupError?.message), 'async cleanup failed');
+        assert.equal(rejection.cleanupError?.message, 'async cleanup failed');
     } finally {
         console.warn = originalWarn;
     }
