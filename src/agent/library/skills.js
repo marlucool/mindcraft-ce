@@ -184,9 +184,20 @@ export async function smeltItem(bot, itemName, num=1) {
         // Try to place furnace
         let hasFurnace = world.getInventoryCounts(bot)['furnace'] > 0;
         if (hasFurnace) {
-            let pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
-            await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z);
+            const pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
+            if (!pos) {
+                log(bot, 'Could not find a free space to place a furnace.');
+                return false;
+            }
+            if (!await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z)) {
+                log(bot, 'Could not place a furnace.');
+                return false;
+            }
             furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange);
+            if (!furnaceBlock) {
+                log(bot, 'The furnace placement was not confirmed by the server.');
+                return false;
+            }
             placedFurnace = true;
         }
     }
@@ -195,21 +206,24 @@ export async function smeltItem(bot, itemName, num=1) {
         return false;
     }
     if (bot.entity.position.distanceTo(furnaceBlock.position) > 4) {
-        await goToNearestBlock(bot, 'furnace', 4, furnaceRange);
+        if (!await goToNearestBlock(bot, 'furnace', 4, furnaceRange)) {
+            log(bot, 'Could not reach the furnace.');
+            if (placedFurnace) await collectBlock(bot, 'furnace', 1);
+            return false;
+        }
     }
     bot.modes.pause('unstuck');
-    await bot.lookAt(furnaceBlock.position);
-
-    console.log('smelting...');
-    const furnace = await bot.openFurnace(furnaceBlock);
+    let furnace;
+    try {
+        await bot.lookAt(furnaceBlock.position);
+        console.log('smelting...');
+        furnace = await bot.openFurnace(furnaceBlock);
     // check if the furnace is already smelting something
     let input_item = furnace.inputItem();
     if (input_item && input_item.type !== mc.getItemId(itemName) && input_item.count > 0) {
         // TODO: check if furnace is currently burning fuel. furnace.fuel is always null, I think there is a bug.
         // This only checks if the furnace has an input item, but it may not be smelting it and should be cleared.
         log(bot, `The furnace is currently smelting ${mc.getItemName(input_item.type)}.`);
-        if (placedFurnace)
-            await collectBlock(bot, 'furnace', 1);
         return false;
     }
     // check if the bot has enough items to smelt
@@ -275,11 +289,6 @@ export async function smeltItem(bot, itemName, num=1) {
         await furnace.takeFuel();
     }
 
-    await bot.closeWindow(furnace);
-
-    if (placedFurnace) {
-        await collectBlock(bot, 'furnace', 1);
-    }
     if (total === 0) {
         log(bot, `Failed to smelt ${itemName}.`);
         return false;
@@ -290,6 +299,23 @@ export async function smeltItem(bot, itemName, num=1) {
     }
     log(bot, `Successfully smelted ${itemName}, got ${total} ${mc.getItemName(smelted_item.type)}.`);
     return true;
+    } finally {
+        if (furnace) {
+            try {
+                await bot.closeWindow(furnace);
+            } catch (error) {
+                log(bot, `Could not close furnace window cleanly: ${error.message}`);
+            }
+        }
+        bot.modes.unpause('unstuck');
+        if (placedFurnace) {
+            try {
+                await collectBlock(bot, 'furnace', 1);
+            } catch (error) {
+                log(bot, `Could not recover the placed furnace: ${error.message}`);
+            }
+        }
+    }
 }
 
 export async function clearNearestFurnace(bot) {
