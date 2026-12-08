@@ -22,11 +22,13 @@ export class NPCContoller {
     getBuiltPositions() {
         let positions = [];
         for (let name in this.data.built) {
-            let position = this.data.built[name].position;
-            let offset = this.constructions[name].offset;
-            let sizex = this.constructions[name].blocks[0][0].length;
-            let sizez = this.constructions[name].blocks[0].length;
-            let sizey = this.constructions[name].blocks.length;
+            const construction = this.constructions[name];
+            const position = this.data.built[name]?.position;
+            if (!construction?.blocks?.length || !position) continue;
+            let offset = construction.offset;
+            let sizex = construction.blocks[0][0].length;
+            let sizez = construction.blocks[0].length;
+            let sizey = construction.blocks.length;
             for (let y = offset; y < sizey+offset; y++) {
                 for (let z = 0; z < sizez; z++) {
                     for (let x = 0; x < sizex; x++) {
@@ -219,11 +221,13 @@ export class NPCContoller {
     currentBuilding() {
         let bot_pos = this.agent.bot.entity.position;
         for (let name in this.data.built) {
-            let pos = this.data.built[name].position;
-            let offset = this.constructions[name].offset;
-            let sizex = this.constructions[name].blocks[0][0].length;
-            let sizez = this.constructions[name].blocks[0].length;
-            let sizey = this.constructions[name].blocks.length;
+            const construction = this.constructions[name];
+            const pos = this.data.built[name]?.position;
+            if (!construction?.blocks?.length || !pos) continue;
+            let offset = construction.offset;
+            let sizex = construction.blocks[0][0].length;
+            let sizez = construction.blocks[0].length;
+            let sizey = construction.blocks.length;
             if (this.data.built[name].orientation % 2 === 1) [sizex, sizez] = [sizez, sizex];
             if (bot_pos.x >= pos.x && bot_pos.x < pos.x + sizex &&
                 bot_pos.y >= pos.y + offset && bot_pos.y < pos.y + sizey + offset &&
@@ -236,6 +240,8 @@ export class NPCContoller {
 
     getBuildingDoor(name) {
         if (name === null || this.data.built[name] === undefined) return null;
+        const construction = this.constructions[name];
+        if (!construction?.blocks?.length) return null;
         let door_x = null;
         let door_z = null;
         let door_y = null;
