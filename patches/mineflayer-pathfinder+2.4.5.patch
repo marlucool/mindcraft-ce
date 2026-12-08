@@ -2,14 +2,14 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -28,8 +28,11 @@
-  let path = []
-  let pathUpdated = false
-  let digging = false
-  let placing = false
-  let placingBlock = null
-  let lastNodeTime = performance.now()
-  let returningPos = null
-  let stopPathing = false
+   let path = []
+   let pathUpdated = false
+   let digging = false
+   let placing = false
+   let placingBlock = null
+   let lastNodeTime = performance.now()
+   let returningPos = null
+   let stopPathing = false
 +  let failedDigKey = null
 +  let failedDigCount = 0
 +  let activeDigPosition = null
@@ -18,7 +18,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 -  bot.pathfinder.enablePathShortcut = false // disabled by default as it can cause bugs in specific configurations
 +  bot.pathfinder.enablePathShortcut = true // Collapse only segments confirmed safe by the physics simulator
 
-@@ -61,6 +61,7 @@
+@@ -61,6 +64,7 @@@@ -61,6 +61,7 @@
    }
 
    bot.pathfinder.getPathTo = (movements, goal, timeout) => {
@@ -27,25 +27,27 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      const { value: { result, astarContext: context } } = generator.next()
      astarContext = context
 @@ -123,7 +126,8 @@
-  function resetPath (reason, clearStates = true) {
-    if (!stopPathing && path.length > 0) bot.emit('path_reset', reason)
-    path = []
-    if (digging) {
+   function resetPath (reason, clearStates = true) {
+     if (!stopPathing && path.length > 0) bot.emit('path_reset', reason)
+     path = []
+     if (digging) {
 +      activeDigPosition = null
-      bot.on('diggingAborted', detectDiggingStopped)
-      bot.on('diggingCompleted', detectDiggingStopped)
-      bot.stopDigging()
-    }
+       bot.on('diggingAborted', detectDiggingStopped)
+       bot.on('diggingCompleted', detectDiggingStopped)
+       bot.stopDigging()
+     }
 
 @@ -142,6 +146,8 @@
-  bot.pathfinder.setGoal = (goal, dynamic = false) => {
+   bot.pathfinder.setGoal = (goal, dynamic = false) => {
 +    failedDigKey = null
 +    failedDigCount = 0
-    stateGoal = goal
-    dynamicGoal = dynamic
-    bot.emit('goal_updated', goal, dynamic)
+     stateGoal = goal
+     dynamicGoal = dynamic
+     bot.emit('goal_updated', goal, dynamic)
+     resetPath('goal_updated')
+   }
 
-@@ -160,6 +161,9 @@
+@@ -160,6 +167,9 @@@@ -160,6 +161,9 @@
    }
 
    bot.pathfinder.stop = () => {
@@ -74,12 +76,11 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
          curPoint.z = Math.floor(curPoint.z) + 0.5
-@@ -398,6 +404,14 @@
-  bot.on('blockUpdate', (oldBlock, newBlock) => {
-    if (!oldBlock || !newBlock) return
-+    // The block update for our own successful dig is expected; don't invalidate
-+    // the route and stop the dig that is currently completing.
-+    if (activeDigPosition &&
+@@ -398,6 +415,14 @@
+   bot.on('blockUpdate', (oldBlock, newBlock) => {
+     if (!oldBlock || !newBlock) return
++    // Ignore the authoritative block update for the block this pathfinder dig just broke.
++    if (activeDigPosition && oldBlock.position &&
 +      oldBlock.position.x === activeDigPosition.x &&
 +      oldBlock.position.y === activeDigPosition.y &&
 +      oldBlock.position.z === activeDigPosition.z &&
@@ -87,23 +88,23 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +      activeDigPosition = null
 +      return
 +    }
-    if (isPositionNearPath(oldBlock.position, path) && oldBlock.type !== newBlock.type) {
-      resetPath('block_updated', false)
-    }
-  })
+     if (isPositionNearPath(oldBlock.position, path) && oldBlock.type !== newBlock.type) {
+       resetPath('block_updated', false)
+     }
+   })
 
-@@ -489,4 +503,5 @@
-        digging = true
-        const b = nextPoint.toBreak.shift()
+@@ -484,17 +509,27 @@
+       if (!digging && bot.entity.onGround) {
+         digging = true
+         const b = nextPoint.toBreak.shift()
 +        activeDigPosition = new Vec3(b.x, b.y, b.z)
-        const block = bot.blockAt(new Vec3(b.x, b.y, b.z), false)
-        const tool = bot.pathfinder.bestHarvestTool(block)
-        fullStop()
+         const block = bot.blockAt(new Vec3(b.x, b.y, b.z), false)
+         const tool = bot.pathfinder.bestHarvestTool(block)
+         fullStop()
 
-@@ -491,9 +506,18 @@
-        const digBlock = () => {
-          bot.dig(block, true)
-            .catch(_ignoreError => {
+         const digBlock = () => {
+           bot.dig(block, true)
+             .catch(_ignoreError => {
 +              const key = `${block.position.x},${block.position.y},${block.position.z}`
 +              if (failedDigKey === key) failedDigCount++
 +              else { failedDigKey = key; failedDigCount = 1 }
@@ -114,15 +115,15 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +                stop()
 +                return
 +              }
-              resetPath('dig_error')
-            })
-            .then(function () {
-              lastNodeTime = performance.now()
-              digging = false
-            })
-        }
+               resetPath('dig_error')
+             })
+             .then(function () {
+               lastNodeTime = performance.now()
+               digging = false
+             })
+         }
 
-@@ -524,6 +535,7 @@
+@@ -524,6 +559,7 @@@@ -524,6 +535,7 @@
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -130,7 +131,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          }, err => {
            console.error(err)
            lockUseBlock.release()
-@@ -557,6 +569,7 @@
+@@ -557,6 +592,7 @@
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
                  bot.setControlState('sneak', false)
@@ -138,7 +139,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
                  if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
                })
                .catch(_ignoreError => {
-@@ -609,6 +622,9 @@
+@@ -609,6 +644,9 @@
      bot.setControlState('jump', false)
 
      if (bot.entity.isInWater) {
@@ -149,6 +150,12 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
        bot.setControlState('sprint', false)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
+@@ -23,3 +23,3 @@
+     this.canDig = true
+-    this.digCost = 1
++    this.digCost = 8 // Prefer jumping or a safe detour over breaking ordinary terrain.
+     this.placeCost = 1
+
 @@ -23,3 +23,3 @@
     this.canDig = true
 -    this.digCost = 1
