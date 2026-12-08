@@ -17,3 +17,7 @@ test('uses Ollama separate thinking field when content is empty', () => {
 test('prefers visible content over separate thinking field', () => {
     assert.equal(selectResponseText('Visible answer.', 'Reasoning text.'), 'Visible answer.');
 });
+
+test('uses separate thinking when content is omitted', () => {
+    assert.equal(selectResponseText(undefined, 'Answer with no content field.'), 'Answer with no content field.');
+});
