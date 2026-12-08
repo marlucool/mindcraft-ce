@@ -127,7 +127,7 @@ export async function craftRecipe(bot, itemName, num=1) {
 
     //Equip any armor the bot may have crafted.
     //There is probablly a more efficient method than checking the entire inventory but this is all mineflayer-armor-manager provides. :P
-    bot.armorManager.equipAll(); 
+    await bot.armorManager.equipAll(); 
 
     return true;
 }
@@ -1291,30 +1291,29 @@ export async function goToGoal(bot, goal) {
     }
 
     const doorCheckInterval = startDoorInterval(bot);
-    const unregister = onActionCleanup(bot, () => clearInterval(doorCheckInterval));
+    const unregister = onActionCleanup(bot, () => stopDoorInterval(bot, doorCheckInterval));
 
     bot.pathfinder.setMovements(final_movements);
     try {
         await bot.pathfinder.goto(goal);
-        clearInterval(doorCheckInterval);
+        stopDoorInterval(bot, doorCheckInterval);
         return true;
     } catch (err) {
-        clearInterval(doorCheckInterval);
+        stopDoorInterval(bot, doorCheckInterval);
         // we need to catch so we can clean up the door check interval, then rethrow the error
         throw err;
     } finally { unregister(); }
 }
 
-let _doorInterval = null;
-function startDoorInterval(bot) {
+const doorIntervals = new WeakMap();
+export function startDoorInterval(bot) {
     /**
      * Start helper interval that opens nearby doors if the bot is stuck.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @returns {number} the interval id.
      **/
-    if (_doorInterval) {
-        clearInterval(_doorInterval);
-    }
+    const previous = doorIntervals.get(bot);
+    if (previous) clearInterval(previous);
     let prev_pos = bot.entity.position.clone();
     let prev_check = Date.now();
     let stuck_time = 0;
@@ -1368,8 +1367,14 @@ function startDoorInterval(bot) {
         prev_pos = bot.entity.position.clone();
         prev_check = now;
     }, 200);
-    _doorInterval = doorCheckInterval;
+    doorIntervals.set(bot, doorCheckInterval);
     return doorCheckInterval;
+}
+
+function stopDoorInterval(bot, interval) {
+    if (!interval) return;
+    clearInterval(interval);
+    if (doorIntervals.get(bot) === interval) doorIntervals.delete(bot);
 }
 
 export async function goToPosition(bot, x, y, z, min_distance=2) {
@@ -1577,7 +1582,7 @@ export async function followPlayer(bot, username, distance=4) {
         }
 
         if (distance_from_player <= nearby_distance) {
-            clearInterval(doorCheckInterval);
+            stopDoorInterval(bot, doorCheckInterval);
             doorCheckInterval = null;
             bot.modes.pause('unstuck');
             bot.modes.pause('elbow_room');
@@ -1590,7 +1595,7 @@ export async function followPlayer(bot, username, distance=4) {
             bot.modes.unpause('elbow_room');
         }
     }
-    clearInterval(doorCheckInterval);
+    stopDoorInterval(bot, doorCheckInterval);
     return true;
 }
 
@@ -1747,6 +1752,10 @@ export async function useDoor(bot, door_pos=null) {
     }
     
     let door_block = bot.blockAt(door_pos);
+    if (!door_block || !door_block.name?.includes('door')) {
+        log(bot, `Could not use the door at ${door_pos}; it is no longer present.`);
+        return false;
+    }
     // Face the middle of the doorway: the walk below is straight ahead. A block's position is its corner,
     // and facing that, the bot walks into the edge of a door that is already open.
     await bot.lookAt(door_pos.offset(0.5, 0.5, 0.5));
