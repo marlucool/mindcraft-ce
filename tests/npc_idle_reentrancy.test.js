@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { NPCContoller } from '../src/agent/npc/controller.js';
+import { BuildGoal } from '../src/agent/npc/build_goal.js';
 
 function defer() {
     let resolve;
@@ -87,4 +88,26 @@ test('releases the NPC goal lock after a failed goal so a later idle can retry',
         console.error = originalConsoleError;
         restoreTimers();
     }
+});
+
+test('spaces consecutive block-placement actions by at least one game tick', async () => {
+    const times = [];
+    const agent = {
+        isIdle: () => true,
+        actions: {
+            async runAction() {
+                times.push(Date.now());
+                return {interrupted: false};
+            },
+        },
+    };
+    const builder = new BuildGoal(agent);
+
+    for (let i = 0; i < 6; i++) {
+        assert.equal(await builder.wrapSkill(async () => {}), true);
+    }
+
+    const gaps = times.slice(1).map((time, index) => time - times[index]);
+    assert.equal(times.length, 6);
+    assert.ok(gaps.every(gap => gap >= 50), `BuildGoal action gaps were ${gaps.join(', ')} ms`);
 });
