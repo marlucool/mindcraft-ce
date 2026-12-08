@@ -930,115 +930,129 @@ function nearestChest(bot) {
     return world.getNearestBlocks(bot, CHEST_BLOCKS, 32, 1)[0] ?? null;
 }
 
+function isValidContainerRequest(itemName, num) {
+    return typeof itemName === 'string' && itemName.trim().length > 0
+        && (num === -1 || (Number.isSafeInteger(num) && num > 0));
+}
+
 export async function putInChest(bot, itemName, num=-1) {
     assertActionOwner(bot);
     /**
-     * Put the given item in the nearest chest.
-     * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {string} itemName, the item or block name to put in the chest.
-     * @param {number} num, the number of items to put in the chest. Defaults to -1, which puts all items.
-     * @returns {Promise<boolean>} true if the item was put in the chest, false otherwise.
-     * @example
-     * await skills.putInChest(bot, "oak_log");
+     * Put the given item in the nearest chest or barrel.
+     * @param {MinecraftBot} bot
+     * @param {string} itemName
+     * @param {number} num Positive whole number, or -1 to put all.
+     * @returns {Promise<boolean>}
      **/
-    let chest = nearestChest(bot);
-    if (!chest) {
-        log(bot, `Could not find a chest or barrel nearby.`);
+    if (!isValidContainerRequest(itemName, num)) {
+        log(bot, 'Item name must be non-empty and amount must be a positive whole number or -1 for all.');
         return false;
     }
-    let item = bot.inventory.findInventoryItem(itemName);
+    const chest = nearestChest(bot);
+    if (!chest) {
+        log(bot, 'Could not find a chest or barrel nearby.');
+        return false;
+    }
+    const item = bot.inventory.findInventoryItem(itemName);
     if (!item) {
         log(bot, `You do not have any ${itemName} to put in the chest.`);
         return false;
     }
-    let to_put = num === -1 ? item.count : Math.min(num, item.count);
+    const toPut = num === -1 ? item.count : Math.min(num, item.count);
+    if (toPut <= 0) return false;
     if (!await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2)) {
         log(bot, 'Could not reach the chest.');
         return false;
     }
-    const chestContainer = await bot.openContainer(chest);
-    await chestContainer.deposit(item.type, null, to_put);
-    await chestContainer.close();
-    log(bot, `Successfully put ${to_put} ${itemName} in the chest.`);
+    const container = await bot.openContainer(chest);
+    try {
+        await container.deposit(item.type, null, toPut);
+    } finally {
+        await container.close();
+    }
+    log(bot, `Successfully put ${toPut} ${itemName} in the chest.`);
     return true;
 }
+
 
 export async function takeFromChest(bot, itemName, num=-1) {
     assertActionOwner(bot);
     /**
-     * Take the given item from the nearest chest, potentially from multiple slots.
-     * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {string} itemName, the item or block name to take from the chest.
-     * @param {number} num, the number of items to take from the chest. Defaults to -1, which takes all items.
-     * @returns {Promise<boolean>} true if the item was taken from the chest, false otherwise.
-     * @example
-     * await skills.takeFromChest(bot, "oak_log");
-     * **/
-    let chest = nearestChest(bot);
+     * Take the given item from the nearest chest or barrel, potentially from multiple slots.
+     * @param {MinecraftBot} bot
+     * @param {string} itemName
+     * @param {number} num Positive whole number, or -1 to take all.
+     * @returns {Promise<boolean>}
+     **/
+    if (!isValidContainerRequest(itemName, num)) {
+        log(bot, 'Item name must be non-empty and amount must be a positive whole number or -1 for all.');
+        return false;
+    }
+    const chest = nearestChest(bot);
     if (!chest) {
-        log(bot, `Could not find a chest or barrel nearby.`);
+        log(bot, 'Could not find a chest or barrel nearby.');
         return false;
     }
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-    const chestContainer = await bot.openContainer(chest);
-    
-    // Find all matching items in the chest
-    let matchingItems = chestContainer.containerItems().filter(item => item.name === itemName);
-    if (matchingItems.length === 0) {
-        log(bot, `Could not find any ${itemName} in the chest.`);
-        await chestContainer.close();
+    if (!await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2)) {
+        log(bot, 'Could not reach the chest.');
         return false;
     }
-    
-    let totalAvailable = matchingItems.reduce((sum, item) => sum + item.count, 0);
-    let remaining = num === -1 ? totalAvailable : Math.min(num, totalAvailable);
-    let totalTaken = 0;
-    
-    // Take items from each slot until we've taken enough or run out
-    for (const item of matchingItems) {
-        if (remaining <= 0) break;
-        
-        let toTakeFromSlot = Math.min(remaining, item.count);
-        await chestContainer.withdraw(item.type, null, toTakeFromSlot);
-        
-        totalTaken += toTakeFromSlot;
-        remaining -= toTakeFromSlot;
+    const container = await bot.openContainer(chest);
+    try {
+        const matchingItems = container.containerItems().filter(item => item.name === itemName);
+        if (matchingItems.length === 0) {
+            log(bot, `Could not find any ${itemName} in the chest.`);
+            return false;
+        }
+        const totalAvailable = matchingItems.reduce((sum, item) => sum + item.count, 0);
+        let remaining = num === -1 ? totalAvailable : Math.min(num, totalAvailable);
+        let totalTaken = 0;
+        for (const item of matchingItems) {
+            if (remaining <= 0) break;
+            const toTake = Math.min(remaining, item.count);
+            await container.withdraw(item.type, null, toTake);
+            totalTaken += toTake;
+            remaining -= toTake;
+        }
+        log(bot, `Successfully took ${totalTaken} ${itemName} from the chest.`);
+        return totalTaken > 0;
+    } finally {
+        await container.close();
     }
-    
-    await chestContainer.close();
-    log(bot, `Successfully took ${totalTaken} ${itemName} from the chest.`);
-    return totalTaken > 0;
 }
+
 
 export async function viewChest(bot) {
     assertActionOwner(bot);
     /**
-     * View the contents of the nearest chest.
-     * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @returns {Promise<boolean>} true if the chest was viewed, false otherwise.
-     * @example
-     * await skills.viewChest(bot);
-     * **/
-    let chest = nearestChest(bot);
+     * View the contents of the nearest chest or barrel.
+     * @param {MinecraftBot} bot
+     * @returns {Promise<boolean>}
+     **/
+    const chest = nearestChest(bot);
     if (!chest) {
-        log(bot, `Could not find a chest or barrel nearby.`);
+        log(bot, 'Could not find a chest or barrel nearby.');
         return false;
     }
-    await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2);
-    const chestContainer = await bot.openContainer(chest);
-    let items = chestContainer.containerItems();
-    if (items.length === 0) {
-        log(bot, `The chest is empty.`);
+    if (!await goToPosition(bot, chest.position.x, chest.position.y, chest.position.z, 2)) {
+        log(bot, 'Could not reach the chest.');
+        return false;
     }
-    else {
-        log(bot, `The chest contains:`);
-        for (let item of items) {
-            log(bot, `${item.count} ${item.name}`);
+    const container = await bot.openContainer(chest);
+    try {
+        const items = container.containerItems();
+        if (items.length === 0) {
+            log(bot, 'The chest is empty.');
+        } else {
+            log(bot, 'The chest contains:');
+            for (const item of items) log(bot, `${item.count} ${item.name}`);
         }
+        return true;
+    } finally {
+        await container.close();
     }
-    await chestContainer.close();
-    return true;
 }
+
 
 export async function consume(bot, itemName="") {
     assertActionOwner(bot);
