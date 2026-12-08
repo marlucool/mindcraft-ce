@@ -1,6 +1,6 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
-import { collectBlocks } from './mining.js';
+import { blockTypes, collectBlocks } from './mining.js';
 import { assertActionOwner, actionContext, onActionCleanup, cancellable } from '../action_context.js';
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
@@ -1449,6 +1449,7 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
         range = MAX_RANGE;
     }
     let block = null;
+    const searchTypes = blockTypes(blockType, bot.registry);
     if (blockType === 'water' || blockType === 'lava') {
         let blocks = world.getNearestBlocksWhere(bot, block => block.name === blockType && block.metadata === 0, range, 1);
         if (blocks.length === 0) {
@@ -1456,6 +1457,9 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
             blocks = world.getNearestBlocksWhere(bot, block => block.name === blockType, range, 1);
         }
         block = blocks[0];
+    }
+    else if (searchTypes.size > 1) {
+        block = world.getNearestBlocksWhere(bot, candidate => searchTypes.has(candidate.name), range, 1)[0] ?? null;
     }
     else {
         block = world.getNearestBlock(bot, blockType, range);
