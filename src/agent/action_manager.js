@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+
 export class ActionManager {
     constructor(agent) {
         this.agent = agent;
@@ -26,6 +28,20 @@ export class ActionManager {
     async stop() {
         if (!this.executing) return;
         const stuckActionLabel = this.currentActionLabel;
+        // Cancel Mineflayer work before waiting for cooperative interruption. In
+        // particular, clearing the pathfinder goal settles a pending goto().
+        const bot = this.agent.bot;
+        try {
+            bot.pathfinder?.setGoal(null);
+            bot.pathfinder?.stop();
+            bot.stopDigging?.();
+            bot.deactivateItem?.();
+            bot.clearControlStates?.();
+            if (bot.currentWindow) bot.closeWindow?.(bot.currentWindow);
+        } catch (error) {
+            console.warn('Error while cancelling bot work:', error?.message || error);
+        }
+        this.agent.requestInterrupt();
         const timeout = setTimeout(() => {
             this.agent.cleanKill(`Code execution refused stop after 10 seconds (stuck action: "${stuckActionLabel}"). Killing process.`);
         }, 10000);
@@ -93,6 +109,7 @@ export class ActionManager {
             // clear bot logs and reset interrupt code
             this.agent.clearBotLogs();
 
+            this.timedout = false; // timeout state belongs to one action only
             this.executing = true;
             this.currentActionLabel = actionLabel;
             this.currentActionFn = actionFn;
