@@ -83,6 +83,7 @@ export class BuildGoal {
                                     await skills.placeBlock(this.agent.bot, block_typed, world_pos.x, world_pos.y, world_pos.z)
                                 );
                                 if (!res) return {missing: missing, acted: acted, position: position, orientation: orientation};
+                                inventory[block_typed]--;
                             } else {
                                 if (missing[block_typed] === undefined)
                                     missing[block_typed] = 0;
