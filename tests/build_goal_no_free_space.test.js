@@ -63,3 +63,30 @@ test('build goal propagates failed block actions instead of treating them as suc
 
     assert.equal(await goal.wrapSkill(async () => false), false);
 });
+
+test('construction decrements available inventory after each successful placement', async () => {
+    const agent = {
+        bot: {
+            inventory: {
+                slots: [{name: 'stone', count: 1}],
+            },
+            blockAt: () => ({name: 'air'}),
+        },
+        isIdle: () => true,
+        actions: {runAction: async (_label, fn) => ({success: await fn() !== false, interrupted: false})},
+    };
+    const goal = new BuildGoal(agent);
+    goal.wrapSkill = async () => true;
+    const construction = {
+        offset: 0,
+        blocks: [
+            [
+                ['stone', 'stone'],
+            ],
+        ],
+    };
+
+    const result = await goal.executeNext(construction, new Vec3(0, 64, 0), 0);
+
+    assert.deepEqual(result.missing, {stone: 1});
+});
