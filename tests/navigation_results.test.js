@@ -34,6 +34,7 @@ function makeBot({ navigation = 'resolve', target = new Vec3(0, 64, 0) } = {}) {
         inventory: { items: () => [], slots: [] },
         modes: { isOn: () => false, pause() {} },
         findBlocks: () => [target],
+        nearestEntity: predicate => Object.values(bot.entities).find(predicate) ?? null,
         blockAt: position => ({ name: 'stone', position, boundingBox: 'block', diggable: true }),
         pathfinder: {
             getPathFromTo: function* () {
