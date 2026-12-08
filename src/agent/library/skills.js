@@ -1197,7 +1197,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
     };
     let received = 0;
     const onCollect = (collector, collected) => {
-        if (collector?.username !== username) return; // the bot picking up its own stack is not a gift
+        if (String(collector?.username ?? '').toLowerCase() !== String(username ?? '').toLowerCase()) return; // the bot picking up its own stack is not a gift
         const id = collected?.id;
         if (id == null) return;
         let count = dropped.get(id);
