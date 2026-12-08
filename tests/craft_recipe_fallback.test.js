@@ -74,3 +74,18 @@ test('craftRecipe reports the missing logs instead of claiming the recipe does n
     assert.equal(bot.lastCraft, undefined);
     assert.match(bot.output, /oak_log: need 1, have 0/);
 });
+
+test('craftRecipe does not travel to or use a nearby table for an inventory-grid recipe', async () => {
+    const bot = createBot(58);
+    const tablePosition = new Vec3(10, 64, 0);
+    const tableId = mc.getBlockId('crafting_table');
+    bot.findBlocks = ({ matching }) => matching.includes(tableId) ? [tablePosition] : [];
+    bot.blockAt = position => position.x === tablePosition.x
+        ? { name: 'crafting_table', type: tableId, position }
+        : null;
+
+    const result = await runCraft(bot);
+
+    assert.equal(result, true);
+    assert.equal(bot.lastCraft.station, null);
+});
