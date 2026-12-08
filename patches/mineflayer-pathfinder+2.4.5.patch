@@ -55,16 +55,24 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
                  if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
                })
                .catch(_ignoreError => {
-@@ -609,6 +622,9 @@
+@@ -609,6 +622,10 @@
      bot.setControlState('jump', false)
 
      if (bot.entity.isInWater) {
++      if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35) bot.setControlState('forward', false)
 +      bot.setControlState('jump', true)
 +      bot.setControlState('sprint', false)
 +    } else if (bot.entity.isInLava) {
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
+@@ -576,5 +594,5 @@
+     let dx = nextPoint.x - p.x
+     const dy = nextPoint.y - p.y
+     let dz = nextPoint.z - p.z
+-    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
++    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
+       // arrived at next point
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
@@ -183,6 +191,57 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 -    b.liquid = this.liquids.has(b.type)
 +    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
      b.height = pos.y + dy
+@@ -554,4 +559,34 @@
+     neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
+   }
+ 
++  getMoveWaterExit (node, neighbors) {
++    const water = this.bot.registry.blocksByName.water.id
++    const current = this.getBlock(node, 0, 0, 0)
++    if (current.type !== water || !current.safe) return
++    const above = this.getBlock(node, 0, 1, 0)
++    const overhead = this.getBlock(node, 0, 2, 0)
++    if (!above.safe || !overhead.safe) return
++
++    // Swimming upward needs no scaffolding, unlike the ordinary tower move.
++    if (above.type === water) {
++      const toBreak = []
++      const cost = 1 + this.liquidCost + this.safeOrBreak(above, toBreak) + this.safeOrBreak(overhead, toBreak)
++      if (cost < 100) {
++        neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks, cost, toBreak))
++      }
++    }
++
++    for (const dir of cardinalDirections) {
++      const shore = this.getBlock(node, dir.x, 0, dir.z)
++      if (!shore.physical || this.blocksToAvoid.has(shore.type)) continue
++      const feet = this.getBlock(node, dir.x, 1, dir.z)
++      const head = this.getBlock(node, dir.x, 2, dir.z)
++      if (feet.liquid || head.liquid) continue
++      const toBreak = []
++      const cost = 2 + this.liquidCost + this.safeOrBreak(feet, toBreak) + this.safeOrBreak(head, toBreak)
++      if (cost >= 100) continue
++      neighbors.push(new Move(node.x + dir.x, node.y + 1, node.z + dir.z, node.remainingBlocks, cost, toBreak))
++    }
++  }
++
+   // Jump up, down or forward over a 1 block gap
+@@ -656,8 +692,15 @@
+     this.getMoveDown(node, neighbors)
+     this.getMoveUp(node, neighbors)
++    this.getMoveWaterExit(node, neighbors)
+ 
+     return neighbors
+   }
++
++  updateLavaAvoidance () {
++    const lavaId = this.bot.registry.blocksByName.lava.id
++    if (this.bot.entity?.isInLava) this.blocksToAvoid.delete(lavaId)
++    else this.blocksToAvoid.add(lavaId)
++  }
+ }
+ 
+ module.exports = Movement
 diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mineflayer-pathfinder/lib/goals.js
 --- a/node_modules/mineflayer-pathfinder/lib/goals.js
 +++ b/node_modules/mineflayer-pathfinder/lib/goals.js
