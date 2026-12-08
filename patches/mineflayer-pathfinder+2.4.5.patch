@@ -55,6 +55,14 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
                  if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
                })
                .catch(_ignoreError => {
+@@ -576,5 +594,5 @@
+     let dx = nextPoint.x - p.x
+     const dy = nextPoint.y - p.y
+     let dz = nextPoint.z - p.z
+-    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
++    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
+       // arrived at next point
+
 @@ -609,6 +622,10 @@
      bot.setControlState('jump', false)
 
@@ -65,15 +73,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +    } else if (bot.entity.isInLava) {
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
-     } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
-@@ -576,5 +594,5 @@
-     let dx = nextPoint.x - p.x
-     const dy = nextPoint.y - p.y
-     let dz = nextPoint.z - p.z
--    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
-+    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
-       // arrived at next point
-diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
+     } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -50,7 +50,7 @@
@@ -121,6 +121,11 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 
      this.exclusionAreasStep = []
      this.exclusionAreasBreak = []
+@@ -235,3 +235,3 @@
+     b.replaceable = this.replaceables.has(b.type) && !b.physical
+-    b.liquid = this.liquids.has(b.type)
++    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
+     b.height = pos.y + dy
 @@ -284,6 +284,7 @@
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
@@ -173,24 +178,6 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      cost2 += this.safeOrBreak(blockB2, toBreak2)
      cost2 += this.safeOrBreak(blockC2, toBreak2)
      if (blockD2.height - block0.height > 1.2) cost2 += this.safeOrBreak(blockD2, toBreak2)
-@@ -658,6 +664,12 @@
-
-     return neighbors
-   }
-+
-+  updateLavaAvoidance () {
-+    const lavaId = this.bot.registry.blocksByName.lava.id
-+    if (this.bot.entity?.isInLava) this.blocksToAvoid.delete(lavaId)
-+    else this.blocksToAvoid.add(lavaId)
-+  }
- }
-
- module.exports = Movements
-@@ -235,3 +235,3 @@
-     b.replaceable = this.replaceables.has(b.type) && !b.physical
--    b.liquid = this.liquids.has(b.type)
-+    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
-     b.height = pos.y + dy
 @@ -554,4 +559,34 @@
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
