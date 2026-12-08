@@ -41,7 +41,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      stopPathing = true
    }
 
-@@ -168,9 +172,16 @@
+@@ -168,9 +176,16 @@
    function postProcessPath (path) {
      for (let i = 0; i < path.length; i++) {
        const curPoint = path[i]
