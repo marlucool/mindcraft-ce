@@ -21,6 +21,7 @@ import { DecisionService } from './decisions.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
 import { pushPositionIfMoved } from './topography/service.js';
 import { Feed } from './topography/feed.js';
+import { escapeSpawnWater } from '../utils/spawn_safety.js';
 
 /** The chat command that applies a profile's skin, or null when the profile doesn't set one. */
 export function skinCommand(profile) {
@@ -134,7 +135,16 @@ export class Agent {
 
                 // wait for a bit so stats are not undefined
                 await new Promise((resolve) => setTimeout(resolve, 1000));
-                
+
+                // Recover only during the spawn lifecycle. The same helper must not interrupt
+                // intentional underwater navigation later in normal gameplay.
+                try {
+                    const recovery = await escapeSpawnWater(this.bot);
+                    if (recovery.recovered) console.warn(`${this.name} surfaced after an underwater spawn.`);
+                } catch (recoveryError) {
+                    console.warn(`${this.name} could not complete underwater spawn recovery:`, recoveryError.message);
+                }
+
                 console.log(`${this.name} spawned.`);
                 this.clearBotLogs();
               
