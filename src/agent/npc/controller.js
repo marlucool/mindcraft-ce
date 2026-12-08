@@ -11,6 +11,7 @@ import * as mc from '../../utils/mcdata.js';
 export class NPCContoller {
     constructor(agent) {
         this.agent = agent;
+        this.running_next = false;
         this.data = NPCData.fromObject(agent.prompter.profile.npc);
         this.temp_goals = [];
         this.item_goal = new ItemGoal(agent, this.data);
@@ -71,10 +72,13 @@ export class NPCContoller {
             await new Promise((resolve) => setTimeout(resolve, 5000));
             if (!this.agent.isIdle()) return;
 
-            // Persue goal
-            if (!this.agent.actions.resume_func) {
-                this.executeNext();
+            // Advance one goal at a time even if several idle events arrive together.
+            if (!this.agent.actions.resume_func && !this.running_next) {
+                this.running_next = true;
                 this.agent.history.save();
+                this.executeNext()
+                    .catch(error => console.error('NPC goal execution failed:', error?.stack || error))
+                    .finally(() => { this.running_next = false; });
             }
         });
     }
