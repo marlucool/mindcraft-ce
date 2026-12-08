@@ -282,7 +282,7 @@ async function execute(mode, agent, func, timeout=-1) {
     mode.active = true;
     let code_return;
     try {
-        code_return = await agent.actions.runAction(\`mode:\${mode.name}\`, async () => {
+        code_return = await agent.actions.runAction('mode:' + mode.name, async () => {
             await func();
         }, { timeout });
     } finally {
