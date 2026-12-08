@@ -4,6 +4,7 @@ import { VisionInterpreter } from './vision/vision_interpreter.js';
 import { Prompter } from '../models/prompter.js';
 import { initModes } from './modes.js';
 import { initBot } from '../utils/mcdata.js';
+import { escapeSpawnWater } from '../utils/spawn_safety.js';
 import { containsCommand, commandExists, executeCommand, truncCommandMessage, isAction, blacklistCommands } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
 import { NPCContoller } from './npc/controller.js';
@@ -126,9 +127,19 @@ export class Agent {
             log(this.name, msg);
             process.exit(1);
         }, spawnTimeoutDuration * 1000);
+        // Recover only on spawn events, not during ordinary underwater activity.
+        // Await the first recovery before starting tasks; repeat the check after later respawns.
+        let spawnRecovery = Promise.resolve();
+        this.bot.on('spawn', () => {
+            spawnRecovery = escapeSpawnWater(this.bot).catch(error => {
+                console.warn('Spawn water recovery failed:', error?.message || error);
+                return { recovered: false, error };
+            });
+        });
         this.bot.once('spawn', async () => {
             try {
                 clearTimeout(spawnTimeout);
+                await spawnRecovery;
                 addBrowserViewer(this.bot, count_id);
                 console.log('Initializing vision intepreter...');
                 this.vision_interpreter = new VisionInterpreter(this, settings.allow_vision);
