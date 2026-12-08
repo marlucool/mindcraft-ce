@@ -200,7 +200,9 @@ export function isHuntable(mob) {
 
 export function isHostile(mob) {
     if (!mob || !mob.name) return false;
-    return  (mob.type === 'mob' || mob.type === 'hostile') && mob.name !== 'iron_golem' && mob.name !== 'snow_golem';
+    const name = mob.name.toLowerCase();
+    return (mob.type === 'mob' || mob.type === 'hostile') &&
+        !['iron_golem', 'snow_golem', 'enderman', 'zombified_piglin'].includes(name);
 }
 
 // blocks that don't work with collectBlock, need to be manually collected

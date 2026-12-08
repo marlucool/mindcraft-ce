@@ -40,7 +40,7 @@ export class GPT {
                     ...(this.params || {})
                 };
                 applyLocalModelOptions(model, pack);
-                if (model.includes('o1') || model.includes('o3') || model.includes('5')) {
+                if (/^(o1|o3|gpt-5)/i.test(model)) {
                     delete pack.stop;
                 }
                 const completion = await this.openai.chat.completions.create(pack);

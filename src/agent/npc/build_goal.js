@@ -13,6 +13,9 @@ export class BuildGoal {
     async wrapSkill(func) {
         if (!this.agent.isIdle())
             return false;
+        // A completed block action should not immediately start another one;
+        // allow at least one server tick between build operations.
+        await new Promise(resolve => setTimeout(resolve, 50));
         let res = await this.agent.actions.runAction('BuildGoal', func);
         return !res.interrupted;
     }

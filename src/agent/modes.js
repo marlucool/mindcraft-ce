@@ -3,7 +3,6 @@ import * as world from './library/world.js';
 import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
-import { isUnderwaterSpawn } from '../utils/spawn_safety.js';
 
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
@@ -36,14 +35,10 @@ const modes_list = [
             let blockAbove = bot.blockAt(bot.entity.position.offset(0, 1, 0));
             if (!block) block = {name: 'air'}; // hacky fix when blocks are not loaded
             if (!blockAbove) blockAbove = {name: 'air'};
-            if (isUnderwaterSpawn(bot)) {
-                // Clear stale pathfinder goals before swimming. The Agent method
-                // shares an in-flight recovery promise with the spawn event handler.
-                execute(this, agent, async () => {
-                    await agent.recoverUnsafeSpawn('self-preservation');
-                }, 0.25);
-            }
-            else if (this.fall_blocks.some(name => blockAbove.name.includes(name))) {
+            // Submerged-spawn recovery is handled by the initial-spawn and
+            // respawn handlers. Do not continuously force the bot to the surface:
+            // intentional underwater work must remain possible.
+            if (this.fall_blocks.some(name => blockAbove.name.includes(name))) {
                 execute(this, agent, async () => {
                     await skills.moveAway(bot, 2);
                 });
@@ -154,21 +149,10 @@ const modes_list = [
                 this.recovery_attempts++;
                 say(agent, `I'm stuck. Recovery attempt ${this.recovery_attempts}/${this.max_recovery_attempts}.`);
                 this.stuck_time = 0;
+                // Use the ActionManager timeout so the timer is tied to this
+                // recovery action, rather than calling stop() on a later action.
                 execute(this, agent, async () => {
-                    const recoveryTimeout = setTimeout(() => {
-                        const stopResult = agent.actions.stop();
-                        if (stopResult && typeof stopResult.catch === 'function') {
-                            stopResult.catch(error => console.warn('Could not stop timed-out recovery action:', error));
-                        }
-                        say(agent, 'Recovery timed out; stopping this attempt.');
-                    }, 15000);
-
-                    let recovered = false;
-                    try {
-                        recovered = await skills.moveAway(bot, 5);
-                    } finally {
-                        clearTimeout(recoveryTimeout);
-                    }
+                    const recovered = await skills.moveAway(bot, 5);
 
                     if (recovered) {
                         this.recovery_attempts = 0;
@@ -181,7 +165,7 @@ const modes_list = [
                             say(agent, 'Recovery limit reached. Pausing automatic recovery.');
                         }
                     }
-                });
+                }, 0.25); // 15 seconds, expressed in ActionManager minutes
             }
             this.last_time = Date.now();
         },
@@ -366,10 +350,14 @@ async function execute(mode, agent, func, timeout=-1) {
         agent.self_prompter.stopLoop();
     let interrupted_action = agent.actions.currentActionLabel;
     mode.active = true;
-    let code_return = await agent.actions.runAction(`mode:${mode.name}`, async () => {
-        await func();
-    }, { timeout });
-    mode.active = false;
+    let code_return;
+    try {
+        code_return = await agent.actions.runAction(`mode:${mode.name}`, async () => {
+            await func();
+        }, { timeout });
+    } finally {
+        mode.active = false;
+    }
     console.log(`Mode ${mode.name} finished executing, code_return: ${code_return.message}`);
 
     let should_reprompt = 
