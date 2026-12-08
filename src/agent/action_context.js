@@ -60,17 +60,32 @@ export function guardBotActions(bot) {
 export async function cancellable(bot, operation, timeoutMs, cleanup = () => {}) {
     assertActionOwner(bot);
     const signal = actionContext(bot)?.signal;
-    let timer, abort;
+    let timer, abort, cleanupStarted = false;
+    const rejectAfterCleanup = async (reject, error) => {
+        if (!cleanupStarted) {
+            cleanupStarted = true;
+            try {
+                await withoutAction(cleanup);
+            } catch (cleanupError) {
+                // A failed cleanup must not leave the cancellation/timeout promise pending.
+                error.cleanupError = cleanupError;
+                console.warn('Cancellable operation cleanup:', cleanupError?.message || cleanupError);
+            }
+        }
+        reject(error);
+    };
     try {
         return await Promise.race([
             Promise.resolve().then(operation),
             new Promise((_, reject) => {
-                abort = () => { withoutAction(cleanup); reject(signal.reason || new Error('Action cancelled')); };
+                abort = () => {
+                    void rejectAfterCleanup(reject, signal.reason || new Error('Action cancelled'));
+                };
                 signal?.addEventListener('abort', abort, {once: true});
                 if (signal?.aborted) abort();
                 if (timeoutMs > 0) timer = setTimeout(() => {
-                    cleanup();
-                    reject(Object.assign(new Error(`Operation made no progress within ${timeoutMs} ms`), {code: 'timeout'}));
+                    void rejectAfterCleanup(reject,
+                        Object.assign(new Error(`Operation made no progress within ${timeoutMs} ms`), {code: 'timeout'}));
                 }, timeoutMs);
             }),
         ]);
