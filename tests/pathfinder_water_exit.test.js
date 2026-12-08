@@ -41,6 +41,15 @@ test('swims up through a water column without scaffolding', () => {
     ));
 });
 
+test('swims up through passable water plants without scaffolding', () => {
+    const movements = movementsFor({ '0,0,0': 'kelp_plant', '0,1,0': 'kelp_plant' });
+    const neighbors = [];
+    movements.getMoveWaterExit(start, neighbors);
+    assert.ok(neighbors.some(node =>
+        node.x === 0 && node.y === 1 && node.z === 0 && node.toPlace.length === 0
+    ));
+});
+
 test('plans a step from water onto an adjacent clear shore', () => {
     const movements = movementsFor({ '0,0,0': 'water', '1,0,0': 'stone' });
     const neighbors = [];
