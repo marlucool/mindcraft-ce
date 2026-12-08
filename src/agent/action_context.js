@@ -61,25 +61,34 @@ export async function cancellable(bot, operation, timeoutMs, cleanup = () => {})
     assertActionOwner(bot);
     const signal = actionContext(bot)?.signal;
     let timer, abort, cleanupStarted = false;
-    const rejectAfterCleanup = async (reject, error) => {
-        if (!cleanupStarted) {
-            cleanupStarted = true;
-            try {
-                await withoutAction(cleanup);
-            } catch (cleanupError) {
-                // A failed cleanup must not leave the cancellation/timeout promise pending.
-                error.cleanupError = cleanupError;
-                console.warn('Cancellable operation cleanup:', cleanupError?.message || cleanupError);
-            }
-        }
+    const rejectAfterCleanup = (reject, error) => {
+        if (cleanupStarted) return;
+        cleanupStarted = true;
+        // Settle the race before cleanup runs: an async cleanup must not let the timed-out
+        // operation finish successfully while the cancellation path is still awaiting it.
         reject(error);
+        const reportCleanupError = cleanupError => {
+            if (error && (typeof error === 'object' || typeof error === 'function')) {
+                try { error.cleanupError = cleanupError; } catch {}
+            }
+            console.warn('Cancellable operation cleanup:', cleanupError?.message || cleanupError);
+        };
+        try {
+            const result = withoutAction(cleanup);
+            if (result && typeof result.then === 'function') result.catch(reportCleanupError);
+        } catch (cleanupError) {
+            reportCleanupError(cleanupError);
+        }
     };
     try {
         return await Promise.race([
             Promise.resolve().then(operation),
             new Promise((_, reject) => {
                 abort = () => {
-                    void rejectAfterCleanup(reject, signal.reason || new Error('Action cancelled'));
+                    const reason = signal.reason;
+                    const error = reason instanceof Error ? reason
+                        : new Error(reason == null ? 'Action cancelled' : String(reason));
+                    rejectAfterCleanup(reject, error);
                 };
                 signal?.addEventListener('abort', abort, {once: true});
                 if (signal?.aborted) abort();
