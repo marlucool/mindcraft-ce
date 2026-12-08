@@ -299,11 +299,15 @@ export const actionsList = [
     },
         {
         name: '!placeHere',
-        description: 'Place a given block in the current location. Do NOT use to build structures, only use for single blocks/torches.',
+        description: 'Place one block in a supported empty space beside or in front of you. Use explicit coordinates for structures.',
         params: {'type': { type: 'BlockOrItemName', description: 'The block type to place.' }},
         perform: runAsAction(async (agent, type) => {
-            let pos = agent.bot.entity.position;
-            return await skills.placeBlock(agent.bot, type, pos.x, pos.y, pos.z);
+            const position = skills.findPlaceHerePosition(agent.bot);
+            if (!position) {
+                skills.log(agent.bot, 'No supported empty placement space is available beside you. Move to clear ground and try again.');
+                return false;
+            }
+            return await skills.placeBlock(agent.bot, type, position.x, position.y, position.z);
         })
     },
     {
