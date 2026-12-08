@@ -20,6 +20,8 @@ states as liquid for movement planning while preserving solid collision and
 landing geometry. This prevents pathfinder from treating seagrass and kelp as
 scaffolding targets or planning through a waterlogged slab as if it were air.
 
+The water-exit movement also adds bounded upward swimming and safe adjacent-shore exits. It rejects exits with blocked headroom, unsafe liquids or excluded cells, and does not require scaffolding to rise through water.
+
 - [Correct placement exclusion block](https://github.com/PrismarineJS/mineflayer-pathfinder/pull/351)
   (`874949196ac1`).
 - [Pass the node to GoalBreakBlock.isEnd](https://github.com/PrismarineJS/mineflayer-pathfinder/commit/d69a02904bc8).
