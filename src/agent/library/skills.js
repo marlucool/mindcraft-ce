@@ -1291,7 +1291,7 @@ export async function goToGoal(bot, goal) {
     }
 
     const doorCheckInterval = startDoorInterval(bot);
-    const unregister = onActionCleanup(bot, () => clearInterval(doorCheckInterval));
+    const unregister = onActionCleanup(bot, () => stopDoorInterval(bot, doorCheckInterval));
 
     bot.pathfinder.setMovements(final_movements);
     try {
