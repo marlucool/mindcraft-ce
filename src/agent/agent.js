@@ -131,6 +131,8 @@ export class Agent {
         // Await the first recovery before starting tasks; repeat the check after later respawns.
         let spawnRecovery = Promise.resolve();
         this.bot.on('spawn', () => {
+            // A previous life may have left the global interrupt flag set.
+            this.bot.interrupt_code = false;
             spawnRecovery = escapeSpawnWater(this.bot).catch(error => {
                 console.warn('Spawn water recovery failed:', error?.message || error);
                 return { recovered: false, error };
