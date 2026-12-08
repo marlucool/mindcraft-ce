@@ -1,5 +1,22 @@
 import { strictFormat } from '../utils/text.js';
 
+// Prefer user-facing text, but retain a valid response when a thinking model
+// puts its only answer inside <think> tags or Ollama's separate thinking field.
+export function selectResponseText(content, thinking) {
+    const raw = typeof content === 'string' ? content : '';
+    const normalized = raw.includes('</think>') && !raw.includes('<think>')
+        ? '<think>' + raw
+        : raw;
+    const thinkingBlocks = [];
+    const visible = normalized.replace(/<think>([\\s\\S]*?)<\\/think>/g, (_match, inner) => {
+        if (inner.trim()) thinkingBlocks.push(inner.trim());
+        return '';
+    }).trim();
+    if (visible) return visible;
+    if (thinkingBlocks.length) return thinkingBlocks.join('\\n');
+    return typeof thinking === 'string' ? thinking.trim() : '';
+}
+
 export class Ollama {
     static prefix = 'ollama';
     constructor(model_name, url, params) {
@@ -35,7 +52,12 @@ export class Ollama {
                 if (typeof apiResponse?.message?.content !== 'string') {
                     throw new Error('Ollama returned no chat message.');
                 }
-                res = apiResponse.message.content;
+                const rawContent = apiResponse.message.content;
+                if (rawContent.includes('<think>') && !rawContent.includes('</think>')) {
+                    console.warn("Partial <think> block detected. Re-generating...");
+                    if (attempt < maxAttempts) continue;
+                }
+                res = selectResponseText(rawContent, apiResponse.message.thinking);
             } catch (err) {
                 if (err.message.toLowerCase().includes('context length') && turns.length > 1) {
                     console.log('Context length exceeded, trying again with shorter context.');
@@ -52,19 +74,6 @@ export class Ollama {
                 res = 'My brain disconnected, try again.';
             }
 
-            const hasOpenTag = res.includes("<think>");
-            const hasCloseTag = res.includes("</think>");
-
-            if ((hasOpenTag && !hasCloseTag)) {
-                console.warn("Partial <think> block detected. Re-generating...");
-                if (attempt < maxAttempts) continue;
-            }
-            if (hasCloseTag && !hasOpenTag) {
-                res = '<think>' + res;
-            }
-            if (hasOpenTag && hasCloseTag) {
-                res = res.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-            }
             finalRes = res;
             break;
         }
