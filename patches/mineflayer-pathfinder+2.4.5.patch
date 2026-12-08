@@ -1,6 +1,4 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
---- a/node_modules/mineflayer-pathfinder/index.js
-+++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -28,8 +28,11 @@
    let path = []
    let pathUpdated = false
@@ -13,10 +11,9 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +  let failedDigKey = null
 +  let failedDigCount = 0
 +  let activeDigPosition = null
-@@ -42,2 +45,2 @@
+@@ -42,1 +45,1 @@
 -  bot.pathfinder.enablePathShortcut = false // disabled by default as it can cause bugs in specific configurations
 +  bot.pathfinder.enablePathShortcut = true // Collapse only segments confirmed safe by the physics simulator
- 
 @@ -61,6 +64,7 @@
    }
  
@@ -25,7 +22,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout })
      const { value: { result, astarContext: context } } = generator.next()
      astarContext = context
-@@ -123,9 +127,10 @@
+@@ -123,8 +127,9 @@
    function resetPath (reason, clearStates = true) {
      if (!stopPathing && path.length > 0) bot.emit('path_reset', reason)
      path = []
@@ -35,7 +32,6 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
        bot.on('diggingCompleted', detectDiggingStopped)
        bot.stopDigging()
      }
- 
 @@ -142,7 +147,9 @@
    bot.pathfinder.setGoal = (goal, dynamic = false) => {
 +    failedDigKey = null
@@ -149,14 +145,11 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
        bot.setControlState('sprint', false)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
---- a/node_modules/mineflayer-pathfinder/lib/movements.js
-+++ b/node_modules/mineflayer-pathfinder/lib/movements.js
-@@ -23,4 +23,4 @@
+@@ -23,3 +23,3 @@
      this.canDig = true
 -    this.digCost = 1
 +    this.digCost = 8 // Prefer jumping or a safe detour over breaking ordinary terrain.
      this.placeCost = 1
- 
 @@ -50,7 +50,7 @@
      this.blocksToAvoid.add(registry.blocksByName.fire.id)
      if (registry.blocksByName.cobweb) this.blocksToAvoid.add(registry.blocksByName.cobweb.id)
@@ -257,8 +250,6 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
  module.exports = Movements
 diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mineflayer-pathfinder/lib/goals.js
---- a/node_modules/mineflayer-pathfinder/lib/goals.js
-+++ b/node_modules/mineflayer-pathfinder/lib/goals.js
 @@ -175,1 +175,1 @@
 -    if (node.distanceTo(this.pos.offset(0, this.entityHeight, 0)) > this.reach) return false
 +    if (node.offset(0, this.entityHeight, 0).distanceTo(this.pos) > this.reach) return false
@@ -274,8 +265,6 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mine
  
    heuristic (node) {
 diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
---- a/node_modules/mineflayer-pathfinder/lib/goto.js
-+++ b/node_modules/mineflayer-pathfinder/lib/goto.js
 @@ -20,12 +20,14 @@
      }
  
@@ -294,7 +283,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/minef
        }
      }
  
-@@ -44,7 +46,10 @@
+@@ -44,6 +46,9 @@
        bot.removeListener('path_update', noPathListener)
        bot.removeListener('goal_updated', goalChangedListener)
        bot.removeListener('path_stop', pathStopped)
@@ -304,4 +293,3 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/minef
  
        // Run callback on next event stack to let pathfinder properly cleanup,
        // otherwise chaining waypoints does not work properly.
- 
