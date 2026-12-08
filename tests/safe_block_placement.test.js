@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Vec3 } from 'vec3';
+import Vec3 from 'vec3';
 import { placeBlock, startDoorInterval } from '../src/agent/library/skills.js';
 
 const FULL_CUBE = [[0, 0, 0, 1, 1, 1]];
