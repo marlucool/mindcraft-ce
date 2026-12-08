@@ -158,6 +158,58 @@ export async function wait(bot, milliseconds) {
     return true;
 }
 
+/**
+ * Whether a furnace is still burning after its fuel slot became empty.
+ * Mineflayer exposes the fuel slot separately from the current burn-time bar.
+ */
+export function hasActiveFurnaceFuel(furnace) {
+    return typeof furnace?.fuel === 'number' && Number.isFinite(furnace.fuel) && furnace.fuel > 0;
+}
+
+/**
+ * Wait for smelting output while observing the furnace's progress and burn-time bars.
+ * The timeout measures inactivity, not time since the input was inserted.
+ */
+export async function waitForSmeltingProgress(bot, furnace, num) {
+    let total = 0;
+    let smelted_item = null;
+    let lastProgress = typeof furnace.progress === 'number' && Number.isFinite(furnace.progress)
+        ? furnace.progress : null;
+    let lastFuel = typeof furnace.fuel === 'number' && Number.isFinite(furnace.fuel)
+        ? furnace.fuel : null;
+    let lastProgressAt = Date.now();
+
+    while (total < num) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        const currentProgress = typeof furnace.progress === 'number' && Number.isFinite(furnace.progress)
+            ? furnace.progress : null;
+        const currentFuel = typeof furnace.fuel === 'number' && Number.isFinite(furnace.fuel)
+            ? furnace.fuel : null;
+        if ((currentProgress !== null && currentProgress !== lastProgress) ||
+            (currentFuel !== null && currentFuel !== lastFuel)) {
+            lastProgressAt = Date.now();
+            if (currentProgress !== null) lastProgress = currentProgress;
+            if (currentFuel !== null) lastFuel = currentFuel;
+        }
+
+        if (furnace.outputItem()) {
+            smelted_item = await furnace.takeOutput();
+            if (smelted_item) {
+                total += smelted_item.count;
+                lastProgressAt = Date.now();
+            }
+        }
+        if (Date.now() - lastProgressAt > 30000) {
+            break; // no progress, burn-time change or output for 30 seconds
+        }
+        if (bot.interrupt_code) {
+            break;
+        }
+    }
+    return { total, smelted_item };
+}
+
 export async function smeltItem(bot, itemName, num=1) {
     assertActionOwner(bot);
     /**
@@ -221,8 +273,8 @@ export async function smeltItem(bot, itemName, num=1) {
         return false;
     }
 
-    // fuel the furnace
-    if (!furnace.fuelItem()) {
+    // A furnace can keep burning after the last item leaves its fuel slot.
+    if (!furnace.fuelItem() && !hasActiveFurnaceFuel(furnace)) {
         let fuel = mc.getSmeltingFuel(bot);
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
@@ -246,27 +298,7 @@ export async function smeltItem(bot, itemName, num=1) {
     }
     // put the items in the furnace
     await furnace.putInput(mc.getItemId(itemName), null, num);
-    // wait for the items to smelt
-    let total = 0;
-    let smelted_item = null;
-    await new Promise(resolve => setTimeout(resolve, 200));
-    let last_collected = Date.now();
-    while (total < num) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        if (furnace.outputItem()) {
-            smelted_item = await furnace.takeOutput();
-            if (smelted_item) {
-                total += smelted_item.count;
-                last_collected = Date.now();
-            }
-        }
-        if (Date.now() - last_collected > 11000) {
-            break; // if nothing has been collected in 11 seconds, stop
-        }
-        if (bot.interrupt_code) {
-            break;
-        }
-    }
+    const { total, smelted_item } = await waitForSmeltingProgress(bot, furnace, num);
     // take all remaining in input/fuel slots
     if (furnace.inputItem()) {
         await furnace.takeInput();
