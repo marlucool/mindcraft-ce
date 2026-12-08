@@ -17,6 +17,7 @@ export class NPCContoller {
         this.build_goal = new BuildGoal(agent);
         this.constructions = {};
         this.last_goals = {};
+        this.running_next = false;
     }
 
     getBuiltPositions() {
@@ -72,9 +73,12 @@ export class NPCContoller {
             if (!this.agent.isIdle()) return;
 
             // Persue goal
-            if (!this.agent.actions.resume_func) {
-                this.executeNext();
+            if (!this.agent.actions.resume_func && !this.running_next) {
+                this.running_next = true;
                 this.agent.history.save();
+                this.executeNext()
+                    .catch(error => console.error('NPC goal execution failed:', error?.stack || error))
+                    .finally(() => { this.running_next = false; });
             }
         });
     }
