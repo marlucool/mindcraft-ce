@@ -189,6 +189,12 @@ export class NPCContoller {
                         orientation: res.orientation
                     };
                 }
+                if (res?.blocked) {
+                    console.log(res.error || `Construction progress for ${goal.name} could not be verified.`);
+                    this.last_goals[goal.name] = false;
+                    acted = true;
+                    break;
+                }
                 if (Object.keys(res.missing).length === 0) {
                     this.data.home = goal.name;
                 }
