@@ -127,7 +127,7 @@ export async function craftRecipe(bot, itemName, num=1) {
 
     //Equip any armor the bot may have crafted.
     //There is probablly a more efficient method than checking the entire inventory but this is all mineflayer-armor-manager provides. :P
-    bot.armorManager.equipAll(); 
+    await bot.armorManager.equipAll(); 
 
     return true;
 }
@@ -184,9 +184,20 @@ export async function smeltItem(bot, itemName, num=1) {
         // Try to place furnace
         let hasFurnace = world.getInventoryCounts(bot)['furnace'] > 0;
         if (hasFurnace) {
-            let pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
-            await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z);
+            const pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
+            if (!pos) {
+                log(bot, 'Could not find a free space to place a furnace.');
+                return false;
+            }
+            if (!await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z)) {
+                log(bot, 'Could not place a furnace.');
+                return false;
+            }
             furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange);
+            if (!furnaceBlock) {
+                log(bot, 'The furnace placement was not confirmed by the server.');
+                return false;
+            }
             placedFurnace = true;
         }
     }
@@ -195,29 +206,30 @@ export async function smeltItem(bot, itemName, num=1) {
         return false;
     }
     if (bot.entity.position.distanceTo(furnaceBlock.position) > 4) {
-        await goToNearestBlock(bot, 'furnace', 4, furnaceRange);
+        if (!await goToNearestBlock(bot, 'furnace', 4, furnaceRange)) {
+            log(bot, 'Could not reach the furnace.');
+            if (placedFurnace) await collectBlock(bot, 'furnace', 1);
+            return false;
+        }
     }
     bot.modes.pause('unstuck');
-    await bot.lookAt(furnaceBlock.position);
-
-    console.log('smelting...');
-    const furnace = await bot.openFurnace(furnaceBlock);
+    let furnace;
+    try {
+        await bot.lookAt(furnaceBlock.position);
+        console.log('smelting...');
+        furnace = await bot.openFurnace(furnaceBlock);
     // check if the furnace is already smelting something
     let input_item = furnace.inputItem();
     if (input_item && input_item.type !== mc.getItemId(itemName) && input_item.count > 0) {
         // TODO: check if furnace is currently burning fuel. furnace.fuel is always null, I think there is a bug.
         // This only checks if the furnace has an input item, but it may not be smelting it and should be cleared.
         log(bot, `The furnace is currently smelting ${mc.getItemName(input_item.type)}.`);
-        if (placedFurnace)
-            await collectBlock(bot, 'furnace', 1);
         return false;
     }
     // check if the bot has enough items to smelt
     let inv_counts = world.getInventoryCounts(bot);
     if (!inv_counts[itemName] || inv_counts[itemName] < num) {
         log(bot, `You do not have enough ${itemName} to smelt.`);
-        if (placedFurnace)
-            await collectBlock(bot, 'furnace', 1);
         return false;
     }
 
@@ -226,8 +238,6 @@ export async function smeltItem(bot, itemName, num=1) {
         let fuel = mc.getSmeltingFuel(bot);
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
-            if (placedFurnace)
-                await collectBlock(bot, 'furnace', 1);
             return false;
         }
         log(bot, `Using ${fuel.name} as fuel.`);
@@ -236,8 +246,6 @@ export async function smeltItem(bot, itemName, num=1) {
 
         if (fuel.count < put_fuel) {
             log(bot, `You don't have enough ${fuel.name} to smelt ${num} ${itemName}; you need ${put_fuel}.`);
-            if (placedFurnace)
-                await collectBlock(bot, 'furnace', 1);
             return false;
         }
         await furnace.putFuel(fuel.type, null, put_fuel);
@@ -275,11 +283,6 @@ export async function smeltItem(bot, itemName, num=1) {
         await furnace.takeFuel();
     }
 
-    await bot.closeWindow(furnace);
-
-    if (placedFurnace) {
-        await collectBlock(bot, 'furnace', 1);
-    }
     if (total === 0) {
         log(bot, `Failed to smelt ${itemName}.`);
         return false;
@@ -290,6 +293,23 @@ export async function smeltItem(bot, itemName, num=1) {
     }
     log(bot, `Successfully smelted ${itemName}, got ${total} ${mc.getItemName(smelted_item.type)}.`);
     return true;
+    } finally {
+        if (furnace) {
+            try {
+                await bot.closeWindow(furnace);
+            } catch (error) {
+                log(bot, `Could not close furnace window cleanly: ${error.message}`);
+            }
+        }
+        bot.modes.unpause('unstuck');
+        if (placedFurnace) {
+            try {
+                await collectBlock(bot, 'furnace', 1);
+            } catch (error) {
+                log(bot, `Could not recover the placed furnace: ${error.message}`);
+            }
+        }
+    }
 }
 
 export async function clearNearestFurnace(bot) {
@@ -307,26 +327,37 @@ export async function clearNearestFurnace(bot) {
         return false;
     }
     if (bot.entity.position.distanceTo(furnaceBlock.position) > 4) {
-        await goToNearestBlock(bot, 'furnace', 4, 32);
+        if (!await goToNearestBlock(bot, 'furnace', 4, 32)) {
+            log(bot, 'Could not reach the furnace.');
+            return false;
+        }
     }
 
     console.log('clearing furnace...');
     const furnace = await bot.openFurnace(furnaceBlock);
-    console.log('opened furnace...')
-    // take the items out of the furnace
-    let smelted_item, intput_item, fuel_item;
-    if (furnace.outputItem())
-        smelted_item = await furnace.takeOutput();
-    if (furnace.inputItem())
-        intput_item = await furnace.takeInput();
-    if (furnace.fuelItem())
-        fuel_item = await furnace.takeFuel();
-    console.log(smelted_item, intput_item, fuel_item)
-    let smelted_name = smelted_item ? `${smelted_item.count} ${smelted_item.name}` : `0 smelted items`;
-    let input_name = intput_item ? `${intput_item.count} ${intput_item.name}` : `0 input items`;
-    let fuel_name = fuel_item ? `${fuel_item.count} ${fuel_item.name}` : `0 fuel items`;
-    log(bot, `Cleared furnace, received ${smelted_name}, ${input_name}, and ${fuel_name}.`);
-    return true;
+    try {
+        console.log('opened furnace...');
+        // take the items out of the furnace
+        let smelted_item, input_item, fuel_item;
+        if (furnace.outputItem())
+            smelted_item = await furnace.takeOutput();
+        if (furnace.inputItem())
+            input_item = await furnace.takeInput();
+        if (furnace.fuelItem())
+            fuel_item = await furnace.takeFuel();
+        console.log(smelted_item, input_item, fuel_item);
+        let smelted_name = smelted_item ? `${smelted_item.count} ${smelted_item.name}` : `0 smelted items`;
+        let input_name = input_item ? `${input_item.count} ${input_item.name}` : `0 input items`;
+        let fuel_name = fuel_item ? `${fuel_item.count} ${fuel_item.name}` : `0 fuel items`;
+        log(bot, `Cleared furnace, received ${smelted_name}, ${input_name}, and ${fuel_name}.`);
+        return true;
+    } finally {
+        try {
+            await bot.closeWindow(furnace);
+        } catch (error) {
+            log(bot, `Could not close furnace window cleanly: ${error.message}`);
+        }
+    }
 
 }
 
@@ -1291,30 +1322,29 @@ export async function goToGoal(bot, goal) {
     }
 
     const doorCheckInterval = startDoorInterval(bot);
-    const unregister = onActionCleanup(bot, () => clearInterval(doorCheckInterval));
+    const unregister = onActionCleanup(bot, () => stopDoorInterval(bot, doorCheckInterval));
 
     bot.pathfinder.setMovements(final_movements);
     try {
         await bot.pathfinder.goto(goal);
-        clearInterval(doorCheckInterval);
+        stopDoorInterval(bot, doorCheckInterval);
         return true;
     } catch (err) {
-        clearInterval(doorCheckInterval);
+        stopDoorInterval(bot, doorCheckInterval);
         // we need to catch so we can clean up the door check interval, then rethrow the error
         throw err;
     } finally { unregister(); }
 }
 
-let _doorInterval = null;
-function startDoorInterval(bot) {
+const doorIntervals = new WeakMap();
+export function startDoorInterval(bot) {
     /**
      * Start helper interval that opens nearby doors if the bot is stuck.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @returns {number} the interval id.
      **/
-    if (_doorInterval) {
-        clearInterval(_doorInterval);
-    }
+    const previous = doorIntervals.get(bot);
+    if (previous) clearInterval(previous);
     let prev_pos = bot.entity.position.clone();
     let prev_check = Date.now();
     let stuck_time = 0;
@@ -1368,8 +1398,14 @@ function startDoorInterval(bot) {
         prev_pos = bot.entity.position.clone();
         prev_check = now;
     }, 200);
-    _doorInterval = doorCheckInterval;
+    doorIntervals.set(bot, doorCheckInterval);
     return doorCheckInterval;
+}
+
+function stopDoorInterval(bot, interval) {
+    if (!interval) return;
+    clearInterval(interval);
+    if (doorIntervals.get(bot) === interval) doorIntervals.delete(bot);
 }
 
 export async function goToPosition(bot, x, y, z, min_distance=2) {
@@ -1577,7 +1613,7 @@ export async function followPlayer(bot, username, distance=4) {
         }
 
         if (distance_from_player <= nearby_distance) {
-            clearInterval(doorCheckInterval);
+            stopDoorInterval(bot, doorCheckInterval);
             doorCheckInterval = null;
             bot.modes.pause('unstuck');
             bot.modes.pause('elbow_room');
@@ -1590,7 +1626,7 @@ export async function followPlayer(bot, username, distance=4) {
             bot.modes.unpause('elbow_room');
         }
     }
-    clearInterval(doorCheckInterval);
+    stopDoorInterval(bot, doorCheckInterval);
     return true;
 }
 
@@ -1747,6 +1783,10 @@ export async function useDoor(bot, door_pos=null) {
     }
     
     let door_block = bot.blockAt(door_pos);
+    if (!door_block || !door_block.name?.includes('door')) {
+        log(bot, `Could not use the door at ${door_pos}; it is no longer present.`);
+        return false;
+    }
     // Face the middle of the doorway: the walk below is straight ahead. A block's position is its corner,
     // and facing that, the bot walks into the edge of a door that is already open.
     await bot.lookAt(door_pos.offset(0.5, 0.5, 0.5));

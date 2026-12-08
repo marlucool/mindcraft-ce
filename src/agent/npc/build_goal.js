@@ -14,7 +14,7 @@ export class BuildGoal {
         if (!this.agent.isIdle())
             return false;
         let res = await this.agent.actions.runAction('BuildGoal', func);
-        return !res.interrupted;
+        return res.success === true && !res.interrupted;
     }
 
     async executeNext(goal, position=null, orientation=null) {
@@ -25,6 +25,15 @@ export class BuildGoal {
             for (let x = 0; x < sizex - 1; x++) {
                 position = world.getNearestFreeSpace(this.agent.bot, sizex - x, 16);
                 if (position) break;
+            }
+            if (!position) {
+                return {
+                    missing: {},
+                    acted: false,
+                    position: null,
+                    orientation,
+                    error: 'No suitable free space was found for this construction.'
+                };
             }
         }
         if (orientation === null) {
@@ -45,25 +54,36 @@ export class BuildGoal {
 
                     let world_pos = new Vec3(position.x + x, position.y + y, position.z + z);
                     let current_block = this.agent.bot.blockAt(world_pos);
+                    if (current_block === null) {
+                        return {
+                            missing,
+                            acted,
+                            position,
+                            orientation,
+                            blocked: true,
+                            error: `World data is not loaded at ${world_pos}; construction progress is unverified.`
+                        };
+                    }
 
                     let res = null;
-                    if (current_block !== null && !blockSatisfied(block_name, current_block)) {
+                    if (!blockSatisfied(block_name, current_block)) {
                         acted = true;
 
                         if (current_block.name !== 'air') {
-                            res = await this.wrapSkill(async () => {
-                                await skills.breakBlockAt(this.agent.bot, world_pos.x, world_pos.y, world_pos.z);
-                            });
+                            res = await this.wrapSkill(async () =>
+                                await skills.breakBlockAt(this.agent.bot, world_pos.x, world_pos.y, world_pos.z)
+                            );
                             if (!res) return {missing: missing, acted: acted, position: position, orientation: orientation};
                         }
 
                         if (block_name !== 'air') {
                             let block_typed = getTypeOfGeneric(this.agent.bot, block_name);
                             if (inventory[block_typed] > 0) {
-                                res = await this.wrapSkill(async () => {
-                                    await skills.placeBlock(this.agent.bot, block_typed, world_pos.x, world_pos.y, world_pos.z);
-                                });
+                                res = await this.wrapSkill(async () =>
+                                    await skills.placeBlock(this.agent.bot, block_typed, world_pos.x, world_pos.y, world_pos.z)
+                                );
                                 if (!res) return {missing: missing, acted: acted, position: position, orientation: orientation};
+                                inventory[block_typed]--;
                             } else {
                                 if (missing[block_typed] === undefined)
                                     missing[block_typed] = 0;

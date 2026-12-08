@@ -17,16 +17,19 @@ export class NPCContoller {
         this.build_goal = new BuildGoal(agent);
         this.constructions = {};
         this.last_goals = {};
+        this.idleTimer = null;
     }
 
     getBuiltPositions() {
         let positions = [];
         for (let name in this.data.built) {
-            let position = this.data.built[name].position;
-            let offset = this.constructions[name].offset;
-            let sizex = this.constructions[name].blocks[0][0].length;
-            let sizez = this.constructions[name].blocks[0].length;
-            let sizey = this.constructions[name].blocks.length;
+            const construction = this.constructions[name];
+            const position = this.data.built[name]?.position;
+            if (!construction?.blocks?.length || !position) continue;
+            let offset = construction.offset;
+            let sizex = construction.blocks[0][0].length;
+            let sizez = construction.blocks[0].length;
+            let sizey = construction.blocks.length;
             for (let y = offset; y < sizey+offset; y++) {
                 for (let z = 0; z < sizez; z++) {
                     for (let x = 0; x < sizex; x++) {
@@ -65,23 +68,28 @@ export class NPCContoller {
             }
         }
 
-        this.agent.bot.on('idle', async () => {
+        this.agent.bot.on('idle', () => {
             if (this.data.goals.length === 0 && !this.data.curr_goal) return;
-            // Wait a while for inputs before acting independently
-            await new Promise((resolve) => setTimeout(resolve, 5000));
-            if (!this.agent.isIdle()) return;
+            // Debounce repeated idle events so they cannot queue overlapping autonomous runs.
+            clearTimeout(this.idleTimer);
+            this.idleTimer = setTimeout(async () => {
+                this.idleTimer = null;
+                if (!this.agent.isIdle() || this.agent.actions.resume_func) return;
 
-            // Persue goal
-            if (!this.agent.actions.resume_func) {
-                this.executeNext();
-                this.agent.history.save();
-            }
+                try {
+                    await this.executeNext();
+                    await this.agent.history.save();
+                } catch (error) {
+                    console.error('NPC autonomous goal execution failed:', error);
+                }
+            }, 5000);
         });
     }
 
     async setGoal(name=null, quantity=1) {
-        this.data.curr_goal = null;
+        const past_goals = {...this.last_goals};
         this.last_goals = {};
+        this.data.curr_goal = null;
         if (name) {
             this.data.curr_goal = {name: name, quantity: quantity};
             return;
@@ -89,8 +97,7 @@ export class NPCContoller {
 
         if (!this.data.do_set_goal) return;
 
-        let past_goals = {...this.last_goals};
-        for (let goal in this.data.goals) {
+        for (const goal of this.data.goals) {
             if (past_goals[goal.name] === undefined) past_goals[goal.name] = true;
         }
         let res = await this.agent.prompter.promptGoalSetting(this.agent.history.getHistory(), past_goals);
@@ -178,11 +185,22 @@ export class NPCContoller {
                     );
                 } else {
                     res = await this.build_goal.executeNext(this.constructions[goal.name]);
+                    if (!res?.position) {
+                        console.log(res?.error || `Could not find a build location for ${goal.name}.`);
+                        this.last_goals[goal.name] = false;
+                        continue;
+                    }
                     this.data.built[goal.name] = {
                         name: goal.name,
                         position: res.position,
                         orientation: res.orientation
                     };
+                }
+                if (res?.blocked) {
+                    console.log(res.error || `Construction progress for ${goal.name} could not be verified.`);
+                    this.last_goals[goal.name] = false;
+                    acted = true;
+                    break;
                 }
                 if (Object.keys(res.missing).length === 0) {
                     this.data.home = goal.name;
@@ -208,11 +226,13 @@ export class NPCContoller {
     currentBuilding() {
         let bot_pos = this.agent.bot.entity.position;
         for (let name in this.data.built) {
-            let pos = this.data.built[name].position;
-            let offset = this.constructions[name].offset;
-            let sizex = this.constructions[name].blocks[0][0].length;
-            let sizez = this.constructions[name].blocks[0].length;
-            let sizey = this.constructions[name].blocks.length;
+            const construction = this.constructions[name];
+            const pos = this.data.built[name]?.position;
+            if (!construction?.blocks?.length || !pos) continue;
+            let offset = construction.offset;
+            let sizex = construction.blocks[0][0].length;
+            let sizez = construction.blocks[0].length;
+            let sizey = construction.blocks.length;
             if (this.data.built[name].orientation % 2 === 1) [sizex, sizez] = [sizez, sizex];
             if (bot_pos.x >= pos.x && bot_pos.x < pos.x + sizex &&
                 bot_pos.y >= pos.y + offset && bot_pos.y < pos.y + sizey + offset &&
@@ -225,6 +245,8 @@ export class NPCContoller {
 
     getBuildingDoor(name) {
         if (name === null || this.data.built[name] === undefined) return null;
+        const construction = this.constructions[name];
+        if (!construction?.blocks?.length) return null;
         let door_x = null;
         let door_z = null;
         let door_y = null;
