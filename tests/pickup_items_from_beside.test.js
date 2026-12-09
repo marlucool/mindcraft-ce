@@ -130,7 +130,7 @@ test('without permission to dig, the bot never digs or places for an item', asyn
     assert.ok(walks.length >= 1);
     assert.ok(walks.every(walk => !walk.canDig && !walk.placing), JSON.stringify(walks));
     assert.ok(bot.entities[item.id], 'the item is left where it is');
-    assert.match(bot.output, /Picked up 0 item/);
+    assert.match(bot.output, /No items were picked up/);
 });
 
 test('an item one block down in a pit beside the bot is fetched, not given up on from above', async () => {
