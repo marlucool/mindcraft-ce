@@ -5,6 +5,7 @@ on:
     branches:
       - develop
       - 'fix/**'
+      - 'cornbotvl-latest-*'
     paths:
       - '**.js'
       - '**.json'
