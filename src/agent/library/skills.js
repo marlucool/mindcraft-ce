@@ -78,6 +78,29 @@ async function equipHighestAttack(bot) {
         await bot.equip(weapon, 'hand');
 }
 
+export function calculateRecipeCraftLimit(inventory, requiredIngredients) {
+    let num = Infinity;
+    let limitingResource = null;
+    for (const [itemName, rawCount] of Object.entries(requiredIngredients ?? {})) {
+        const required = Math.abs(Number(rawCount));
+        if (!Number.isFinite(required) || required === 0) continue;
+        const available = Number(inventory?.[itemName]) || 0;
+        const possible = Math.floor(available / required);
+        if (possible < num) {
+            num = possible;
+            limitingResource = itemName;
+        }
+    }
+    return { num, limitingResource };
+}
+
+function recipeFitsInventory(inventory, recipe) {
+    const required = mc.ingredientsFromPrismarineRecipe(recipe);
+    return Object.entries(required).every(([itemName, count]) =>
+        (Number(inventory?.[itemName]) || 0) >= Math.abs(Number(count))
+    );
+}
+
 export async function craftRecipe(bot, itemName, num=1) {
     assertActionOwner(bot);
     /**
@@ -96,23 +119,35 @@ export async function craftRecipe(bot, itemName, num=1) {
         return false;
     }
 
-    // get recipes that don't require a crafting table
-    let recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, null); 
-    let craftingTable = null;
+    const itemId = mc.getItemId(itemName);
+    let craftingTable = world.getNearestBlock(bot, 'crafting_table', 16);
     const craftingTableRange = 16;
-    placeTable: if (!recipes || recipes.length === 0) {
-        recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, true);
-        if(!recipes || recipes.length === 0) break placeTable; //Don't bother going to the table if we don't have the required resources.
+    const inventory = world.getInventoryCounts(bot);
 
-        // Look for crafting table
-        craftingTable = world.getNearestBlock(bot, 'crafting_table', craftingTableRange);
-        if (craftingTable === null){
+    const findCraftableRecipe = station => {
+        const available = bot.recipesFor(itemId, null, 1, station) ?? [];
+        if (available.length > 0) return available[0];
 
-            // Try to place crafting table
-            let hasTable = world.getInventoryCounts(bot)['crafting_table'] > 0;
-            if (hasTable) {
-                // Without a spot, or with a table that didn't go down, a table recipe can't be crafted.
-                let pos = world.getNearestFreeSpace(bot, 1, 6);
+        // recipesFor filters against current inventory. recipesAll lets us inspect the
+        // actual recipe and distinguish missing ingredients from a recipe lookup failure.
+        const all = bot.recipesAll?.(itemId, null, station) ?? [];
+        return all.find(recipe => recipeFitsInventory(inventory, recipe)) ?? null;
+    };
+
+    // First try recipes that fit in the 2x2 inventory grid.
+    let recipe = findCraftableRecipe(null);
+    let requiresTable = false;
+    if (!recipe) {
+        // A 3x3 recipe requires an existing or newly placed crafting table.
+        const tableRecipe = findCraftableRecipe(true);
+        if (tableRecipe) {
+            requiresTable = true;
+            if (!craftingTable) {
+                if ((inventory.crafting_table ?? 0) <= 0) {
+                    log(bot, `Crafting ${itemName} requires a crafting table, and you do not have one.`);
+                    return false;
+                }
+                const pos = world.getNearestFreeSpace(bot, 1, 6);
                 if (!pos) {
                     log(bot, `Could not find a free space to place a crafting table for ${itemName}.`);
                     return false;
@@ -126,40 +161,62 @@ export async function craftRecipe(bot, itemName, num=1) {
                     log(bot, `Could not find the crafting table placed for ${itemName}.`);
                     return false;
                 }
-                recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
                 placedTable = true;
             }
-            else {
-                log(bot, `Crafting ${itemName} requires a crafting table.`)
-                return false;
-            }
+            recipe = findCraftableRecipe(craftingTable);
         }
-        else {
-            recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, craftingTable);
-        }
-    }
-    if (!recipes || recipes.length === 0) {
-        log(bot, `You do not have the resources to craft a ${itemName}. It requires: ${Object.entries(mc.getItemCraftingRecipes(itemName)[0][0]).map(([key, value]) => `${key}: ${value}`).join(', ')}.`);
-        if (placedTable) {
-            await collectBlock(bot, 'crafting_table', 1);
-        }
-        return false;
-    }
-    
-    if (craftingTable && bot.entity.position.distanceTo(craftingTable.position) > 4) {
-        await goToNearestBlock(bot, 'crafting_table', 4, craftingTableRange);
     }
 
-    const recipe = recipes[0];
+    if (!recipe) {
+        const candidates = [
+            ...(bot.recipesAll?.(itemId, null, null) ?? []),
+            ...(bot.recipesAll?.(itemId, null, true) ?? [])
+        ];
+        const diagnosticRecipe = candidates[0] ?? null;
+        if (diagnosticRecipe) {
+            const requirements = mc.ingredientsFromPrismarineRecipe(diagnosticRecipe);
+            const missing = Object.entries(requirements)
+                .map(([name, amount]) => {
+                    const required = Math.abs(Number(amount));
+                    const available = Number(inventory[name]) || 0;
+                    return available < required ? `${name}: need ${required}, have ${available}` : null;
+                })
+                .filter(Boolean);
+            log(bot, missing.length
+                ? `You do not have the resources to craft ${itemName}. Missing: ${missing.join(', ')}.`
+                : `Could not resolve a usable recipe for ${itemName}; check the crafting station and Minecraft data version.`);
+        } else {
+            log(bot, `${itemName} is either not an item, or it does not have a crafting recipe.`);
+        }
+        if (placedTable) await collectBlock(bot, 'crafting_table', 1);
+        return false;
+    }
+
+    if (requiresTable && craftingTable && bot.entity.position.distanceTo(craftingTable.position) > 4) {
+        const reachedTable = await goToPosition(bot, craftingTable.position.x, craftingTable.position.y, craftingTable.position.z, 4);
+        if (!reachedTable) {
+            log(bot, `Could not reach the crafting table to craft ${itemName}.`);
+            if (placedTable) await collectBlock(bot, 'crafting_table', 1);
+            return false;
+        }
+    }
+
+    const requiredIngredients = mc.ingredientsFromPrismarineRecipe(recipe);
+    const craftLimit = calculateRecipeCraftLimit(inventory, requiredIngredients);
+    const craftCount = Math.min(craftLimit.num, num);
+    if (craftCount <= 0) {
+        log(bot, `No complete batch of ${itemName} can be crafted with the current inventory.`);
+        if (placedTable) await collectBlock(bot, 'crafting_table', 1);
+        return false;
+    }
+
     console.log('crafting...');
-    //Check that the agent has sufficient items to use the recipe `num` times.
-    const inventory = world.getInventoryCounts(bot); //Items in the agents inventory
-    const requiredIngredients = mc.ingredientsFromPrismarineRecipe(recipe); //Items required to use the recipe once.
-    const craftLimit = mc.calculateLimitingResource(inventory, requiredIngredients);
-    
-    await bot.craft(recipe, Math.min(craftLimit.num, num), craftingTable);
-    if(craftLimit.num<num) log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftLimit.num}. You now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
-    else log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
+    await bot.craft(recipe, craftCount === Infinity ? num : craftCount, requiresTable ? craftingTable : null);
+    if (craftCount < num) {
+        log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftCount}. You now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
+    } else {
+        log(bot, `Successfully crafted ${itemName}, you now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
+    }
     if (placedTable) {
         await collectBlock(bot, 'crafting_table', 1);
     }
