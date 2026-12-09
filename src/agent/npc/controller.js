@@ -18,6 +18,7 @@ export class NPCContoller {
         this.constructions = {};
         this.last_goals = {};
         this.idleTimer = null;
+        this.running_next = false;
     }
 
     getBuiltPositions() {
@@ -74,13 +75,16 @@ export class NPCContoller {
             clearTimeout(this.idleTimer);
             this.idleTimer = setTimeout(async () => {
                 this.idleTimer = null;
-                if (!this.agent.isIdle() || this.agent.actions.resume_func) return;
+                if (!this.agent.isIdle() || this.agent.actions.resume_func || this.running_next) return;
 
+                this.running_next = true;
                 try {
                     await this.executeNext();
                     await this.agent.history.save();
                 } catch (error) {
                     console.error('NPC autonomous goal execution failed:', error);
+                } finally {
+                    this.running_next = false;
                 }
             }, 5000);
         });

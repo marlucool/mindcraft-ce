@@ -164,8 +164,16 @@ export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
     count = Number.isFinite(requestedCount)
         ? Math.min(Math.max(Math.floor(requestedCount), 1), MAX_BLOCK_SEARCH_COUNT)
         : MAX_BLOCK_SEARCH_COUNT;
-    const positions = bot.findBlocks({matching: predicate, maxDistance: distance, count});
-    const blocks = positions.map(position => bot.blockAt(position));
+    let positions = [];
+    try {
+        positions = bot.findBlocks({matching: predicate, maxDistance: distance, count});
+    } catch (error) {
+        console.warn('findBlocks failed:', error?.message || error);
+        return [];
+    }
+    const blocks = (Array.isArray(positions) ? positions : [])
+        .map(position => position ? bot.blockAt(position) : null)
+        .filter(Boolean);
     return blocks;
 }
 

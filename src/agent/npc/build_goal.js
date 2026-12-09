@@ -13,6 +13,8 @@ export class BuildGoal {
     async wrapSkill(func) {
         if (!this.agent.isIdle())
             return false;
+        // Keep successive block actions at least one game tick apart.
+        await new Promise(resolve => setTimeout(resolve, 50));
         let res = await this.agent.actions.runAction('BuildGoal', func);
         return res.success === true && !res.interrupted;
     }
