@@ -406,10 +406,11 @@ export async function attackEntity(bot, entity, kill=true) {
     if (!kill) {
         if (bot.entity.position.distanceTo(pos) > 5) {
             console.log('moving to mob...')
-            await goToPosition(bot, pos.x, pos.y, pos.z);
+            if (!await goToPosition(bot, pos.x, pos.y, pos.z)) return false;
         }
-        console.log('attacking mob...')
+        console.log('attacking mob...');
         await bot.attack(entity);
+        return true;
     }
     else {
         bot.pvp.attack(entity);
