@@ -1825,9 +1825,20 @@ export async function goToPlayer(bot, username, distance=3) {
     distance = Math.max(distance, 0.5);
     const goal = new pf.goals.GoalFollow(player, distance);
 
-    await goToGoal(bot, goal, true);
-
-    log(bot, `You have reached ${username}.`);
+    try {
+        const reached = await goToGoal(bot, goal);
+        if (!reached) {
+            log(bot, `Could not reach ${username}.`);
+            return false;
+        }
+        log(bot, `You have reached ${username}.`);
+        return true;
+    } catch (error) {
+        // Do not swallow a newer action taking ownership while this route was active.
+        assertActionOwner(bot);
+        log(bot, `Could not reach ${username}: ${error.message}.`);
+        return false;
+    }
 }
 
 
