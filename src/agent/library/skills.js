@@ -380,16 +380,18 @@ export async function smeltItem(bot, itemName, num=1) {
         if (hasFurnace) {
             const pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
             if (!pos) {
-                log(bot, 'Could not find a free space to place a furnace.');
+                log(bot, `Could not find a free space to place a furnace for ${itemName}.`);
                 return false;
             }
             if (!await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z)) {
-                log(bot, 'Could not place a furnace.');
+                log(bot, `Could not place a furnace for ${itemName}.`);
                 return false;
             }
-            furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange);
+            const placedPosition = new Vec3(Math.floor(pos.x), Math.floor(pos.y), Math.floor(pos.z));
+            furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange)
+                ?? (bot.blockAt(placedPosition)?.name === 'furnace' ? bot.blockAt(placedPosition) : null);
             if (!furnaceBlock) {
-                log(bot, 'The furnace placement was not confirmed by the server.');
+                log(bot, `Could not find the furnace placed for ${itemName}.`);
                 return false;
             }
             placedFurnace = true;
@@ -871,6 +873,12 @@ const placementMatches = (actual, expected) => actual === expected ||
     (actual === 'wall_torch' && expected === 'torch') ||
     (actual === 'redstone_wall_torch' && expected === 'redstone_torch');
 
+const CLICKABLE_CUBES = ['crafting_table', 'furnace', 'blast_furnace', 'smoker', 'barrel', 'dispenser', 'dropper',
+    'crafter', 'note_block', 'jukebox', 'loom', 'cartography_table', 'smithing_table', 'beacon', 'respawn_anchor',
+    'chiseled_bookshelf', 'command_block', 'chain_command_block', 'repeating_command_block', 'structure_block', 'jigsaw'];
+const isFullCube = block => block?.shapes?.length === 1 && block.shapes[0].join() === '0,0,0,1,1,1';
+const firmToBuildOn = block => isFullCube(block) && !CLICKABLE_CUBES.includes(block.name) && !block.name.endsWith('shulker_box');
+
 export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dontCheat=false) {
     assertActionOwner(bot);
     /**
@@ -996,27 +1004,30 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         'south': Vec3(0, 0, 1),
         'east': Vec3(1, 0, 0),
         'west': Vec3(-1, 0, 0),
-    }
+    };
     let dirs = [];
     if (placeOn === 'side') {
         dirs.push(dir_map['north'], dir_map['south'], dir_map['east'], dir_map['west']);
-    }
-    else if (dir_map[placeOn] !== undefined) {
+    } else if (dir_map[placeOn] !== undefined) {
         dirs.push(dir_map[placeOn]);
-    }
-    else {
+    } else {
         dirs.push(dir_map['bottom']);
         log(bot, `Unknown placeOn value "${placeOn}". Defaulting to bottom.`);
     }
     dirs.push(...Object.values(dir_map).filter(d => !dirs.includes(d)));
 
-    for (let d of dirs) {
-        const block = bot.blockAt(target_dest.plus(d));
-        if (!empty_blocks.includes(block.name)) {
-            buildOffBlock = block;
-            faceVec = new Vec3(-d.x, -d.y, -d.z); // invert
-            break;
-        }
+    // A torch cannot be attached to the underside of a block. Prefer a full,
+    // non-interactive support when one is available so placement does not
+    // accidentally click a crafting table, furnace, chest, or similar block.
+    const touching = dirs
+        .filter(d => !(d.y === 1 && item_name.endsWith('torch')))
+        .map(d => ({d, block: bot.blockAt(target_dest.plus(d))}))
+        .filter(({block}) => block && !empty_blocks.includes(block.name));
+    const firm = touching.filter(({block}) => firmToBuildOn(block));
+    const chosen = firm[0] ?? touching[0];
+    if (chosen) {
+        buildOffBlock = chosen.block;
+        faceVec = new Vec3(-chosen.d.x, -chosen.d.y, -chosen.d.z);
     }
     if (!buildOffBlock) {
         log(bot, `Cannot place ${blockType} at ${targetBlock.position}: nothing to place on.`);
@@ -1130,6 +1141,19 @@ export function findInventoryOrEquipmentItem(bot, itemName) {
         if (item && item.name === itemName) return { item, equipmentDestination };
     }
     return { item: null, equipmentDestination: null };
+}
+
+export function canMoveToInventory(bot, item) {
+    const inventory = bot.inventory;
+    const matchingStack = inventory.findItemRange(
+        inventory.inventoryStart,
+        inventory.inventoryEnd,
+        item.type,
+        item.metadata,
+        true,
+        item.nbt
+    );
+    return matchingStack !== null || inventory.firstEmptyInventorySlot() !== null;
 }
 
 export async function discard(bot, itemName, num=-1) {
