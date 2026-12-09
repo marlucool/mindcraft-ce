@@ -6,8 +6,18 @@ const failures = new WeakMap();
 const counts = bot => Object.fromEntries(bot.inventory.items().map(i => [i.name,
     bot.inventory.items().filter(x => x.name === i.name).reduce((sum, x) => sum + x.count, 0)]));
 
-export function blockTypes(type) {
+export function blockTypes(type, registry = null) {
     const types = new Set([type]);
+
+    // "log(s)" is a category search: include every log block in this Minecraft
+    // registry, including future wood species and stripped-log variants.
+    if (type === 'log' || type === 'logs') {
+        types.clear();
+        for (const name of Object.keys(registry?.blocksByName ?? {})) {
+            if (name.endsWith('_log')) types.add(name);
+        }
+        return types;
+    }
     if (['coal', 'diamond', 'emerald', 'iron', 'gold', 'lapis_lazuli', 'redstone'].includes(type)) types.add(`${type}_ore`);
     for (const name of [...types]) if (name.endsWith('_ore') && !name.startsWith('deepslate_')) types.add(`deepslate_${name}`);
     if (type === 'dirt') types.add('grass_block');
@@ -49,7 +59,7 @@ export function isPlantBase(block, below) {
 export async function collectBlocks(bot, type, requested, {find, pickup, liquid, afterBreak, exclude = [], now = Date.now} = {}) {
     if (!Number.isSafeInteger(requested) || requested < 1) return toolResult('failed', 'Block count must be a positive integer.', 'bad_args');
     const before = counts(bot);
-    const types = blockTypes(type);
+    const types = blockTypes(type, bot.registry);
     const excluded = new Set((exclude || []).map(p => p.toString()));
     const failed = failures.get(bot) || new Map();
     failures.set(bot, failed);

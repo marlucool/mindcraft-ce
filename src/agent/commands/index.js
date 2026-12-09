@@ -192,8 +192,8 @@ export function parseCommandMessage(message) {
                 console.warn(`Command '${commandName}' parameter '${paramNames[i]}' has no domain set. Expect any value [-Infinity, Infinity].`)
                 suppressNoDomainWarning = true; //Don't spam console. Only give the warning once.
             }
-        } else if(param.type === 'BlockName') { //Check that there is a block with this name
-            if(getBlockId(arg) == null) return  `Invalid block type: ${arg}.`
+        } else if(param.type === 'BlockName') { //Check that there is a block with this name or a supported block category
+            if(getBlockId(arg) == null && !['log', 'logs'].includes(arg)) return  `Invalid block type: ${arg}.`
         } else if(param.type === 'ItemName') { //Check that there is an item with this name
             if(getItemId(arg) == null) return `Invalid item type: ${arg}.`
         } else if(param.type === 'BlockOrItemName') {
