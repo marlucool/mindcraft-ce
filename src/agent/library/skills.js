@@ -1554,8 +1554,9 @@ export async function goToGoal(bot, goal) {
 
     const nonDestructiveMovements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
     const dontBreakBlocks = ['glass', 'glass_pane'];
-    for (let block of dontBreakBlocks) {
-        nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
+    for (const blockName of dontBreakBlocks) {
+        const blockId = bot.registry?.blocksByName?.[blockName]?.id;
+        if (Number.isInteger(blockId)) nonDestructiveMovements.blocksCantBreak.add(blockId);
     }
     nonDestructiveMovements.placeCost = 2;
     nonDestructiveMovements.digCost = 10;

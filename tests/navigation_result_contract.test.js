@@ -71,7 +71,7 @@ function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {
 
 test('nearest-block navigation returns false when its route cannot be completed', async () => {
     const bot = makeBot();
-    assert.equal(await goToNearestBlock(bot, 'oak_log'), false);
+    assert.equal(await goToNearestBlock(bot, 'log'), false);
 });
 
 test('nearest-entity navigation returns false when its route cannot be completed', async () => {

@@ -18,7 +18,7 @@ test('look-at goal accepts a visible face within reach when the block origin is 
         },
     };
     const goal = new GoalLookAtBlock(target, world, { reach: 4.5, entityHeight: 1.6 });
-    const node = new Vec3(0, 0, 4.8);
+    const node = new Vec3(0, -1.6, 4.4);
 
     // The closest visible face is within 4.5 blocks, even though the target
     // block origin is farther away. Raycast remains the authoritative check.
