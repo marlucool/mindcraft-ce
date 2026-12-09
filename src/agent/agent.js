@@ -4,6 +4,7 @@ import { VisionInterpreter } from './vision/vision_interpreter.js';
 import { Prompter } from '../models/prompter.js';
 import { initModes } from './modes.js';
 import { initBot } from '../utils/mcdata.js';
+import { escapeSpawnWater } from '../utils/spawn_safety.js';
 import { containsCommand, commandExists, executeCommand, truncCommandMessage, isAction, blacklistCommands } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
 import { NPCContoller } from './npc/controller.js';
@@ -21,6 +22,7 @@ import { DecisionService } from './decisions.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
 import { pushPositionIfMoved } from './topography/service.js';
 import { Feed } from './topography/feed.js';
+import { escapeSpawnWater } from '../utils/spawn_safety.js';
 
 /** The chat command that applies a profile's skin, or null when the profile doesn't set one. */
 export function skinCommand(profile) {
@@ -125,16 +127,37 @@ export class Agent {
             log(this.name, msg);
             process.exit(1);
         }, spawnTimeoutDuration * 1000);
+        // Recover only on spawn events, not during ordinary underwater activity.
+        // Await the first recovery before starting tasks; repeat the check after later respawns.
+        let spawnRecovery = Promise.resolve();
+        this.bot.on('spawn', () => {
+            // A previous life may have left the global interrupt flag set.
+            this.bot.interrupt_code = false;
+            spawnRecovery = escapeSpawnWater(this.bot).catch(error => {
+                console.warn('Spawn water recovery failed:', error?.message || error);
+                return { recovered: false, error };
+            });
+        });
         this.bot.once('spawn', async () => {
             try {
                 clearTimeout(spawnTimeout);
+                await spawnRecovery;
                 addBrowserViewer(this.bot, count_id);
                 console.log('Initializing vision intepreter...');
                 this.vision_interpreter = new VisionInterpreter(this, settings.allow_vision);
 
                 // wait for a bit so stats are not undefined
                 await new Promise((resolve) => setTimeout(resolve, 1000));
-                
+
+                // Recover only during the spawn lifecycle. The same helper must not interrupt
+                // intentional underwater navigation later in normal gameplay.
+                try {
+                    const recovery = await escapeSpawnWater(this.bot);
+                    if (recovery.recovered) console.warn(`${this.name} surfaced after an underwater spawn.`);
+                } catch (recoveryError) {
+                    console.warn(`${this.name} could not complete underwater spawn recovery:`, recoveryError.message);
+                }
+
                 console.log(`${this.name} spawned.`);
                 this.clearBotLogs();
               
