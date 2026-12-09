@@ -51,6 +51,3 @@ test('BuildGoal spaces consecutive actions by at least one game tick', async () 
     assert.equal(requestedDelays.length, 6);
     assert.ok(requestedDelays.every(delay => delay >= 50), 'BuildGoal must request at least one 50 ms game tick');
 });
- for(let i=0;i<6;i++)assert.equal(await builder.wrapSkill(async()=>{}),true);
- assert.equal(times.length,6);assert.ok(times.slice(1).every((t,i)=>t-times[i]>=50));
-});
