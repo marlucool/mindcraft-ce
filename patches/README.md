@@ -96,3 +96,8 @@ Modern enchantment components contain registry IDs and levels inside an
 by Mineflayer and prismarine-block, including stored book enchantments. This
 prevents enchanted mining tools from throwing during dig-time calculation and
 allows callers to distinguish Silk Touch from Fortune.
+
+
+## Prismarine physics 1.11.1
+
+The local physics patch recognises regular, weeping, twisting and cave vines as climbable surfaces. The regression test checks upward climbing physics for each supported Java Edition vine family.
