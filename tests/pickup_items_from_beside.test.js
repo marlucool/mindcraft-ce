@@ -28,11 +28,30 @@ function withinPickup(feet, item) {
 function fakeBot({ itemAt, needsDiggingToReach, walkableToItem, botAt = { x: 0.5, y: 64, z: 0.5 } }) {
     const item = { id: 7, name: 'item', position: new Vec3(itemAt.x, itemAt.y, itemAt.z) };
     const walks = [];
+    const listeners = new Map();
     const bot = {
         registry,
         version: '1.21.11',
         game: { minY: -64 },
         output: '',
+        username: 'andy',
+        on(event, listener) {
+            if (!listeners.has(event)) listeners.set(event, new Set());
+            listeners.get(event).add(listener);
+            return this;
+        },
+        off(event, listener) {
+            listeners.get(event)?.delete(listener);
+            return this;
+        },
+        emit(event, ...args) {
+            for (const listener of listeners.get(event) ?? []) listener(...args);
+            return this;
+        },
+        collectItem() {
+            this.emit('playerCollect', this.entity, item);
+            delete this.entities[item.id];
+        },
         inventory: { items: () => [], slots: [] },
         entity: { position: new Vec3(botAt.x, botAt.y, botAt.z), effects: {} },
         entities: { [item.id]: item },
@@ -48,7 +67,7 @@ function fakeBot({ itemAt, needsDiggingToReach, walkableToItem, botAt = { x: 0.5
             const wallX = Math.floor(item.position.x) - 0.3;
             const p = this.entity.position;
             this.entity.position = new Vec3(Math.max(p.x, Math.min(item.position.x, wallX)), p.y, item.position.z);
-            if (withinPickup(this.entity.position, item.position)) delete this.entities[item.id];
+            if (withinPickup(this.entity.position, item.position)) this.collectItem();
         },
         nearestEntity(predicate) {
             return Object.values(this.entities).filter(predicate)
@@ -76,7 +95,7 @@ function fakeBot({ itemAt, needsDiggingToReach, walkableToItem, botAt = { x: 0.5
                     bot.entity.position = item.position.floored().offset(0.5, 0, 0.5);
                 }
                 // The server hands the item over as soon as the bot is close enough.
-                if (withinPickup(bot.entity.position, item.position)) delete bot.entities[item.id];
+                if (withinPickup(bot.entity.position, item.position)) bot.collectItem();
             },
         },
     };
@@ -152,7 +171,7 @@ test('a blocked approach retries from a different side of the drop', async () =>
         if (goal.isEnd(first)) return;
         if (goal.isEnd(other)) {
             bot.entity.position = other.offset(0.5, 0, 0.5);
-            if (withinPickup(bot.entity.position, item.position)) delete bot.entities[item.id];
+            if (withinPickup(bot.entity.position, item.position)) bot.collectItem();
         }
     };
     await pickupNearbyItems(bot, false);
