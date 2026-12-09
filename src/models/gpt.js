@@ -1,3 +1,4 @@
+import { applyLocalModelOptions, extractCompletionText } from './gpt_utils.js';
 import OpenAIApi from 'openai';
 import { getKey, hasKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
@@ -46,11 +47,12 @@ export class GPT {
                 if (!supportsStopSequences(model)) {
                     delete pack.stop;
                 }
+                applyLocalModelOptions(model, pack);
                 const completion = await this.openai.chat.completions.create(pack);
                 if (completion.choices[0].finish_reason == 'length')
                     console.warn('Model response stopped with finish_reason=length; returning partial response.');
                 console.log('Received.');
-                res = completion.choices[0].message.content;
+                res = extractCompletionText(completion);
             }
             // otherwise, use responses
             else {
