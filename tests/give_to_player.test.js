@@ -54,6 +54,7 @@ function makeBot({ playerPos = new Vec3(2.5, 64, 0), stacks = [{ name: 'dirt', c
         // A player standing on top of the landing spot can collect before toss() returns.
         await bot.onToss?.(bot, entity);
     };
+    bot.transfer = async ({ itemType, metadata, count }) => bot.toss(itemType, metadata, count);
     return { bot, player };
 }
 
