@@ -31,8 +31,26 @@ test('NPC goal lock is released after failure so a later idle can retry',async()
   s.bot.emit('idle');await flush();assert.equal(calls,2);assert.equal(s.controller.running_next,false);
  }finally{console.error=original;restore();}
 });
-test('BuildGoal spaces consecutive actions by at least one game tick',async()=>{
- const times=[],builder=new BuildGoal({isIdle:()=>true,actions:{async runAction(){times.push(Date.now());return {success:true,interrupted:false};}}});
+test('BuildGoal spaces consecutive actions by at least one game tick', async () => {
+    const original = globalThis.setTimeout;
+    const requestedDelays = [];
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        requestedDelays.push(delay);
+        queueMicrotask(() => callback(...args));
+        return 0;
+    };
+    try {
+        const builder = new BuildGoal({
+            isIdle: () => true,
+            actions: { async runAction() { return { success: true, interrupted: false }; } }
+        });
+        for (let i = 0; i < 6; i++) assert.equal(await builder.wrapSkill(async () => {}), true);
+    } finally {
+        globalThis.setTimeout = original;
+    }
+    assert.equal(requestedDelays.length, 6);
+    assert.ok(requestedDelays.every(delay => delay >= 50), 'BuildGoal must request at least one 50 ms game tick');
+});
  for(let i=0;i<6;i++)assert.equal(await builder.wrapSkill(async()=>{}),true);
  assert.equal(times.length,6);assert.ok(times.slice(1).every((t,i)=>t-times[i]>=50));
 });

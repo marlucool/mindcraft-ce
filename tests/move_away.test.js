@@ -218,9 +218,11 @@ test('giveToPlayer catches an immediate collection event fired while tossing', a
         name: 'oak_log',
         type: registry.itemsByName.oak_log.id,
         count: 1,
+        slot: 36,
     };
     bot.inventory.findInventoryItem = name => heldItem?.name === name ? heldItem : null;
-    bot.toss = async () => {
+    bot.inventory.items = () => heldItem ? [heldItem] : [];
+    bot.transfer = async () => {
         const dropped = {
             id: 987,
             name: 'item',
