@@ -46,6 +46,7 @@ function fakeBot() {
         },
         blockAt() { return null; },
     });
+    bot.transfer = async ({ itemType, metadata, count }) => bot.toss(itemType, metadata, count);
     return bot;
 }
 
