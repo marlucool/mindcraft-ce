@@ -381,7 +381,12 @@ export function getCommonRecipeIngredients(registry = mcdata) {
 
 export function sortCraftingRecipes(recipes, registry = mcdata) {
     const commonItems = getCommonRecipeIngredients(registry);
+    const isCommonWood = name => name.endsWith('_planks') || name.endsWith('_log') ||
+        name.endsWith('_stem') || name.endsWith('_hyphae') || name === 'bamboo_block';
     return recipes.sort((a, b) => {
+        const woodCountA = Object.keys(a[0]).filter(isCommonWood).reduce((acc, key) => acc + a[0][key], 0);
+        const woodCountB = Object.keys(b[0]).filter(isCommonWood).reduce((acc, key) => acc + b[0][key], 0);
+        if (woodCountA !== woodCountB) return woodCountB - woodCountA;
         const commonCountA = Object.keys(a[0]).filter(key => commonItems.has(key)).reduce((acc, key) => acc + a[0][key], 0);
         const commonCountB = Object.keys(b[0]).filter(key => commonItems.has(key)).reduce((acc, key) => acc + b[0][key], 0);
         return commonCountB - commonCountA;
