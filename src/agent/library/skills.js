@@ -1121,6 +1121,17 @@ async function backOffHorizontally(bot, player, distance) {
         player.position.z + uz * distance, 0.25);
 }
 
+export function findPlayerName(bot, username) {
+    const wanted = String(username ?? '').toLowerCase();
+    if (!wanted) return null;
+    return Object.keys(bot.players ?? {}).find(name => name.toLowerCase() === wanted) ?? null;
+}
+
+function findPlayerEntity(bot, username) {
+    const name = findPlayerName(bot, username);
+    return name === null ? null : (bot.players[name]?.entity ?? null);
+}
+
 function inventoryCount(bot, itemName) {
     return bot.inventory.items()
         .filter(item => item.name === itemName)
@@ -1141,11 +1152,11 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
      **/
     const timeoutMs = options.collectTimeoutMs ?? GIVE_COLLECT_TIMEOUT_MS;
     const pollMs = options.pollMs ?? GIVE_POLL_MS;
-    if (bot.username === username) {
+    if (String(bot.username).toLowerCase() === String(username).toLowerCase()) {
         log(bot, `You cannot give items to yourself.`);
         return false;
     }
-    let player = bot.players[username]?.entity;
+    let player = findPlayerEntity(bot, username);
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
@@ -1165,7 +1176,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
     // Recheck once after moving: a 3D GoalFollow can stop short of the horizontal toss distance
     // when the player is above the bot.
     for (let attempt = 0; attempt < 2; attempt++) {
-        const current = bot.players[username]?.entity ?? player;
+        const current = findPlayerEntity(bot, username) ?? player;
         const horizontal = Math.hypot(bot.entity.position.x - current.position.x,
             bot.entity.position.z - current.position.z);
         const elevated = current.position.y > bot.entity.position.y + 1.2;
@@ -1175,7 +1186,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
         else if (plan.action === 'approach') await goToPlayer(bot, username, plan.distance);
         else await moveAwayFromEntity(bot, current, plan.distance);
     }
-    player = bot.players[username]?.entity ?? player;
+    player = findPlayerEntity(bot, username) ?? player;
 
     // Aim at the player's eyes rather than their feet, so the arc still reaches them when they
     // stand on a block or a pillar.
@@ -1217,7 +1228,7 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
     };
     let received = 0;
     const onCollect = (collector, collected) => {
-        if (collector?.username !== username) return; // the bot picking up its own stack is not a gift
+        if (String(collector?.username ?? '').toLowerCase() !== String(username ?? '').toLowerCase()) return; // the bot picking up its own stack is not a gift
         const id = collected?.id;
         if (id == null) return;
         let count = dropped.get(id);
