@@ -46,6 +46,11 @@ face in the current world. If its search returns `NoPath`, collection first
 approaches an adjacent position with `GoalGetToBlock`, letting pathfinder tunnel
 to the ore. It then checks visibility and reach again before harvesting.
 
+Cancellation while collecting an item now interrupts both the pathfinder trip and the
+subsequent pickup wait. The plugin removes temporary listeners on either success or
+cancellation, and registers its completion listener before stopping pathfinding so
+a fast completion event cannot be missed.
+
 ## Mineflayer 4.39.0
 
 The former 4.37.1 placement-timeout patch has been removed. The current upstream
