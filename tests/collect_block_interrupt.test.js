@@ -68,7 +68,7 @@ for (const errorName of ['PathStopped', 'GoalChanged']) {
         const result = await state.run();
         assert.equal(calls, 1);
         assert.equal(result.status, 'cancelled');
-        assert.equal(result.error_code, 'interrupted');
+        assert.equal(result.code, 'interrupted');
         assert.match(result.text, /Collection of dirt interrupted/);
     });
 }
@@ -86,7 +86,7 @@ test('collectBlocks settles promptly when its active navigation is cancelled', a
     controller.abort(new Error('New action took ownership'));
     const result = await running;
     assert.equal(result.status, 'cancelled');
-    assert.equal(result.error_code, 'interrupted');
+    assert.equal(result.code, 'interrupted');
     assert.equal(state.bot.pathfinder.goal, null);
     assert.equal(state.bot.listenerCount('blockUpdate'), 0);
     assert.equal(state.bot.listenerCount('action_dig_target'), 0);
@@ -98,6 +98,6 @@ test('collectBlocks stops before searching when an interrupt is already set', as
     state.bot.interrupt_code = true;
     const result = await state.run({ find: () => { throw new Error('must not search after stop'); }});
     assert.equal(result.status, 'cancelled');
-    assert.equal(result.error_code, 'interrupted');
+    assert.equal(result.code, 'interrupted');
     assert.equal(state.collected, 0);
 });
