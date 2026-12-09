@@ -721,7 +721,8 @@ export async function pickupNearbyItems(bot, allowDig=false) {
             collectedByBot.add(collected.id);
         }
     };
-    bot.on('playerCollect', onCollect);
+    const canObserveCollections = typeof bot.on === 'function';
+    if (canObserveCollections) bot.on('playerCollect', onCollect);
     const restore = () => { if (previous) bot.pathfinder.setMovements(previous); };
     const unregister = onActionCleanup(bot, restore);
     try {
@@ -760,7 +761,7 @@ export async function pickupNearbyItems(bot, allowDig=false) {
         }
     } finally {
         unregister();
-        bot.off('playerCollect', onCollect);
+        if (canObserveCollections) bot.off?.('playerCollect', onCollect);
         if (!actionContext(bot)?.signal.aborted) restore();
     }
     if (pickedUp > 0 && !bot.interrupt_code) {
