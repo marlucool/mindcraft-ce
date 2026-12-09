@@ -16,6 +16,7 @@ test('killing a player names the player', async () => {
         // The real game data, for the walk the bot plans to pick up what the fight dropped (nothing here).
         registry: require('prismarine-registry')(settings.minecraft_version),
         username: 'andy', output: '', interrupt_code: false,
+        on() { return this; }, off() { return this; },
         entity: { position: new Vec3(0, 64, 0) },
         entities: { 1: target },
         inventory: { items: () => [] },
