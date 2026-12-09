@@ -221,10 +221,14 @@ test('giveToPlayer catches an immediate collection event fired while tossing', a
     };
     bot.inventory.findInventoryItem = name => heldItem?.name === name ? heldItem : null;
     bot.toss = async () => {
-        bot.emit('playerCollect', bot.players.Alex.entity, {
+        const dropped = {
+            id: 987,
             name: 'item',
-            getDroppedItem: () => ({ name: 'oak_log' }),
-        });
+            position: bot.entity.position.clone(),
+            getDroppedItem: () => ({ name: 'oak_log', count: 1 }),
+        };
+        bot.emit('entitySpawn', dropped);
+        bot.emit('playerCollect', bot.players.Alex.entity, dropped);
         heldItem = null;
     };
 

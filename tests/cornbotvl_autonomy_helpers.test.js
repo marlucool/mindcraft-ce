@@ -54,9 +54,10 @@ test('creative mode does not add harvest-tool restrictions', () => {
 test('diggable stone can be dug by hand even when it cannot be harvested', () => {
     const stoneWithoutPickaxe = { name: 'stone', diggable: true, canHarvest: () => false };
     const bedrock = { name: 'bedrock', diggable: false, canHarvest: () => false };
-    assert.equal(canContinuePathDig(stoneWithoutPickaxe), true);
-    assert.equal(canContinuePathDig(bedrock), false);
-    assert.equal(canContinuePathDig(null), false);
+    const bot = { digTime: () => 250 };
+    assert.equal(canContinuePathDig(bot, stoneWithoutPickaxe), true);
+    assert.equal(canContinuePathDig(bot, bedrock), false);
+    assert.equal(canContinuePathDig(bot, null), false);
 });
 
 function placementBot({ blocked = [], unsupported = [] } = {}) {
