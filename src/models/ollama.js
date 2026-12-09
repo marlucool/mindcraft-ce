@@ -1,5 +1,20 @@
 import { strictFormat } from '../utils/text.js';
 
+export function selectResponseText(content, thinking = '') {
+    const text = typeof content === 'string' ? content : '';
+    const answer = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    if (answer) return answer;
+    const trace = [];
+    text.replace(/<think>([\s\S]*?)<\/think>/g, (_, inner) => {
+        trace.push(inner.trim());
+        return '';
+    });
+    const fromTrace = trace.filter(Boolean).join('\n').trim();
+    if (fromTrace) return fromTrace;
+    const separate = typeof thinking === 'string' ? thinking.trim() : '';
+    return separate || text.trim();
+}
+
 export class Ollama {
     static prefix = 'ollama';
     constructor(model_name, url, params) {
@@ -25,6 +40,7 @@ export class Ollama {
             attempt++;
             console.log(`Awaiting ${this.constructor.prefix} response... (model: ${model}, attempt: ${attempt})`);
             let res;
+            let thinking = '';
             try {
                 let apiResponse = await this.send(this.chat_endpoint, {
                     model: model,
@@ -36,6 +52,7 @@ export class Ollama {
                     throw new Error('Ollama returned no chat message.');
                 }
                 res = apiResponse.message.content;
+                thinking = typeof apiResponse.message.thinking === 'string' ? apiResponse.message.thinking : '';
             } catch (err) {
                 if (err.message.toLowerCase().includes('context length') && turns.length > 1) {
                     console.log('Context length exceeded, trying again with shorter context.');
@@ -59,13 +76,8 @@ export class Ollama {
                 console.warn("Partial <think> block detected. Re-generating...");
                 if (attempt < maxAttempts) continue;
             }
-            if (hasCloseTag && !hasOpenTag) {
-                res = '<think>' + res;
-            }
-            if (hasOpenTag && hasCloseTag) {
-                res = res.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-            }
-            finalRes = res;
+            if (hasCloseTag && !hasOpenTag) res = '<think>' + res;
+            finalRes = selectResponseText(res, thinking);
             break;
         }
 
