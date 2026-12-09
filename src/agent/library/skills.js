@@ -1389,7 +1389,11 @@ export function startDoorInterval(bot) {
                      block.name.includes('fence_gate') ||
                      block.name.includes('trapdoor'))) 
                 {
-                    bot.activateBlock(block).catch(error => console.warn('Door interaction:', error.message));
+                    // Pathfinding may have opened this already; activating it again closes it.
+                    if (block.getProperties?.().open === true) continue;
+                    Promise.resolve(bot.activateBlock(block)).catch(error =>
+                        console.warn('Door interaction:', error?.message || error)
+                    );
                     break;
                 }
             }
