@@ -53,7 +53,7 @@ function fakeBot({ itemAt, needsDiggingToReach, walkableToItem, botAt = { x: 0.5
             delete this.entities[item.id];
         },
         inventory: { items: () => [], slots: [] },
-        entity: { position: new Vec3(botAt.x, botAt.y, botAt.z), effects: {} },
+        entity: { username: 'andy', position: new Vec3(botAt.x, botAt.y, botAt.z), effects: {} },
         entities: { [item.id]: item },
         controls: [],
         looks: [],
