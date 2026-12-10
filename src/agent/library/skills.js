@@ -1941,7 +1941,7 @@ export async function followPlayer(bot, username, distance=4) {
      * await skills.followPlayer(bot, "player");
      **/
     const playerName = findPlayerName(bot, username);
-    const player = playerName ? findPlayerEntity(bot, playerName) : null;
+    let player = playerName ? findPlayerEntity(bot, playerName) : null;
     if (!player)
         return false;
 
@@ -1965,6 +1965,15 @@ export async function followPlayer(bot, username, distance=4) {
 
         while (!bot.interrupt_code) {
         await new Promise(resolve => setTimeout(resolve, 500));
+        const latestPlayer = findPlayerEntity(bot, playerName);
+        if (!latestPlayer) {
+            log(bot, `Stopped following ${playerName}: player is no longer available.`);
+            return false;
+        }
+        if (latestPlayer !== player) {
+            player = latestPlayer;
+            bot.pathfinder.setGoal(new pf.goals.GoalFollow(player, distance), true);
+        }
         // in cheat mode, if the distance is too far, teleport to the player
         const distance_from_player = bot.entity.position.distanceTo(player.position);
 
