@@ -6,6 +6,39 @@ const failures = new WeakMap();
 const counts = bot => Object.fromEntries(bot.inventory.items().map(i => [i.name,
     bot.inventory.items().filter(x => x.name === i.name).reduce((sum, x) => sum + x.count, 0)]));
 
+const SAFE_SCAFFOLDING_NAMES = new Set([
+    'dirt', 'coarse_dirt', 'rooted_dirt', 'grass_block', 'podzol', 'mycelium',
+    'mud', 'clay', 'cobblestone', 'stone', 'cobbled_deepslate', 'deepslate',
+    'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'netherrack',
+    'end_stone', 'blackstone', 'basalt', 'bamboo_block'
+]);
+
+/**
+ * Fresh movement settings for a mining approach. Tower movement is bounded by
+ * the whitelist of full-cube scaffold items actually carried by the bot.
+ */
+export function createMiningMovements(bot) {
+    const movements = new pf.Movements(bot);
+    movements.dontCreateFlow = true;
+    movements.allow1by1towers = true;
+
+    const scaffoldIds = new Set(movements.scafoldingBlocks);
+    for (const item of bot.inventory?.items?.() ?? []) {
+        const name = item?.name;
+        const isCommonWoodBlock = typeof name === 'string' &&
+            (name.endsWith('_planks') || name.endsWith('_log') ||
+             name.endsWith('_stem') || name.endsWith('_hyphae'));
+        if (!SAFE_SCAFFOLDING_NAMES.has(name) && !isCommonWoodBlock) continue;
+
+        const block = bot.registry?.blocksByName?.[name];
+        const itemInfo = bot.registry?.itemsByName?.[name];
+        if (!block || !itemInfo || block.boundingBox !== 'block') continue;
+        scaffoldIds.add(item.type);
+    }
+    movements.scafoldingBlocks = [...scaffoldIds];
+    return movements;
+}
+
 export function blockTypes(type, registry = null) {
     const types = new Set([type]);
 
@@ -125,17 +158,23 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                         20000, () => bot.pathfinder.setGoal(null));
                 } finally { if (previous) bot.pathfinder.setMovements(previous); }
             } else {
-                // Require a visible face in normal reach. Buried ore first needs a route
-                // next to it; retry the visibility goal after tunnelling, never dig blind.
-                const goal = new pf.goals.GoalLookAtBlock(target.position, bot.world, {reach: 4.0});
+                // Do not inherit a previous action's restricted movements. This restores
+                // safe tower approaches for elevated blocks, using only carried, whitelisted blocks.
+                const previousMovements = bot.pathfinder.movements;
+                bot.pathfinder.setMovements(createMiningMovements(bot));
                 try {
-                    await cancellable(bot, () => bot.pathfinder.goto(goal), 20000, () => bot.pathfinder.setGoal(null));
-                } catch (error) {
-                    assertActionOwner(bot);
-                    if (error.name !== 'NoPath') throw error;
-                    await cancellable(bot, () => bot.pathfinder.goto(new pf.goals.GoalGetToBlock(target.position.x, target.position.y, target.position.z)),
-                        20000, () => bot.pathfinder.setGoal(null));
-                    await cancellable(bot, () => bot.pathfinder.goto(goal), 15000, () => bot.pathfinder.setGoal(null));
+                    const goal = new pf.goals.GoalLookAtBlock(target.position, bot.world, {reach: 4.0});
+                    try {
+                        await cancellable(bot, () => bot.pathfinder.goto(goal), 20000, () => bot.pathfinder.setGoal(null));
+                    } catch (error) {
+                        assertActionOwner(bot);
+                        if (error.name !== 'NoPath') throw error;
+                        await cancellable(bot, () => bot.pathfinder.goto(new pf.goals.GoalGetToBlock(target.position.x, target.position.y, target.position.z)),
+                            20000, () => bot.pathfinder.setGoal(null));
+                        await cancellable(bot, () => bot.pathfinder.goto(goal), 15000, () => bot.pathfinder.setGoal(null));
+                    }
+                } finally {
+                    bot.pathfinder.setMovements(previousMovements || new pf.Movements(bot));
                 }
             }
             if (type !== 'water' && type !== 'lava') {
