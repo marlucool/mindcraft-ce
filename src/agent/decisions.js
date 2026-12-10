@@ -55,9 +55,9 @@ export class DecisionService {
                 body:JSON.stringify(encodeDecision(c.provider,c.model||p.model,state,questions)),signal:AbortSignal.timeout(c.timeout_ms)});
             if(!response.ok) throw new Error(`Decision endpoint returned HTTP ${response.status}`);
             const data=await response.json();
+            this.agent.prompter?.usage?.record(data ?? {},'decisions',c.pricing,Date.now()-started);
             const answers=decodeDecision(c.provider,data,questions);
             this.calls++;this.lastError=null;
-            this.agent.prompter?.usage?.record(data,'decisions',c.pricing,Date.now()-started);
             this.agent.bot?.emit?.('decision',{purpose,answers,latency_ms:Date.now()-started});
             return answers;
         } catch(error) {
