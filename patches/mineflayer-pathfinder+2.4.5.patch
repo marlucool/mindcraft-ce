@@ -8,8 +8,8 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
    let lastNodeTime = performance.now()
    let returningPos = null
    let stopPathing = false
-+  let failedDigKey = null
-+  let failedDigCount = 0
++  const failedDigAttempts = new Map()
++  let failedDigTotal = 0
 +  let activeDigPosition = null
 @@ -42,1 +45,1 @@
 -  bot.pathfinder.enablePathShortcut = false // disabled by default as it can cause bugs in specific configurations
@@ -34,8 +34,8 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      }
 @@ -142,7 +147,9 @@
    bot.pathfinder.setGoal = (goal, dynamic = false) => {
-+    failedDigKey = null
-+    failedDigCount = 0
++    failedDigAttempts.clear()
++    failedDigTotal = 0
      stateGoal = goal
      dynamicGoal = dynamic
      bot.emit('goal_updated', goal, dynamic)
@@ -84,7 +84,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +      oldBlock.position.x === activeDigPosition.x &&
 +      oldBlock.position.y === activeDigPosition.y &&
 +      oldBlock.position.z === activeDigPosition.z &&
-+      oldBlock.type !== newBlock.type) {
++      oldBlock.type !== newBlock.type && (newBlock.name === 'air' || newBlock.boundingBox === 'empty')) {
 +      activeDigPosition = null
 +      return
 +    }
@@ -93,7 +93,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      }
    })
  
-@@ -484,18 +515,29 @@
+@@ -484,10 +515,36 @@
        if (!digging && bot.entity.onGround) {
          digging = true
          const b = nextPoint.toBreak.shift()
@@ -103,27 +103,34 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          fullStop()
  
          const digBlock = () => {
-           bot.dig(block, true)
-             .catch(_ignoreError => {
-+              const key = `${block.position.x},${block.position.y},${block.position.z}`
-+              if (failedDigKey === key) failedDigCount++
-+              else { failedDigKey = key; failedDigCount = 1 }
-+              // Protected or unbreakable blocks must not trigger endless dig/repath cycles.
-+              if (failedDigCount >= 3) {
-+                bot.emit('pathfinder_dig_failed', { position: block.position.clone(), attempts: failedDigCount, error: _ignoreError })
-+                resetPath('dig_error')
-+                stop()
-+                return
-+              }
-               resetPath('dig_error')
-             })
-             .then(function () {
-               lastNodeTime = performance.now()
-               digging = false
-             })
++          const digKey = `${b.x},${b.y},${b.z}`
++          bot.dig(block, true).then(() => {
++            failedDigAttempts.delete(digKey)
++            failedDigTotal = 0
++            activeDigPosition = null
++            lastNodeTime = performance.now()
++            digging = false
++          }, error => {
++            activeDigPosition = null
++            digging = false
++            const attempts = (failedDigAttempts.get(digKey) || 0) + 1
++            failedDigAttempts.set(digKey, attempts)
++            failedDigTotal++
++            if (failedDigAttempts.size > 128) failedDigAttempts.delete(failedDigAttempts.keys().next().value)
++            // Stop after repeated failure at one block or a broader repeated-dig cycle.
++            if (attempts >= 3 || failedDigTotal >= 12) {
++              bot.emit('pathfinder_dig_failed', {
++                position: block.position.clone(), attempts, totalAttempts: failedDigTotal, error
++              })
++              resetPath('dig_error')
++              stop()
++              return
++            }
++            resetPath('dig_error')
++          })
          }
  
-@@ -524,6 +566,8 @@
+@@ -524,6 +581,8 @@
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -132,7 +139,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
            console.error(err)
            lockUseBlock.release()
 +          resetPath('use_one_error')
-@@ -557,6 +601,7 @@
+@@ -557,6 +616,7 @@
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
                  bot.setControlState('sneak', false)
@@ -140,14 +147,14 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
                  if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
                })
                .catch(_ignoreError => {
-@@ -576,5 +621,5 @@
+@@ -576,5 +636,5 @@
      let dx = nextPoint.x - p.x
      const dy = nextPoint.y - p.y
      let dz = nextPoint.z - p.z
 -    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
 +    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
        // arrived at next point
-@@ -609,6 +654,10 @@
+@@ -609,6 +669,10 @@
      bot.setControlState('jump', false)
  
      if (bot.entity.isInWater) {
@@ -209,19 +216,22 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
      this.exclusionAreasStep = []
      this.exclusionAreasBreak = []
-@@ -232,7 +239,8 @@
+@@ -232,7 +239,11 @@
      b.climbable = this.climbables.has(b.type)
 -    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type)) && !this.blocksToAvoid.has(b.type)
 -    b.physical = b.boundingBox === 'block' && !this.fences.has(b.type)
-+    const bamboo = b.name === 'bamboo'
-+    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type) || bamboo) && !this.blocksToAvoid.has(b.type)
-+    b.physical = b.boundingBox === 'block' && !this.fences.has(b.type) && !bamboo
++    const properties = typeof b.getProperties === 'function' ? b.getProperties() : (b._properties || {})
++    // Bamboo's collision shape is a thin central stalk even though minecraft-data calls it a full block.
++    const isThinBamboo = b.name === 'bamboo' && Array.isArray(b.shapes) && b.shapes.length > 0 &&
++      b.shapes.every(shape => shape[4] >= 0.999 && shape[3] - shape[0] <= 0.25 && shape[5] - shape[2] <= 0.25) && !b.climbable
++    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type) || isThinBamboo) && !this.blocksToAvoid.has(b.type)
++    b.physical = b.boundingBox === 'block' && !this.fences.has(b.type) && !isThinBamboo
      b.replaceable = this.replaceables.has(b.type) && !b.physical
 -    b.liquid = this.liquids.has(b.type)
-+    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
++    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true || properties.waterlogged === true
      b.height = pos.y + dy
      b.canFall = this.gravityBlocks.has(b.type)
-@@ -284,6 +292,7 @@
+@@ -284,6 +295,7 @@
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
      if (block.safe) return cost
@@ -229,7 +239,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
  
-@@ -379,7 +388,7 @@
+@@ -379,7 +391,7 @@
          cost += this.exclusionBreak(blockD)
          toBreak.push(blockD.position)
        }
@@ -238,7 +248,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
        toPlace.push({ x: node.x, y: node.y - 1, z: node.z, dx: dir.x, dy: 0, dz: dir.z })
        cost += this.placeCost // additional cost for placing a block
      }
-@@ -388,7 +397,7 @@
+@@ -388,7 +400,7 @@
      if (cost > 100) return
  
      // Open fence gates
@@ -247,10 +257,17 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -406,6 +415,16 @@
+@@ -406,6 +418,23 @@
  
      const blockC = this.getBlock(node, dir.x, 0, dir.z) // Landing block or standing on block when jumping up by 1
      const y = blockC.physical ? 1 : 0
++    // A diagonal sweep can intersect the narrow bamboo collision shape even when its cell is marked passable.
++    const bambooCrossing = [
++      [0, 0, dir.z], [0, 1, dir.z],
++      [dir.x, 0, 0], [dir.x, 1, 0],
++      [dir.x, 0, dir.z], [dir.x, 1, dir.z]
++    ].some(([dx, dy, dz]) => this.getBlock(node, dx, dy, dz).name === 'bamboo')
++    if (bambooCrossing) return
 +    // A diagonal jump can clip the corner of the raised block. Use the
 +    // cardinal jump instead, where the executor can approach it head-on.
 +    if (y === 1) return
@@ -264,7 +281,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
      const block0 = this.getBlock(node, 0, -1, 0)
  
-@@ -414,6 +433,7 @@
+@@ -414,6 +443,7 @@
      const blockB1 = this.getBlock(node, 0, y + 1, dir.z)
      const blockC1 = this.getBlock(node, 0, y, dir.z)
      const blockD1 = this.getBlock(node, 0, y - 1, dir.z)
@@ -272,7 +289,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      cost1 += this.safeOrBreak(blockB1, toBreak1)
      cost1 += this.safeOrBreak(blockC1, toBreak1)
      if (blockD1.height - block0.height > 1.2) cost1 += this.safeOrBreak(blockD1, toBreak1)
-@@ -423,6 +443,7 @@
+@@ -423,6 +453,7 @@
      const blockB2 = this.getBlock(node, dir.x, y + 1, 0)
      const blockC2 = this.getBlock(node, dir.x, y, 0)
      const blockD2 = this.getBlock(node, dir.x, y - 1, 0)
@@ -280,7 +297,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      cost2 += this.safeOrBreak(blockB2, toBreak2)
      cost2 += this.safeOrBreak(blockC2, toBreak2)
      if (blockD2.height - block0.height > 1.2) cost2 += this.safeOrBreak(blockD2, toBreak2)
-@@ -554,4 +575,34 @@
+@@ -554,4 +585,34 @@
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
@@ -315,7 +332,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +  }
 +
    // Jump up, down or forward over a 1 block gap
-@@ -658,6 +709,13 @@
+@@ -658,6 +719,13 @@
  
 +    this.getMoveWaterExit(node, neighbors)
      return neighbors
