@@ -24,7 +24,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
    bot.pathfinder.tickTimeout = 40 // ms, amount of thinking per tick (max 50 ms)
    bot.pathfinder.searchRadius = -1 // in blocks, limits of the search area, -1: don't limit the search
 -  bot.pathfinder.enablePathShortcut = false // disabled by default as it can cause bugs in specific configurations
-+  bot.pathfinder.enablePathShortcut = true // physics-validated shortcuts remove needless turns in open terrain
++  bot.pathfinder.enablePathShortcut = false // retain upstream's compatibility-safe default
    bot.pathfinder.LOSWhenPlacingBlocks = true
  
    bot.pathfinder.bestHarvestTool = (block) => {
