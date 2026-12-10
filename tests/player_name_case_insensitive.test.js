@@ -125,7 +125,9 @@ test('followPlayer returns false when the target disappears', async () => {
     const originalInterval = globalThis.setInterval;
     const originalClearInterval = globalThis.clearInterval;
     globalThis.setTimeout = callback => {
-        bot.players.MixedCasePlayer.entity = null;
+        // Simulate a real disconnect: an online player with an unloaded
+        // entity should be followed, but a removed player entry should end it.
+        delete bot.players.MixedCasePlayer;
         callback();
         return 0;
     };
