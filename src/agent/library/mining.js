@@ -39,6 +39,27 @@ export function createMiningMovements(bot) {
     return movements;
 }
 
+/**
+ * Report real navigation progress to the action watchdog. A timer alone is not
+ * progress: only a measurable change in position refreshes the action deadline.
+ */
+async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
+    let lastPosition = bot.entity?.position?.clone();
+    const progressTimer = setInterval(() => {
+        const position = bot.entity?.position;
+        if (!position || !lastPosition || position.distanceTo(lastPosition) < 0.35) return;
+        lastPosition = position.clone();
+        report(`Moving toward ${label}; current position ${position.floored()}.`);
+    }, 1000);
+
+    try {
+        return await cancellable(bot, () => bot.pathfinder.goto(goal), timeoutMs,
+            () => bot.pathfinder.setGoal(null));
+    } finally {
+        clearInterval(progressTimer);
+    }
+}
+
 export function blockTypes(type, registry = null) {
     const types = new Set([type]);
 
@@ -105,7 +126,9 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
     const attemptedPositions = new Set();
     const perTarget = new Map();
     const interrupt = () => bot.interrupt_code || actionContext(bot)?.signal.aborted;
-    const report = message => bot.emit('mining_progress', {message, broken, requested, type});
+    const report = message => {
+        if (!interrupt()) bot.emit('mining_progress', {message, broken, requested, type});
+    };
     const onBlockUpdate = (oldBlock, newBlock) => {
         if (!oldBlock?.position || !types.has(oldBlock.name) || oldBlock.type === newBlock?.type) return;
         const key = oldBlock.position.toString();
@@ -154,8 +177,9 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                 walking.scafoldingBlocks = [];
                 bot.pathfinder.setMovements(walking);
                 try {
-                    await cancellable(bot, () => bot.pathfinder.goto(new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 2)),
-                        20000, () => bot.pathfinder.setGoal(null));
+                    await gotoMiningGoal(bot,
+                        new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 2),
+                        20000, report, `${type} at ${key}`);
                 } finally { if (previous) bot.pathfinder.setMovements(previous); }
             } else {
                 // Do not inherit a previous action's restricted movements. This restores
@@ -165,13 +189,14 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                 try {
                     const goal = new pf.goals.GoalLookAtBlock(target.position, bot.world, {reach: 4.0});
                     try {
-                        await cancellable(bot, () => bot.pathfinder.goto(goal), 20000, () => bot.pathfinder.setGoal(null));
+                        await gotoMiningGoal(bot, goal, 20000, report, `${type} at ${key}`);
                     } catch (error) {
                         assertActionOwner(bot);
                         if (error.name !== 'NoPath') throw error;
-                        await cancellable(bot, () => bot.pathfinder.goto(new pf.goals.GoalGetToBlock(target.position.x, target.position.y, target.position.z)),
-                            20000, () => bot.pathfinder.setGoal(null));
-                        await cancellable(bot, () => bot.pathfinder.goto(goal), 15000, () => bot.pathfinder.setGoal(null));
+                        await gotoMiningGoal(bot,
+                            new pf.goals.GoalGetToBlock(target.position.x, target.position.y, target.position.z),
+                            20000, report, `${type} at ${key}`);
+                        await gotoMiningGoal(bot, goal, 15000, report, `${type} at ${key}`);
                     }
                 } finally {
                     bot.pathfinder.setMovements(previousMovements || new pf.Movements(bot));
