@@ -5,18 +5,12 @@ import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
 import registryFactory from 'prismarine-registry';
 import rootSettings from '../settings.js';
-import { setSettings } from '../src/agent/settings.js';
 import { withAction } from '../src/agent/action_context.js';
 
-// skills.js reads block names from mcdata.js, which loads its game data when a bot logs in. A bot pointed
-// at a closed port never connects; telling it that it logged in loads the data all the same.
+// Initialise the registry directly; these tests do not need a networked Mineflayer client.
 async function loadGameData() {
-    setSettings({ ...rootSettings, host: '127.0.0.1', port: 1, auth: 'offline' });
     const mc = await import('../src/utils/mcdata.js');
-    const bot = mc.initBot('GameData');
-    bot.on('error', () => {});
-    bot.emit('login');
-    bot.end();
+    mc.initializeMinecraftData(rootSettings.minecraft_version);
     return mc;
 }
 

@@ -14,6 +14,17 @@ let mc_version = settings.minecraft_version;
 let mcdata = null;
 let Item = null;
 
+/** Initialise the shared Minecraft registry without opening a network connection. */
+export function initializeMinecraftData(version) {
+    if (!version || version === 'auto') {
+        throw new Error('A concrete Minecraft version is required to initialise game data.');
+    }
+    mc_version = version;
+    mcdata = minecraftData(mc_version);
+    Item = prismarine_items(mc_version);
+    return mcdata;
+}
+
 const FABRIC_REGISTRY_SYNC = 'fabric:registry/sync';
 const FABRIC_REGISTRY_SYNC_COMPLETE = 'fabric:registry/sync/complete';
 
@@ -209,13 +220,10 @@ export function initBot(username) {
     });
 
 bot.once('login', () => {
-    if (!settings.minecraft_version || settings.minecraft_version === 'auto') {
-        mc_version = bot.version;
-    } else {
-        mc_version = settings.minecraft_version;
-    }
-    mcdata = minecraftData(mc_version);
-    Item = prismarine_items(mc_version);
+    const version = (!settings.minecraft_version || settings.minecraft_version === 'auto')
+        ? bot.version
+        : settings.minecraft_version;
+    initializeMinecraftData(version);
 });
 
     return bot;
