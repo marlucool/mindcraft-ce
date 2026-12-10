@@ -1936,7 +1936,7 @@ export async function followPlayer(bot, username, distance=4) {
      * Follow the given player endlessly. Will not return until the code is manually stopped.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {string} username, the username of the player to follow.
-     * @returns {Promise<boolean>} true if the player was found, false otherwise.
+     * @returns {Promise<boolean | null>} true while following, false if the player is unavailable, or null when temporarily interrupted.
      * @example
      * await skills.followPlayer(bot, "player");
      **/

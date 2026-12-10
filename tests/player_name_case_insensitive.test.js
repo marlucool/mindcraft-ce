@@ -85,9 +85,51 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
     globalThis.setInterval = () => 1;
     globalThis.clearInterval = () => {};
     try {
-        assert.equal(await followPlayer(bot, 'mixedcaseplayer'), false);
+        assert.equal(await followPlayer(bot, 'mixedcaseplayer'), null, 'a temporary interruption must remain resumable');
         assert.equal(bot.pathfinder.goals.length, 2, 'follow goal is refreshed for the replacement player entity');
         assert.match(bot.output, /actively following player mixedcaseplayer/i);
+    } finally {
+        globalThis.setTimeout = originalTimeout;
+        globalThis.setInterval = originalInterval;
+        globalThis.clearInterval = originalClearInterval;
+    }
+});
+
+ 
+test('followPlayer returns false when the target disappears', async () => {
+    const player = { position: new Vec3(0, 64, 0) };
+    const bot = {
+        username: 'CornBot',
+        output: '',
+        interrupt_code: false,
+        registry,
+        version: '1.21.11',
+        game: { gameMode: 'survival' },
+        inventory: { items: () => [], slots: [] },
+        entities: {},
+        players: { MixedCasePlayer: { entity: player } },
+        entity: { position: new Vec3(0, 64, 0), height: 1.8, eyeHeight: 1.62, width: 0.6 },
+        modes: { pause() {}, unpause() {}, isOn: () => false },
+        pathfinder: {
+            setMovements() {},
+            setGoal() {},
+            stop() {},
+        },
+    };
+
+    const originalTimeout = globalThis.setTimeout;
+    const originalInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+    globalThis.setTimeout = callback => {
+        bot.players.MixedCasePlayer.entity = null;
+        callback();
+        return 0;
+    };
+    globalThis.setInterval = () => 1;
+    globalThis.clearInterval = () => {};
+    try {
+        assert.equal(await followPlayer(bot, 'mixedcaseplayer'), false);
+        assert.match(bot.output, /player is no longer available/i);
     } finally {
         globalThis.setTimeout = originalTimeout;
         globalThis.setInterval = originalInterval;
