@@ -2,7 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
+import minecraftData from 'minecraft-data';
 import { findPlayerName, goToPlayer, followPlayer } from '../src/agent/library/skills.js';
+
+const registry = minecraftData('1.21.11');
 
 test('player lookup matches usernames without case sensitivity', () => {
     const bot = { players: { Marlu: {}, Steve: {} } };
@@ -54,8 +57,13 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
         username: 'CornBot',
         output: '',
         interrupt_code: false,
+        registry,
+        version: '1.21.11',
+        game: { gameMode: 'survival' },
+        inventory: { items: () => [], slots: [] },
+        entities: {},
         players: { MixedCasePlayer: { entity: player } },
-        entity: { position: new Vec3(0, 64, 0) },
+        entity: { position: new Vec3(0, 64, 0), height: 1.8, eyeHeight: 1.62, width: 0.6 },
         modes: { pause() {}, unpause() {}, isOn: () => false },
         pathfinder: {
             goals: [],
