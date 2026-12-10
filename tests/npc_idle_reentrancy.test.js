@@ -83,7 +83,7 @@ test('spaces consecutive block-placement actions by at least one game tick', asy
         actions: {
             async runAction() {
                 times.push(Date.now());
-                return {interrupted: false};
+                return {success: true, interrupted: false};
             },
         },
     };
