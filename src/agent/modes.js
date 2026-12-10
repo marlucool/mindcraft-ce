@@ -381,6 +381,7 @@ class ModeController {
     }
 
     async update() {
+        if (isDead(_agent.bot)) return;
         if (_agent.isIdle()) {
             this.unPauseAll();
         }
