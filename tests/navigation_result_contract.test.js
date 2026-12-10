@@ -13,7 +13,7 @@ const VERSION = '1.21.11';
 const registry = minecraftData(VERSION);
 
 test.before(() => {
-    setSettings({ ...rootSettings, minecraft_version: VERSION, host: '127.0.0.1', port: 1, auth: 'offline' });
+    setSettings({ ...rootSettings, minecraft_version: VERSION });
 });
 
 function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {
