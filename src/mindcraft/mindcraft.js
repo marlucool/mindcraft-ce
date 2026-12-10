@@ -82,6 +82,12 @@ export async function createAgent(settings) {
             settings.minecraft_version = server.version;
         } catch (error) {
             console.warn(`Error getting server:`, error);
+            if (/version is incorrect/i.test(error.message || '')) {
+                return {
+                    success: false,
+                    error: `${error.message} Set minecraft_version to "auto" to use the server's negotiated version.`
+                };
+            }
             if (settings.minecraft_version === "auto") {
                 settings.minecraft_version = null;
             }
