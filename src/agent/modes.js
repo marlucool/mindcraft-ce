@@ -275,7 +275,15 @@ const modes_list = [
     }
 ];
 
+// A dead bot has no world state for a mode to act on. A respawning bot can report alive
+// before its health has been restored, so both signals must be checked.
+function isDead(bot) {
+    return bot.isAlive === false || bot.health <= 0;
+}
+
 export async function execute(mode, agent, func, timeout=-1) {
+    // A mode update may have been waiting when the bot died or began respawning.
+    if (isDead(agent.bot)) return;
     if (agent.self_prompter.isActive())
         agent.self_prompter.stopLoop();
     let interrupted_action = agent.actions.currentActionLabel;
