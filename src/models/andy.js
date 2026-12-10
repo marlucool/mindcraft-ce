@@ -227,7 +227,7 @@ export class Andy {
     async send(endpoint, body, { signal } = {}) {
         const url = new URL(endpoint, this.base_url);
         const headers = { 'Content-Type': 'application/json' };
-        const apiKey = andyAPIKey();
+        const apiKey = url.protocol === 'https:' ? andyAPIKey() : null;
         if (apiKey) {
             headers['Authorization'] = `Bearer ${apiKey}`;
         }
