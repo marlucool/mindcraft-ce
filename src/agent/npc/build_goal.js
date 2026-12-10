@@ -82,14 +82,20 @@ export class BuildGoal {
                                 if (latest.name === 'air' || blockSatisfied(block_name, latest)) return true;
                                 return await skills.breakBlockAt(this.agent.bot, world_pos.x, world_pos.y, world_pos.z);
                             });
-                            if (!res) return {missing: missing, acted: acted, position: position, orientation: orientation};
+                            if (!res) return {
+                                missing, acted, position, orientation, blocked: true,
+                                error: `Could not safely clear the block at ${world_pos}; construction progress is incomplete.`
+                            };
                             current_block = this.agent.bot.blockAt(world_pos);
                             if (current_block === null) {
                                 return {missing, acted, position, orientation, blocked: true,
                                     error: `World data is not loaded at ${world_pos}; construction progress is unverified.`};
                             }
                             if (blockSatisfied(block_name, current_block)) continue;
-                            if (current_block.name !== 'air') return {missing, acted, position, orientation};
+                            if (current_block.name !== 'air') return {
+                                missing, acted, position, orientation, blocked: true,
+                                error: `The block at ${world_pos} was not cleared; construction progress is incomplete.`
+                            };
                         }
 
                         if (block_name !== 'air') {
@@ -106,13 +112,19 @@ export class BuildGoal {
                                     if (latest.name !== 'air') return false;
                                     return await skills.placeBlock(this.agent.bot, block_typed, world_pos.x, world_pos.y, world_pos.z);
                                 });
-                                if (!res) return {missing: missing, acted: acted, position: position, orientation: orientation};
+                                if (!res) return {
+                                    missing, acted, position, orientation, blocked: true,
+                                    error: `Could not place the required block at ${world_pos}; construction progress is incomplete.`
+                                };
                                 const placed = this.agent.bot.blockAt(world_pos);
                                 if (placed === null) {
                                     return {missing, acted, position, orientation, blocked: true,
                                         error: `World data is not loaded at ${world_pos}; construction progress is unverified.`};
                                 }
-                                if (!blockSatisfied(block_name, placed)) return {missing, acted, position, orientation};
+                                if (!blockSatisfied(block_name, placed)) return {
+                                    missing, acted, position, orientation, blocked: true,
+                                    error: `The required block at ${world_pos} was not verified; construction progress is incomplete.`
+                                };
                                 if (!blockWasAlreadySatisfied) inventory[block_typed]--;
                             } else {
                                 if (missing[block_typed] === undefined)
