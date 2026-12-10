@@ -607,7 +607,13 @@ export async function defendSelf(bot, range=9) {
     bot.modes.pause('cowardice');
     let attacked = false;
     const shouldFight = entity => mc.isHostile(entity) && entity.name !== 'creeper';
-    const unregisterPvpCleanup = onActionCleanup(bot, () => bot.pvp.stop());
+    let pvpStopped = false;
+    const stopPvp = () => {
+        if (pvpStopped) return;
+        pvpStopped = true;
+        bot.pvp.stop();
+    };
+    const unregisterPvpCleanup = onActionCleanup(bot, stopPvp);
     try {
         let enemy = world.getNearestEntityWhere(bot, shouldFight, range);
         while (enemy) {
@@ -642,7 +648,7 @@ export async function defendSelf(bot, range=9) {
         else log(bot, 'No enemies nearby to defend self from.');
         return attacked;
     } finally {
-        bot.pvp.stop();
+        stopPvp();
         unregisterPvpCleanup();
     }
 }
@@ -1065,8 +1071,10 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
             await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
             const wasSneaking = Boolean(bot.getControlState?.('sneak'));
             const sneak = !wasSneaking && mc.actsWhenClicked(buildOffBlock.name);
+            let sneakRestored = false;
             const restoreSneak = () => {
-                if (!sneak) return;
+                if (!sneak || sneakRestored) return;
+                sneakRestored = true;
                 try {
                     bot.setControlState('sneak', false);
                 } catch (error) {
@@ -1904,7 +1912,10 @@ export async function followPlayer(bot, username, distance=4) {
     move.digCost = 10;
     bot.pathfinder.setMovements(move);
     let doorCheckInterval = startDoorInterval(bot);
+    let followCleaned = false;
     const cleanupFollow = () => {
+        if (followCleaned) return;
+        followCleaned = true;
         stopDoorInterval(bot, doorCheckInterval);
         doorCheckInterval = null;
         bot.pathfinder.stop();
@@ -2197,11 +2208,14 @@ export async function useDoor(bot, door_pos=null) {
 
     // Register cleanup outside the action context: setControlState is guarded
     // against stale actions, but cleanup must still release a held movement key.
+    let forwardReleased = false;
     const releaseForward = () => {
+        if (forwardReleased) return;
+        forwardReleased = true;
         try {
             bot.setControlState('forward', false);
         } catch (error) {
-            // The registered cleanup runs outside the action; a later finally may run after abort.
+            // The registered cleanup runs before the next action; finally may run after abort.
             if (!actionContext(bot)?.signal.aborted) throw error;
         }
     };
