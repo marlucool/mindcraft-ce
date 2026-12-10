@@ -150,6 +150,13 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
+@@ -576,5 +594,5 @@
+     let dx = nextPoint.x - p.x
+     const dy = nextPoint.y - p.y
+     let dz = nextPoint.z - p.z
+-    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
++    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
+       // arrived at next point
 @@ -524,6 +535,8 @@
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
@@ -159,13 +166,6 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
            console.error(err)
            lockUseBlock.release()
 +          resetPath('use_one_error')
-@@ -576,5 +594,5 @@
-     let dx = nextPoint.x - p.x
-     const dy = nextPoint.y - p.y
-     let dz = nextPoint.z - p.z
--    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
-+    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
-       // arrived at next point
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -23,3 +23,3 @@
      this.canDig = true
@@ -181,12 +181,14 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
      this.liquids = new Set()
      this.liquids.add(registry.blocksByName.water.id)
-@@ -62,7 +62,7 @@
+@@ -62,7 +62,10 @@
  
      this.climbables = new Set()
      this.climbables.add(registry.blocksByName.ladder.id)
--    // this.climbables.add(registry.blocksByName.vine.id)
-+    this.climbables.add(registry.blocksByName.vine.id)
++    for (const name of ['vine', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines',
++      'twisting_vines_plant', 'cave_vines', 'cave_vines_plant']) {
++      if (registry.blocksByName[name]) this.climbables.add(registry.blocksByName[name].id)
++    }
      this.emptyBlocks = new Set()
  
      this.replaceables = new Set()
@@ -232,13 +234,23 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -406,6 +407,9 @@
+@@ -406,6 +407,16 @@
  
      const blockC = this.getBlock(node, dir.x, 0, dir.z) // Landing block or standing on block when jumping up by 1
      const y = blockC.physical ? 1 : 0
 +    // A diagonal jump can clip the corner of the raised block. Use the
 +    // cardinal jump instead, where the executor can approach it head-on.
 +    if (y === 1) return
++    // A diagonal jump can clip the corner of the raised block. Use the
++    // cardinal jump instead, where the executor can approach it head-on.
++    if (y === 1) return
++    // Avoid diagonal corner-cutting through bamboo's narrow stalk collision shape.
++    const bambooCrossing = [
++      [0, 0, dir.z], [0, 1, dir.z],
++      [dir.x, 0, 0], [dir.x, 1, 0],
++      [dir.x, 0, dir.z], [dir.x, 1, dir.z]
++    ].some(([dx, dy, dz]) => this.getBlock(node, dx, dy, dz).name === 'bamboo')
++    if (bambooCrossing) return
  
      const block0 = this.getBlock(node, 0, -1, 0)
  
@@ -258,8 +270,9 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      cost2 += this.safeOrBreak(blockB2, toBreak2)
      cost2 += this.safeOrBreak(blockC2, toBreak2)
      if (blockD2.height - block0.height > 1.2) cost2 += this.safeOrBreak(blockD2, toBreak2)
-@@ -658,6 +664,12 @@
+@@ -658,6 +664,13 @@
  
++    this.getMoveWaterExit(node, neighbors)
      return neighbors
    }
 +
@@ -323,34 +336,6 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +  }
 +
    // Jump up, down or forward over a 1 block gap
-@@ -656,8 +692,15 @@
-     this.getMoveDown(node, neighbors)
-     this.getMoveUp(node, neighbors)
-+    this.getMoveWaterExit(node, neighbors)
- 
-     return neighbors
-   }
-+
-+  updateLavaAvoidance () {
-+    const lavaId = this.bot.registry.blocksByName.lava.id
-+    if (this.bot.entity?.isInLava) this.blocksToAvoid.delete(lavaId)
-+    else this.blocksToAvoid.add(lavaId)
-+  }
- }
- 
- module.exports = Movements
-
-     return neighbors
-   }
-+
-+  updateLavaAvoidance () {
-+    const lavaId = this.bot.registry.blocksByName.lava.id
-+    if (this.bot.entity?.isInLava) this.blocksToAvoid.delete(lavaId)
-+    else this.blocksToAvoid.add(lavaId)
-+  }
- }
-
- module.exports = Movements
 @@ -232,4 +232,5 @@
      b.climbable = this.climbables.has(b.type)
 -    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type)) && !this.blocksToAvoid.has(b.type)
@@ -359,37 +344,6 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type) || bamboo) && !this.blocksToAvoid.has(b.type)
 +    b.physical = b.boundingBox === 'block' && !this.fences.has(b.type) && !bamboo
      b.replaceable = this.replaceables.has(b.type) && !b.physical
-@@ -406,6 +407,16 @@
- 
-     const blockC = this.getBlock(node, dir.x, 0, dir.z) // Landing block or standing on block when jumping up by 1
-     const y = blockC.physical ? 1 : 0
-+    // A diagonal jump can clip the corner of the raised block. Use the
-+    // cardinal jump instead, where the executor can approach it head-on.
-+    if (y === 1) return
-+    // Avoid diagonal corner-cutting through bamboo's narrow stalk collision shape.
-+    const bambooCrossing = [
-+      [0, 0, dir.z], [0, 1, dir.z],
-+      [dir.x, 0, 0], [dir.x, 1, 0],
-+      [dir.x, 0, dir.z], [dir.x, 1, dir.z]
-+    ].some(([dx, dy, dz]) => this.getBlock(node, dx, dy, dz).name === 'bamboo')
-+    if (bambooCrossing) return
- 
-     const block0 = this.getBlock(node, 0, -1, 0)
- 
-
-     const block0 = this.getBlock(node, 0, -1, 0)
-@@ -62,7 +62,10 @@
-
-     this.climbables = new Set()
-     this.climbables.add(registry.blocksByName.ladder.id)
--    // this.climbables.add(registry.blocksByName.vine.id)
-+    for (const name of ['vine', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines',
-+      'twisting_vines_plant', 'cave_vines', 'cave_vines_plant']) {
-+      if (registry.blocksByName[name]) this.climbables.add(registry.blocksByName[name].id)
-+    }
-     this.emptyBlocks = new Set()
-
-     this.replaceables = new Set()
 diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mineflayer-pathfinder/lib/goals.js
 @@ -175,1 +175,1 @@
 -    if (node.distanceTo(this.pos.offset(0, this.entityHeight, 0)) > this.reach) return false
