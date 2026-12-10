@@ -131,6 +131,15 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          }, err => {
            console.error(err)
            lockUseBlock.release()
+@@ -524,6 +535,8 @@
+         bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
+           lockUseBlock.release()
+           placingBlock = nextPoint.toPlace.shift()
++          if (!placingBlock) placing = false
+         }, err => {
+           console.error(err)
+           lockUseBlock.release()
++          resetPath('use_one_error')
 @@ -557,6 +595,7 @@
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
@@ -139,6 +148,13 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
                  if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
                })
                .catch(_ignoreError => {
+@@ -576,5 +594,5 @@
+     let dx = nextPoint.x - p.x
+     const dy = nextPoint.y - p.y
+     let dz = nextPoint.z - p.z
+-    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
++    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
+       // arrived at next point
 @@ -609,6 +648,10 @@
      bot.setControlState('jump', false)
  
@@ -150,22 +166,6 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
-@@ -576,5 +594,5 @@
-     let dx = nextPoint.x - p.x
-     const dy = nextPoint.y - p.y
-     let dz = nextPoint.z - p.z
--    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
-+    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
-       // arrived at next point
-@@ -524,6 +535,8 @@
-         bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
-           lockUseBlock.release()
-           placingBlock = nextPoint.toPlace.shift()
-+          if (!placingBlock) placing = false
-         }, err => {
-           console.error(err)
-           lockUseBlock.release()
-+          resetPath('use_one_error')
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -23,3 +23,3 @@
      this.canDig = true
@@ -181,6 +181,17 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
      this.liquids = new Set()
      this.liquids.add(registry.blocksByName.water.id)
+@@ -55,6 +55,10 @@
+     this.liquids = new Set()
+     this.liquids.add(registry.blocksByName.water.id)
+     this.liquids.add(registry.blocksByName.lava.id)
++    // These blocks contain water even though their block ID is not water.
++    for (const name of ['seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'bubble_column']) {
++      if (registry.blocksByName[name]) this.liquids.add(registry.blocksByName[name].id)
++    }
+ 
+     this.gravityBlocks = new Set()
+     this.gravityBlocks.add(registry.blocksByName.sand.id)
 @@ -62,7 +62,10 @@
  
      this.climbables = new Set()
@@ -209,6 +220,20 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
      this.exclusionAreasStep = []
      this.exclusionAreasBreak = []
+@@ -232,4 +232,5 @@
+     b.climbable = this.climbables.has(b.type)
+-    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type)) && !this.blocksToAvoid.has(b.type)
+-    b.physical = b.boundingBox === 'block' && !this.fences.has(b.type)
++    const bamboo = b.name === 'bamboo'
++    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type) || bamboo) && !this.blocksToAvoid.has(b.type)
++    b.physical = b.boundingBox === 'block' && !this.fences.has(b.type) && !bamboo
+     b.replaceable = this.replaceables.has(b.type) && !b.physical
+@@ -235,4 +235,4 @@
+     b.replaceable = this.replaceables.has(b.type) && !b.physical
+-    b.liquid = this.liquids.has(b.type)
++    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
+     b.height = pos.y + dy
+     b.canFall = this.gravityBlocks.has(b.type)
 @@ -284,6 +284,7 @@
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
@@ -268,37 +293,6 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      cost2 += this.safeOrBreak(blockB2, toBreak2)
      cost2 += this.safeOrBreak(blockC2, toBreak2)
      if (blockD2.height - block0.height > 1.2) cost2 += this.safeOrBreak(blockD2, toBreak2)
-@@ -658,6 +664,13 @@
- 
-+    this.getMoveWaterExit(node, neighbors)
-     return neighbors
-   }
-+
-+  updateLavaAvoidance () {
-+    const lavaId = this.bot.registry.blocksByName.lava.id
-+    if (this.bot.entity?.isInLava) this.blocksToAvoid.delete(lavaId)
-+    else this.blocksToAvoid.add(lavaId)
-+  }
- }
- 
- module.exports = Movements
-@@ -55,6 +55,10 @@
-     this.liquids = new Set()
-     this.liquids.add(registry.blocksByName.water.id)
-     this.liquids.add(registry.blocksByName.lava.id)
-+    // These blocks contain water even though their block ID is not water.
-+    for (const name of ['seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'bubble_column']) {
-+      if (registry.blocksByName[name]) this.liquids.add(registry.blocksByName[name].id)
-+    }
- 
-     this.gravityBlocks = new Set()
-     this.gravityBlocks.add(registry.blocksByName.sand.id)
-@@ -235,4 +235,4 @@
-     b.replaceable = this.replaceables.has(b.type) && !b.physical
--    b.liquid = this.liquids.has(b.type)
-+    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
-     b.height = pos.y + dy
-     b.canFall = this.gravityBlocks.has(b.type)
 @@ -554,4 +559,34 @@
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
@@ -334,14 +328,20 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +  }
 +
    // Jump up, down or forward over a 1 block gap
-@@ -232,4 +232,5 @@
-     b.climbable = this.climbables.has(b.type)
--    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type)) && !this.blocksToAvoid.has(b.type)
--    b.physical = b.boundingBox === 'block' && !this.fences.has(b.type)
-+    const bamboo = b.name === 'bamboo'
-+    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type) || bamboo) && !this.blocksToAvoid.has(b.type)
-+    b.physical = b.boundingBox === 'block' && !this.fences.has(b.type) && !bamboo
-     b.replaceable = this.replaceables.has(b.type) && !b.physical
+@@ -658,6 +664,13 @@
+ 
++    this.getMoveWaterExit(node, neighbors)
+     return neighbors
+   }
++
++  updateLavaAvoidance () {
++    const lavaId = this.bot.registry.blocksByName.lava.id
++    if (this.bot.entity?.isInLava) this.blocksToAvoid.delete(lavaId)
++    else this.blocksToAvoid.add(lavaId)
++  }
+ }
+ 
+ module.exports = Movements
 diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mineflayer-pathfinder/lib/goals.js
 @@ -175,1 +175,1 @@
 -    if (node.distanceTo(this.pos.offset(0, this.entityHeight, 0)) > this.reach) return false
@@ -358,6 +358,10 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mine
  
    heuristic (node) {
 diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
+@@ -16,2 +16,2 @@
+ function goto (bot, goal) {
+-  return new Promise((resolve, reject) => {
++  const promise = new Promise((resolve, reject) => {
 @@ -20,12 +20,14 @@
      }
  
@@ -386,10 +390,6 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/minef
  
        // Run callback on next event stack to let pathfinder properly cleanup,
        // otherwise chaining waypoints does not work properly.
-@@ -16,2 +16,2 @@
- function goto (bot, goal) {
--  return new Promise((resolve, reject) => {
-+  const promise = new Promise((resolve, reject) => {
 @@ -63,4 +63,7 @@
      bot.pathfinder.setGoal(goal)
    })
