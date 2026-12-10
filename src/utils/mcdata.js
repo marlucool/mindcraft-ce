@@ -25,6 +25,12 @@ export function initializeMinecraftData(version) {
     return mcdata;
 }
 
+/** Prefer Mineflayer's negotiated server version over a stale configured fallback. */
+export function resolveMinecraftVersion(botVersion, configuredVersion = settings.minecraft_version) {
+    const version = botVersion || configuredVersion;
+    return version && version !== 'auto' ? version : null;
+}
+
 const FABRIC_REGISTRY_SYNC = 'fabric:registry/sync';
 const FABRIC_REGISTRY_SYNC_COMPLETE = 'fabric:registry/sync/complete';
 
@@ -222,8 +228,8 @@ export function initBot(username) {
 bot.once('login', () => {
     // Mineflayer's registry and recipes are built for the negotiated protocol version.
     // Prefer that runtime version so helper lookups cannot silently use a stale settings default.
-    const version = bot.version || settings.minecraft_version;
-    if (!version || version === 'auto') {
+    const version = resolveMinecraftVersion(bot.version, settings.minecraft_version);
+    if (!version) {
         console.error('[mcdata] Could not determine the negotiated Minecraft version; game data was not initialised.');
         return;
     }
