@@ -401,3 +401,25 @@ test('chunk batches never exceed the inflight limit while compressing', async ()
     }
     assert.equal(feed.queue.size, 0);
 });
+
+
+test('a dirty chunk remains pending during the re-forward cooldown', () => {
+    const clock = { now: 0 };
+    const { feed } = makeFeed({ column: makeColumn(), clock });
+    feed._pump = () => {};
+    const key = 'minecraft:overworld|0,0';
+
+    clock.now = 1000;
+    feed.lastSent.set(key, 999);
+    feed._markDirty(0, 0, 'minecraft:overworld');
+
+    clock.now = 3000;
+    feed._tick();
+    assert.equal(feed.queue.size, 0, 'the chunk is still inside its five-second forward cooldown');
+    assert.equal(feed.dirty.has(key), true, 'the pending block change must not be discarded');
+
+    clock.now = 6000;
+    feed._tick();
+    assert.equal(feed.queue.size, 1, 'the pending chunk is queued once the cooldown expires');
+    assert.equal(feed.dirty.has(key), false);
+});
