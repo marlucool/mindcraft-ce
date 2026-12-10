@@ -780,15 +780,20 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         log(bot, `Unknown placeOn value "${placeOn}". Defaulting to bottom.`);
     }
     dirs.push(...Object.values(dir_map).filter(d => !dirs.includes(d)));
+    if (item_name.endsWith('torch')) dirs = dirs.filter(d => d.y !== 1);
 
+    let clickableSide = null;
     for (let d of dirs) {
         const block = bot.blockAt(target_dest.plus(d));
-        if (!empty_blocks.includes(block.name)) {
-            buildOffBlock = block;
-            faceVec = new Vec3(-d.x, -d.y, -d.z); // invert
+        if (!block || empty_blocks.includes(block.name)) continue;
+        const side = { buildOffBlock: block, faceVec: new Vec3(-d.x, -d.y, -d.z) };
+        if (!mc.actsWhenClicked(block.name)) {
+            ({ buildOffBlock, faceVec } = side);
             break;
         }
+        clickableSide ??= side;
     }
+    if (!buildOffBlock && clickableSide) ({ buildOffBlock, faceVec } = clickableSide);
     if (!buildOffBlock) {
         log(bot, `Cannot place ${blockType} at ${targetBlock.position}: nothing to place on.`);
         return false;
@@ -821,7 +826,19 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         else {
             await bot.equip(block_item, 'hand');
             await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
-            await bot.placeBlock(buildOffBlock, faceVec);
+            const wasSneaking = Boolean(bot.getControlState?.('sneak'));
+            const sneak = !wasSneaking && mc.actsWhenClicked(buildOffBlock.name);
+            try {
+                if (sneak) {
+                    bot.setControlState('sneak', true);
+                    if (bot.waitForTicks) await bot.waitForTicks(1);
+                    else await new Promise(resolve => setTimeout(resolve, 50));
+                    assertActionOwner(bot);
+                }
+                await bot.placeBlock(buildOffBlock, faceVec);
+            } finally {
+                if (sneak) bot.setControlState('sneak', false);
+            }
             log(bot, `Placed ${blockType} at ${target_dest}.`);
             await new Promise(resolve => setTimeout(resolve, 200));
             return true;

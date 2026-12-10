@@ -239,6 +239,23 @@ export function mustCollectManually(blockName) {
     return full_names.includes(blockName.toLowerCase()) || partial_names.some(partial => blockName.toLowerCase().includes(partial));
 }
 
+// Blocks that use a click rather than placing against their side; build against these while sneaking.
+const ACTS_WHEN_CLICKED = new Set(['chest', 'trapped_chest', 'ender_chest', 'barrel', 'shulker_box',
+    'crafting_table', 'smithing_table', 'cartography_table', 'loom', 'stonecutter', 'grindstone',
+    'furnace', 'blast_furnace', 'smoker', 'enchanting_table', 'brewing_stand', 'beacon', 'anvil',
+    'chipped_anvil', 'damaged_anvil', 'hopper', 'dispenser', 'dropper', 'crafter', 'lectern',
+    'chiseled_bookshelf', 'decorated_pot', 'lever', 'repeater', 'comparator', 'daylight_detector',
+    'note_block', 'jukebox', 'bell', 'cake', 'composter', 'respawn_anchor', 'redstone_wire',
+    'dragon_egg', 'command_block', 'chain_command_block', 'repeating_command_block', 'structure_block', 'jigsaw']);
+const ACTS_WHEN_CLICKED_ENDINGS = ['_shulker_box', '_bed', '_door', '_trapdoor', '_fence_gate', '_button',
+    '_sign', '_hanging_sign', '_shelf', '_candle_cake'];
+const NOT_BY_HAND = new Set(['iron_door', 'iron_trapdoor']);
+
+export function actsWhenClicked(blockName) {
+    if (!blockName || NOT_BY_HAND.has(blockName)) return false;
+    return ACTS_WHEN_CLICKED.has(blockName) || ACTS_WHEN_CLICKED_ENDINGS.some(ending => blockName.endsWith(ending));
+}
+
 export function getItemId(itemName) {
     let item = mcdata.itemsByName[itemName];
     if (item) {
