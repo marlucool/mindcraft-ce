@@ -91,3 +91,18 @@ Modern enchantment components contain registry IDs and levels inside an
 by Mineflayer and prismarine-block, including stored book enchantments. This
 prevents enchanted mining tools from throwing during dig-time calculation and
 allows callers to distinguish Silk Touch from Fortune.
+
+
+## Pathfinder 2.4.5 movement reliability
+
+The local pathfinder patch hardens movement and recovery for real server worlds:
+
+- Bound repeated dig failures so protected or otherwise undiggable blocks do not trap the executor in an endless retry loop.
+- Correct binary-heap ordering and composite-goal heuristic behaviour used by A* search.
+- Keep goto cancellation, no-path and timeout results explicit, including empty paths; prevent abandoned cancellations from becoming unhandled rejections.
+- Use bamboo collision shapes for passability and reject unsafe diagonal cuts across narrow stalks.
+- Treat waterlogged blocks and water plants as liquid for movement safety, and allow a bot already in water to plan a safe exit.
+- Preserve safer door/gate interaction and waypoint handling, with explicit transitions for climbable vines and trapdoor exits.
+- Restore lava avoidance after leaving lava while allowing an escape route when already inside it.
+
+The companion Prismarine physics patch recognises regular, weeping, twisting and cave vines as climbable. Regression tests cover planner movement, physics simulation, executor cancellation, dig failure limits, heap ordering, composite goals, bamboo collision, water exits, waterlogged states and lava avoidance.
