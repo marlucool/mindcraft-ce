@@ -390,7 +390,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/minef
  
        // Run callback on next event stack to let pathfinder properly cleanup,
        // otherwise chaining waypoints does not work properly.
-@@ -63,4 +63,7 @@
+@@ -63,3 +63,6 @@
      bot.pathfinder.setGoal(goal)
    })
 +  // Keep cancellation rejections handled if an upper layer has stopped awaiting.
