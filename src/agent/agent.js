@@ -521,6 +521,8 @@ export class Agent {
             }
         });
         this.bot.on('death', () => {
+            this.bot.lastDamageTime = 0;
+            this.bot.lastDamageTaken = 0;
             this.agentSystem?.cancelTask();
             this.actions.cancelResume();
             this.actions.stop().catch(error => console.error('Error stopping after death:', error));
