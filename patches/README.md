@@ -25,16 +25,18 @@ backports the following changes from PrismarineJS master:
 
 Local changes clear a rejected goal, enable wooden doors and fence gates, finish
 door interaction state, release jump after placement, and allow escape from lava
-while restoring lava avoidance after leaving it. Vine climbing is restricted to
-the normal vines supported by the installed physics engine.
+while restoring lava avoidance after leaving it. All Java Edition vine families
+are recognised as climbable by both pathfinder and physics. Regression tests cover
+pathfinder classification and simulated upward movement for each supported family.
 
 `GoalLookAtBlock` measures reach from the bot's eye rather than adding eye height
 to the target block. The old expression could reject an otherwise visible log
 three blocks overhead, even when the bot was standing directly underneath it.
 
-The old fake block-state write before placement, tightened waypoint tolerance,
-and two-block climbing shortcuts have been removed. Paths use confirmed world
-state and upstream movement constraints.
+The old fake block-state write before placement and tightened waypoint tolerance
+remain removed. Climb transitions are generated only for registered climbable
+surfaces; ladder/vine and trapdoor transitions are explicit movement actions rather
+than speculative block-state changes.
 
 ## Collectblock 1.6.0
 
@@ -96,3 +98,8 @@ Modern enchantment components contain registry IDs and levels inside an
 by Mineflayer and prismarine-block, including stored book enchantments. This
 prevents enchanted mining tools from throwing during dig-time calculation and
 allows callers to distinguish Silk Touch from Fortune.
+
+
+## Prismarine physics 1.11.1
+
+The local physics patch recognises regular, weeping, twisting and cave vines as climbable surfaces. The regression test checks upward climbing physics for each supported Java Edition vine family.
