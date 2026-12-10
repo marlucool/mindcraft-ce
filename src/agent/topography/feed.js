@@ -242,6 +242,9 @@ export class Feed {
         const now = this.now();
         for (const [key, entry] of [...this.dirty]) {
             if (now - entry.last >= DEBOUNCE_MS || now - entry.first >= MAX_DELAY_MS) {
+                // Keep changes pending until the last-forward cooldown expires. Deleting first
+                // would silently lose the chunk because _enqueue also enforces this rate limit.
+                if (now - (this.lastSent.get(key) ?? -Infinity) < REFORWARD_MS) continue;
                 this.dirty.delete(key);
                 this._enqueue(entry.cx, entry.cz, entry.dimension);
             }

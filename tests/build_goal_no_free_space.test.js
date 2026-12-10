@@ -65,18 +65,23 @@ test('build goal propagates failed block actions instead of treating them as suc
 });
 
 test('construction decrements available inventory after each successful placement', async () => {
+    let firstBlockPlaced = false;
     const agent = {
         bot: {
             inventory: {
                 slots: [{name: 'stone', count: 1}],
             },
-            blockAt: () => ({name: 'air'}),
+            blockAt: position => ({name: position.x === 0 && firstBlockPlaced ? 'stone' : 'air'}),
         },
         isIdle: () => true,
         actions: {runAction: async (_label, fn) => ({success: await fn() !== false, interrupted: false})},
     };
     const goal = new BuildGoal(agent);
-    goal.wrapSkill = async () => true;
+    // Model a successful placement without depending on Mineflayer's action implementation.
+    goal.wrapSkill = async () => {
+        firstBlockPlaced = true;
+        return true;
+    };
     const construction = {
         offset: 0,
         blocks: [

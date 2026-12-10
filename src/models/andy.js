@@ -5,14 +5,26 @@ export const ANDY_API_URL = 'https://andy.mindcraft-ce.com';
 export const ANDY_KEYS_URL = `${ANDY_API_URL}/keys`;
 export const ANDY_ANONYMOUS_NOTICE = `Andy is on the free anonymous limit. Get a free key at ${ANDY_KEYS_URL} to raise it.`;
 
+// Loopback HTTP requests never leave this host, so local OpenAI-compatible
+// Andy proxies can retain bearer-auth compatibility without exposing keys on the network.
+function isLoopbackHost(hostname) {
+    const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (host === 'localhost' || host === '::1') return true;
+    const octets = host.split('.');
+    return octets.length === 4 &&
+        octets.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255) &&
+        Number(octets[0]) === 127;
+}
+
 // Keep batches comfortably below provider-specific item limits while still
 // reducing the request burst during examples/skill initialization.
 const MAX_EMBEDDING_BATCH_SIZE = 64;
 
 /** The configured Andy key, treating the keys.example.json placeholder as absent. */
 export function andyAPIKey() {
-    const key = hasKey('ANDY_API_KEY') ? getKey('ANDY_API_KEY') : null;
-    return key && key !== 'optional' ? key : null;
+    const real = key => key && key !== 'optional' ? key : null;
+    const configured = hasKey('ANDY_API_KEY') ? getKey('ANDY_API_KEY') : null;
+    return real(configured) ?? real(process.env.ANDY_API_KEY);
 }
 
 /** Whether this environment has a real Andy key. */
@@ -226,7 +238,8 @@ export class Andy {
     async send(endpoint, body, { signal } = {}) {
         const url = new URL(endpoint, this.base_url);
         const headers = { 'Content-Type': 'application/json' };
-        const apiKey = andyAPIKey();
+        const trustedTransport = url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+        const apiKey = trustedTransport ? andyAPIKey() : null;
         if (apiKey) {
             headers['Authorization'] = `Bearer ${apiKey}`;
         }

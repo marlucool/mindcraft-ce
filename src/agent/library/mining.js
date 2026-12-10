@@ -67,7 +67,7 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
         const current=info.position&&bot.blockAt(info.position);
         if (now()-info.at>30000 || (current&&(current.stateId??current.type)!==info.state)) failed.delete(key);
     }
-    let broken = 0, attempts = 0, blocker = '';
+    let broken = 0, attempts = 0, blocker = '', wasInterrupted = false;
     const confirmed = new Set();
     const attemptedPositions = new Set();
     const perTarget = new Map();
@@ -163,6 +163,12 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
             blocker = '';
         } catch (error) {
             if (interrupt()) break;
+            // A newer navigation command cancelled this route. Do not retry the old target.
+            if (['PathStopped', 'GoalChanged'].includes(error?.name)) {
+                wasInterrupted = true;
+                blocker = `Collection of ${type} interrupted: ${error.message}`;
+                break;
+            }
             blocker = `${type} at ${key}: ${error.message}`;
             if (perTarget.get(key) >= 2) {
                 failed.set(key, {at: now(), reason: error.message,position:target.position,state:target.stateId??target.type});
@@ -189,7 +195,7 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
     if(type==='water'||type==='lava') expected.add(`${type}_bucket`);
     if(broken&&bot.game.gameMode!=='creative'&&!Object.keys(gains).some(name=>expected.has(name)))
         blocker ||= 'Blocks broke, but their drops were not acquired.';
-    const cancelled = interrupt();
+    const cancelled = interrupt() || wasInterrupted;
     const status = cancelled ? 'cancelled' : broken >= requested && !blocker ? 'ok' : broken ? 'partial' : 'blocked';
     const text = `Broke ${broken}/${requested} ${type}; acquired ${acquired}.${blocker ? ` Blocker: ${blocker}` : ''}`;
     return toolResult(status, text, cancelled ? 'interrupted' : status === 'ok' ? null : 'incomplete', {broken, requested, gains, blocker});

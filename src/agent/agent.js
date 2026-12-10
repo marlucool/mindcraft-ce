@@ -80,6 +80,7 @@ export class Agent {
         console.log(this.name, 'logging into minecraft...');
         this.bot = initBot(this.name);
         this.bot.on('mining_progress', ({message}) => this.actions.reportProgress(message));
+        this.bot.on('skill_progress', ({message}) => this.actions.reportProgress(message));
         // The feed owns the chunk events and the seen ledger (see topography/feed.js).
         this.feed = new Feed(this);
         this.seen = this.feed.seen;
@@ -520,6 +521,8 @@ export class Agent {
             }
         });
         this.bot.on('death', () => {
+            this.bot.lastDamageTime = 0;
+            this.bot.lastDamageTaken = 0;
             this.agentSystem?.cancelTask();
             this.actions.cancelResume();
             this.actions.stop().catch(error => console.error('Error stopping after death:', error));

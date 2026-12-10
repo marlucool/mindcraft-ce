@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { NPCContoller } from '../src/agent/npc/controller.js';
+import { BuildGoal } from '../src/agent/npc/build_goal.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function immediateTimers() {
@@ -71,5 +72,43 @@ test('NPC goal lock is released after failure so a later idle can retry', async 
     } finally {
         console.error = originalError;
         restore();
+    }
+});
+
+
+test('spaces consecutive block-placement actions by one controlled game-tick delay', async () => {
+    const originalSetTimeout = globalThis.setTimeout;
+    const timers = [];
+    const calls = [];
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        timers.push({callback, delay, args});
+        return timers.length;
+    };
+    const builder = new BuildGoal({
+        isIdle: () => true,
+        actions: {
+            stopCount: 0,
+            async runAction(_label, func) {
+                await func();
+                return {success: true, interrupted: false};
+            },
+        },
+    });
+
+    try {
+        for (let i = 0; i < 6; i++) {
+            let settled = false;
+            const pending = builder.wrapSkill(async () => { calls.push(i); });
+            pending.then(() => { settled = true; });
+            assert.equal(settled, false, 'the build action must remain pending during the tick delay');
+            assert.equal(timers[i]?.delay, 50);
+            assert.deepEqual(calls, Array.from({length: i}, (_, index) => index));
+            timers[i].callback(...timers[i].args);
+            assert.equal(await pending, true);
+            assert.equal(settled, true);
+        }
+        assert.deepEqual(calls, [0, 1, 2, 3, 4, 5]);
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
     }
 });

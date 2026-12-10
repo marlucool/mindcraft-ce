@@ -9,7 +9,7 @@ import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import settings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
-import { initBot } from '../src/utils/mcdata.js';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
 import { goToGoal, searchPath } from '../src/agent/library/skills.js';
 import { getSkillDocs } from '../src/agent/library/index.js';
 
@@ -88,11 +88,8 @@ test('the helper is not described to the model as a skill', () => {
 
 test('cancelling either search prevents navigation from starting', async () => {
     const version = '1.21.11';
-    setSettings({ ...settings, minecraft_version: version, host: '127.0.0.1', port: 1, auth: 'offline' });
-    const loader = initBot('GameData');
-    loader.on('error', () => {});
-    loader.emit('login');
-    loader.end();
+    setSettings({ ...settings, minecraft_version: version });
+    initializeMinecraftData(version);
     for (const cancelOn of [1, 2]) {
         let searches = 0;
         const bot = {

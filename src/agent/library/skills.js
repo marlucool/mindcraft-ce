@@ -9,7 +9,14 @@ import settings from "../../../settings.js";
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
 
-const REPLACEABLE_PLACEMENT_BLOCKS = [
+/** Report meaningful work to the action watchdog without reviving an aborted action. */
+export function reportSkillProgress(bot, message) {
+    if (actionContext(bot)?.signal.aborted) return false;
+    bot.emit?.('skill_progress', { message });
+    return true;
+}
+
+export const REPLACEABLE_PLACEMENT_BLOCKS = [
     'air', 'cave_air', 'void_air', 'water', 'lava', 'grass', 'short_grass',
     'tall_grass', 'fern', 'dead_bush', 'snow', 'seagrass', 'tall_seagrass', 'fire'
 ];
@@ -159,12 +166,25 @@ export async function craftRecipe(bot, itemName, num=1) {
 
     const findCraftableRecipe = station => {
         const available = bot.recipesFor(itemId, null, 1, station) ?? [];
-        if (available.length > 0) return available[0];
+        // recipesFor normally returns only recipes usable at least once; recipesAll
+        // lets us fall back to the full station recipe list if the filtered list is empty.
+        const candidates = available.length > 0
+            ? available
+            : (bot.recipesAll?.(itemId, null, station) ?? []).filter(recipe => recipeFitsInventory(inventory, recipe));
 
-        // recipesFor filters against current inventory. recipesAll lets us inspect the
-        // actual recipe and distinguish missing ingredients from a recipe lookup failure.
-        const all = bot.recipesAll?.(itemId, null, station) ?? [];
-        return all.find(recipe => recipeFitsInventory(inventory, recipe)) ?? null;
+        // Prefer the first recipe that can meet the requested batch count. If none can,
+        // keep the recipe with the greatest number of batches available.
+        let selected = null;
+        let bestLimit = null;
+        for (const candidate of candidates) {
+            const limit = calculateRecipeCraftLimit(inventory, mc.ingredientsFromPrismarineRecipe(candidate));
+            if (!bestLimit || limit.num > bestLimit.num) {
+                selected = candidate;
+                bestLimit = limit;
+            }
+            if (bestLimit.num >= num) break;
+        }
+        return selected;
     };
 
     // First try recipes that fit in the 2x2 inventory grid.
@@ -245,6 +265,7 @@ export async function craftRecipe(bot, itemName, num=1) {
 
     console.log('crafting...');
     await bot.craft(recipe, craftCount === Infinity ? num : craftCount, requiresTable ? craftingTable : null);
+    reportSkillProgress(bot, `Crafted ${itemName}.`);
     if (craftCount < num) {
         log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftCount}. You now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
     } else {
@@ -254,9 +275,13 @@ export async function craftRecipe(bot, itemName, num=1) {
         await collectBlock(bot, 'crafting_table', 1);
     }
 
-    //Equip any armor the bot may have crafted.
-    //There is probablly a more efficient method than checking the entire inventory but this is all mineflayer-armor-manager provides. :P
-    await bot.armorManager.equipAll(); 
+    // Equipping crafted armor is follow-up work: a slot or plugin failure must not
+    // turn a successful craft into a failed skill result.
+    try {
+        await bot.armorManager?.equipAll?.();
+    } catch (error) {
+        log(bot, `Could not put on armor: ${error.message}`);
+    }
 
     return true;
 }
@@ -372,16 +397,16 @@ export async function smeltItem(bot, itemName, num=1) {
         if (hasFurnace) {
             const pos = world.getNearestFreeSpace(bot, 1, furnaceRange);
             if (!pos) {
-                log(bot, 'Could not find a free space to place a furnace.');
+                log(bot, `Could not find a free space to place a furnace for ${itemName}.`);
                 return false;
             }
             if (!await placeBlock(bot, 'furnace', pos.x, pos.y, pos.z)) {
-                log(bot, 'Could not place a furnace.');
+                log(bot, `Could not place a furnace for ${itemName}.`);
                 return false;
             }
             furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange);
             if (!furnaceBlock) {
-                log(bot, 'The furnace placement was not confirmed by the server.');
+                log(bot, `Could not find the furnace placed for ${itemName}.`);
                 return false;
             }
             placedFurnace = true;
@@ -669,6 +694,7 @@ export async function collectBlockResult(bot, blockType, num=1, exclude=null) {
         liquid: block => useToolOnBlock(bot, 'bucket', block), exclude,
     });
     log(bot, result.text);
+    if (result.status === 'ok' || result.status === 'partial') reportSkillProgress(bot, result.text);
     return result;
 }
 
@@ -858,6 +884,7 @@ export async function breakBlockAt(bot, x, y, z) {
             }
         }
         await bot.dig(block, true);
+        reportSkillProgress(bot, `Broke ${block.name} at ${block.position}.`);
         log(bot, `Broke ${block.name} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
     }
     else {
@@ -1091,6 +1118,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
                     assertActionOwner(bot);
                 }
                 await bot.placeBlock(buildOffBlock, faceVec);
+                reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             } finally {
                 restoreSneak();
                 unregisterSneakCleanup();
@@ -1102,6 +1130,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     } catch (err) {
         assertActionOwner(bot);
         if (placementMatches(bot.blockAt(target_dest)?.name, blockType)) {
+            reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             log(bot, `Confirmed ${blockType} at ${target_dest} after placement feedback: ${err.message}.`);
             return true;
         }
@@ -1644,12 +1673,12 @@ export async function goToGoal(bot, goal) {
 }
 
 const doorIntervals = new WeakMap();
+/**
+ * Start helper interval that opens nearby doors if the bot is stuck.
+ * @param {MinecraftBot} bot, reference to the minecraft bot.
+ * @returns {number} the interval id.
+ **/
 export function startDoorInterval(bot) {
-    /**
-     * Start helper interval that opens nearby doors if the bot is stuck.
-     * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @returns {number} the interval id.
-     **/
     const previous = doorIntervals.get(bot);
     if (previous) clearInterval(previous);
     let prev_pos = bot.entity.position.clone();
@@ -1856,19 +1885,26 @@ export async function goToPlayer(bot, username, distance=3) {
      * @example
      * await skills.goToPlayer(bot, "player");
      **/
-    if (bot.username === username) {
+    const requestedName = String(username ?? '');
+    if (requestedName && String(bot.username ?? '').toLowerCase() === requestedName.toLowerCase()) {
         log(bot, `You are already at ${username}.`);
         return true;
     }
+
+    const playerName = findPlayerName(bot, username);
+    if (!playerName) {
+        log(bot, `Could not find ${username}.`);
+        return false;
+    }
     if (bot.modes.isOn('cheat')) {
-        bot.chat('/tp @s ' + username);
-        log(bot, `Teleported to ${username}.`);
+        bot.chat('/tp @s ' + playerName);
+        log(bot, `Teleported to ${playerName}.`);
         return true;
     }
 
     bot.modes.pause('self_defense');
     bot.modes.pause('cowardice');
-    let player = bot.players[username]?.entity
+    let player = findPlayerEntity(bot, playerName);
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
@@ -1900,13 +1936,26 @@ export async function followPlayer(bot, username, distance=4) {
      * Follow the given player endlessly. Will not return until the code is manually stopped.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {string} username, the username of the player to follow.
-     * @returns {Promise<boolean>} true if the player was found, false otherwise.
+     * @returns {Promise<boolean | null>} true while following, false if the player is unavailable, or null when temporarily interrupted.
      * @example
      * await skills.followPlayer(bot, "player");
      **/
-    let player = bot.players[username]?.entity
-    if (!player)
-        return false;
+    const playerName = findPlayerName(bot, username);
+    if (!playerName) return false;
+
+    // A player can remain online while their entity is temporarily outside the
+    // bot's tracking range. Keep this follow action alive until they return or
+    // leave the server; do not bind GoalFollow to a missing/stale entity.
+    let player = findPlayerEntity(bot, playerName);
+    while (!player && !bot.interrupt_code) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (!findPlayerName(bot, playerName)) {
+            log(bot, `Stopped following ${playerName}: player is no longer available.`);
+            return false;
+        }
+        player = findPlayerEntity(bot, playerName);
+    }
+    if (!player) return null;
 
     const move = new pf.Movements(bot);
     move.digCost = 10;
@@ -1928,6 +1977,25 @@ export async function followPlayer(bot, username, distance=4) {
 
         while (!bot.interrupt_code) {
         await new Promise(resolve => setTimeout(resolve, 500));
+        if (bot.interrupt_code) break;
+        const latestPlayer = findPlayerEntity(bot, playerName);
+        if (!latestPlayer) {
+            if (!findPlayerName(bot, playerName)) {
+                log(bot, `Stopped following ${playerName}: player is no longer available.`);
+                return false;
+            }
+            if (player) {
+                player = null;
+                bot.pathfinder.stop();
+            }
+            // Still online, but temporarily not tracked. Wait for its entity to
+            // reappear before creating a new dynamic follow goal.
+            continue;
+        }
+        if (latestPlayer !== player) {
+            player = latestPlayer;
+            bot.pathfinder.setGoal(new pf.goals.GoalFollow(player, distance), true);
+        }
         // in cheat mode, if the distance is too far, teleport to the player
         const distance_from_player = bot.entity.position.distanceTo(player.position);
 
@@ -1969,7 +2037,8 @@ export async function followPlayer(bot, username, distance=4) {
         cleanupFollow();
         unregisterFollowCleanup();
     }
-    return !bot.interrupt_code;
+    // null signals a temporary action interruption; retain the resumable follow callback.
+    return bot.interrupt_code ? null : true;
 }
 
 

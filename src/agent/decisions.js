@@ -19,9 +19,10 @@ export function encodeDecision(provider,model,state,questions) {
     }]))};
 }
 export function decodeDecision(provider,response,questions) {
-    if(typeof response.output==='string'&&!response.answers) response=JSON.parse(response.output);
-    const raw=provider==='openai'?Object.fromEntries((response.answers||[]).map(a=>[a.name,a])):response.answers;
-    if(!raw||typeof raw!=='object') throw new Error('Decision response has no answers');
+    if(response&&typeof response.output==='string'&&!response.answers) response=JSON.parse(response.output);
+    if(provider==='openai'&&!Array.isArray(response?.answers)) throw new Error('Decision response has no answers');
+    const raw=provider==='openai'?Object.fromEntries(response.answers.map(a=>[a.name,a])):response?.answers;
+    if(!raw||typeof raw!=='object'||Array.isArray(raw)) throw new Error('Decision response has no answers');
     const answers={};
     for(const [name,q] of Object.entries(questions)) {
         const a=raw[name];if(!a||a.type==='refusal') continue;
@@ -54,9 +55,9 @@ export class DecisionService {
                 body:JSON.stringify(encodeDecision(c.provider,c.model||p.model,state,questions)),signal:AbortSignal.timeout(c.timeout_ms)});
             if(!response.ok) throw new Error(`Decision endpoint returned HTTP ${response.status}`);
             const data=await response.json();
+            this.agent.prompter?.usage?.record(data ?? {},'decisions',c.pricing,Date.now()-started);
             const answers=decodeDecision(c.provider,data,questions);
             this.calls++;this.lastError=null;
-            this.agent.prompter?.usage?.record(data,'decisions',c.pricing,Date.now()-started);
             this.agent.bot?.emit?.('decision',{purpose,answers,latency_ms:Date.now()-started});
             return answers;
         } catch(error) {

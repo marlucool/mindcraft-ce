@@ -14,6 +14,17 @@ let mc_version = settings.minecraft_version;
 let mcdata = null;
 let Item = null;
 
+/** Initialise the shared Minecraft registry without opening a network connection. */
+export function initializeMinecraftData(version) {
+    if (!version || version === 'auto') {
+        throw new Error('A concrete Minecraft version is required to initialise game data.');
+    }
+    mc_version = version;
+    mcdata = minecraftData(mc_version);
+    Item = prismarine_items(mc_version);
+    return mcdata;
+}
+
 const FABRIC_REGISTRY_SYNC = 'fabric:registry/sync';
 const FABRIC_REGISTRY_SYNC_COMPLETE = 'fabric:registry/sync/complete';
 
@@ -209,13 +220,10 @@ export function initBot(username) {
     });
 
 bot.once('login', () => {
-    if (!settings.minecraft_version || settings.minecraft_version === 'auto') {
-        mc_version = bot.version;
-    } else {
-        mc_version = settings.minecraft_version;
-    }
-    mcdata = minecraftData(mc_version);
-    Item = prismarine_items(mc_version);
+    const version = (!settings.minecraft_version || settings.minecraft_version === 'auto')
+        ? bot.version
+        : settings.minecraft_version;
+    initializeMinecraftData(version);
 });
 
     return bot;
@@ -230,8 +238,11 @@ export function isHuntable(mob) {
 export function isHostile(mob) {
     if (!mob || !mob.name) return false;
     const name = String(mob.name).toLowerCase();
-    const neutralMobs = new Set(['iron_golem', 'snow_golem', 'enderman', 'zombified_piglin']);
-    return (mob.type === 'mob' || mob.type === 'hostile') && !neutralMobs.has(name);
+    // These entities are classified as "mob" or "hostile" by game data, but do not
+    // attack an unprovoked player. Keep the list explicit across Minecraft data versions.
+    const notHostile = new Set(['iron_golem', 'snow_golem', 'copper_golem', 'allay',
+        'cod', 'salmon', 'pufferfish', 'tropical_fish', 'tadpole', 'enderman', 'zombified_piglin']);
+    return (mob.type === 'mob' || mob.type === 'hostile') && !notHostile.has(name);
 }
 
 // blocks that don't work with collectBlock, need to be manually collected

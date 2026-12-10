@@ -4,7 +4,7 @@ import { strictFormat } from '../utils/text.js';
 
 export function supportsStopSequences(modelName) {
     const name = String(modelName ?? '').trim().toLowerCase();
-    return !/(^|[/:])(?:o1|o3|gpt-5)(?:[-./:]|$)/.test(name);
+    return !/(^|[/:])(?:o\d+|gpt-5)(?:[-./:]|$)/.test(name);
 }
 
 export class GPT {

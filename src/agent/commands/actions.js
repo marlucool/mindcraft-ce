@@ -110,7 +110,9 @@ export const actionsList = [
             'follow_dist': {type: 'float', description: 'The distance to follow from.', domain: [0, Infinity]}
         },
         perform: runAsAction(async (agent, player_name, follow_dist) => {
-            await skills.followPlayer(agent.bot, player_name, follow_dist);
+            const followed = await skills.followPlayer(agent.bot, player_name, follow_dist);
+            if (followed === false) agent.actions.cancelResume();
+            return followed;
         }, true)
     },
     {
