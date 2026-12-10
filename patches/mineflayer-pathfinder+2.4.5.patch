@@ -147,7 +147,8 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          }
  
          if (!tool) {
-@@ -524,9 +571,22 @@
+@@ -524,9 +571,20 @@
+-         bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
 +          const activationBlock = bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))
 +          const activationProperties = activationBlock && typeof activationBlock.getProperties === 'function'
 +            ? activationBlock.getProperties()
