@@ -220,9 +220,17 @@ export function initBot(username) {
     });
 
 bot.once('login', () => {
-    const version = (!settings.minecraft_version || settings.minecraft_version === 'auto')
-        ? bot.version
-        : settings.minecraft_version;
+    // Mineflayer's registry and recipes are built for the negotiated protocol version.
+    // Prefer that runtime version so helper lookups cannot silently use a stale settings default.
+    const version = bot.version || settings.minecraft_version;
+    if (!version || version === 'auto') {
+        console.error('[mcdata] Could not determine the negotiated Minecraft version; game data was not initialised.');
+        return;
+    }
+    if (settings.minecraft_version && settings.minecraft_version !== 'auto'
+        && settings.minecraft_version !== version) {
+        console.warn(`[mcdata] Configured Minecraft version ${settings.minecraft_version} differs from the negotiated version ${version}; using the negotiated version.`);
+    }
     initializeMinecraftData(version);
 });
 
@@ -362,34 +370,23 @@ export function getAllBiomes() {
     return mcdata.biomes;
 }
 
-export function getItemCraftingRecipes(itemName) {
-    let itemId = getItemId(itemName);
-    if (!mcdata.recipes[itemId]) {
-        return null;
-    }
+export function getItemCraftingRecipes(itemName, registry = mcdata) {
+    const itemId = registry?.itemsByName?.[itemName]?.id;
+    if (!Number.isInteger(itemId) || !registry?.recipes?.[itemId]) return null;
 
-    let recipes = [];
-    for (let r of mcdata.recipes[itemId]) {
-        let recipe = {};
-        let ingredients = [];
-        if (r.ingredients) {
-            ingredients = r.ingredients;
-        } else if (r.inShape) {
-            ingredients = r.inShape.flat();
+    const recipes = [];
+    for (const rawRecipe of registry.recipes[itemId]) {
+        const recipe = {};
+        const ingredients = rawRecipe.ingredients ?? rawRecipe.inShape?.flat() ?? [];
+        for (const ingredient of ingredients) {
+            if (ingredient == null || ingredient < 0) continue;
+            const ingredientName = registry.items?.[ingredient]?.name;
+            if (!ingredientName) continue;
+            recipe[ingredientName] = (recipe[ingredientName] || 0) + 1;
         }
-        for (let ingredient of ingredients) {
-            let ingredientName = getItemName(ingredient);
-            if (ingredientName === null) continue;
-            if (!recipe[ingredientName])
-                recipe[ingredientName] = 0;
-            recipe[ingredientName]++;
-        }
-        recipes.push([
-            recipe,
-            {craftedCount : r.result.count}
-        ]);
+        recipes.push([recipe, { craftedCount: rawRecipe.result.count }]);
     }
-    return sortCraftingRecipes(recipes);
+    return sortCraftingRecipes(recipes, registry);
 }
 
 /**
@@ -511,26 +508,28 @@ export function makeItem(name, amount=1) {
  * @param {Recipe} recipe
  * @returns {Object<mc.ItemName, number>} an object describing the number of each ingredient.
  */
-export function ingredientsFromPrismarineRecipe(recipe) {
-    let requiredIngedients = {};
-    if (recipe.inShape)
+export function ingredientsFromPrismarineRecipe(recipe, registry = mcdata) {
+    const requiredIngredients = {};
+    const itemName = id => registry?.items?.[id]?.name ?? (registry === mcdata ? getItemName(id) : null);
+
+    if (recipe.inShape) {
         for (const ingredient of recipe.inShape.flat()) {
-            if(ingredient.id<0) continue; //prismarine-recipe uses id -1 as an empty crafting slot
-            const ingredientName = getItemName(ingredient.id);
-            requiredIngedients[ingredientName] ??=0;
-            requiredIngedients[ingredientName] += ingredient.count;
+            if (!ingredient || ingredient.id < 0) continue; // -1 represents an empty crafting slot.
+            const name = itemName(ingredient.id);
+            if (!name) continue;
+            requiredIngredients[name] = (requiredIngredients[name] || 0) + ingredient.count;
         }
-    if (recipe.ingredients)
+    }
+    if (recipe.ingredients) {
         for (const ingredient of recipe.ingredients) {
-            if(ingredient.id<0) continue;
-            const ingredientName = getItemName(ingredient.id);
-            requiredIngedients[ingredientName] ??=0;
-            requiredIngedients[ingredientName] -= ingredient.count;
-            //Yes, the `-=` is intended.
-            //prismarine-recipe uses positive numbers for the shaped ingredients but negative for unshaped.
-            //Why this is the case is beyond my understanding.
+            if (!ingredient || ingredient.id < 0) continue;
+            const name = itemName(ingredient.id);
+            if (!name) continue;
+            requiredIngredients[name] = (requiredIngredients[name] || 0) - ingredient.count;
+            // Prismarine recipe ingredients are negative for shapeless recipes.
         }
-    return requiredIngedients;
+    }
+    return requiredIngredients;
 }
 
 /**
