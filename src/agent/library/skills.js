@@ -999,15 +999,21 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         log(bot, `Unknown placeOn value "${placeOn}". Defaulting to bottom.`);
     }
     dirs.push(...Object.values(dir_map).filter(d => !dirs.includes(d)));
+    if (item_name.endsWith('torch')) dirs = dirs.filter(d => d.y !== 1);
 
+    // Prefer a plain support block; clicking an interactive block uses it unless the bot sneaks.
+    let clickableSide = null;
     for (let d of dirs) {
         const block = bot.blockAt(target_dest.plus(d));
-        if (!empty_blocks.includes(block.name)) {
-            buildOffBlock = block;
-            faceVec = new Vec3(-d.x, -d.y, -d.z); // invert
+        if (!block || empty_blocks.includes(block.name)) continue;
+        const side = { buildOffBlock: block, faceVec: new Vec3(-d.x, -d.y, -d.z) };
+        if (!mc.actsWhenClicked(block.name)) {
+            ({ buildOffBlock, faceVec } = side);
             break;
         }
+        clickableSide ??= side;
     }
+    if (!buildOffBlock && clickableSide) ({ buildOffBlock, faceVec } = clickableSide);
     if (!buildOffBlock) {
         log(bot, `Cannot place ${blockType} at ${targetBlock.position}: nothing to place on.`);
         return false;
@@ -1022,7 +1028,14 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         let goal = new pf.goals.GoalNear(targetBlock.position.x, targetBlock.position.y, targetBlock.position.z, 2);
         let inverted_goal = new pf.goals.GoalInvert(goal);
         bot.pathfinder.setMovements(new pf.Movements(bot));
-        await bot.pathfinder.goto(inverted_goal);
+        // If there is no way to step back, report a normal placement failure; cancellation still propagates.
+        try {
+            await bot.pathfinder.goto(inverted_goal);
+        } catch (err) {
+            assertActionOwner(bot);
+            log(bot, `Cannot place ${blockType} at ${targetBlock.position}: could not step back from the spot (${err.message}).`);
+            return false;
+        }
     }
     if (bot.entity.position.distanceTo(targetBlock.position) > 4.5) {
         // too far
@@ -1040,7 +1053,22 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         else {
             await bot.equip(block_item, 'hand');
             await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
-            await bot.placeBlock(buildOffBlock, faceVec);
+            const wasSneaking = Boolean(bot.getControlState?.('sneak'));
+            const sneak = !wasSneaking && mc.actsWhenClicked(buildOffBlock.name);
+            const restoreSneak = () => { if (sneak) bot.setControlState('sneak', false); };
+            const unregisterSneakCleanup = sneak ? onActionCleanup(bot, restoreSneak) : () => {};
+            try {
+                if (sneak) {
+                    bot.setControlState('sneak', true);
+                    if (bot.waitForTicks) await bot.waitForTicks(1);
+                    else await new Promise(resolve => setTimeout(resolve, 50));
+                    assertActionOwner(bot);
+                }
+                await bot.placeBlock(buildOffBlock, faceVec);
+            } finally {
+                restoreSneak();
+                unregisterSneakCleanup();
+            }
             log(bot, `Placed ${blockType} at ${target_dest}.`);
             await new Promise(resolve => setTimeout(resolve, 200));
             return true;
@@ -1757,8 +1785,7 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
         return false;
     }
     log(bot, `Found ${blockType} at ${block.position}. Navigating...`);
-    await goToPosition(bot, block.position.x, block.position.y, block.position.z, min_distance);
-    return true;
+    return await goToPosition(bot, block.position.x, block.position.y, block.position.z, min_distance);
 }
 
 export async function goToNearestEntity(bot, entityType, min_distance=2, range=64) {
@@ -1778,8 +1805,7 @@ export async function goToNearestEntity(bot, entityType, min_distance=2, range=6
     }
     let distance = bot.entity.position.distanceTo(entity.position);
     log(bot, `Found ${entityType} ${distance} blocks away.`);
-    await goToPosition(bot, entity.position.x, entity.position.y, entity.position.z, min_distance);
-    return true;
+    return await goToPosition(bot, entity.position.x, entity.position.y, entity.position.z, min_distance);
 }
 
 export async function goToPlayer(bot, username, distance=3) {
@@ -1814,9 +1840,20 @@ export async function goToPlayer(bot, username, distance=3) {
     distance = Math.max(distance, 0.5);
     const goal = new pf.goals.GoalFollow(player, distance);
 
-    await goToGoal(bot, goal, true);
-
+    let reached;
+    try {
+        reached = await goToGoal(bot, goal);
+    } catch (err) {
+        assertActionOwner(bot);
+        log(bot, `Could not reach ${username}: ${err.message}`);
+        return false;
+    }
+    if (!reached) {
+        log(bot, `Could not reach ${username}.`);
+        return false;
+    }
     log(bot, `You have reached ${username}.`);
+    return true;
 }
 
 
