@@ -15,7 +15,10 @@ export class BuildGoal {
             return false;
         // Keep successive block actions at least one game tick apart. Without this,
         // fast build loops can trigger ActionManager's rapid-action shutdown guard.
+        const stopCount = this.agent.actions.stopCount;
         await new Promise(resolve => setTimeout(resolve, 50));
+        if (!this.agent.isIdle() || this.agent.actions.stopCount !== stopCount)
+            return false;
         let res = await this.agent.actions.runAction('BuildGoal', func);
         return res.success === true && !res.interrupted;
     }
