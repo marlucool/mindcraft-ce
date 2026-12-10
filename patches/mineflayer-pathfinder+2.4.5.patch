@@ -357,6 +357,13 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mine
    }
  
    heuristic (node) {
+@@ -275,5 +275,5 @@
+   heuristic (node) {
+-    let max = Number.MIN_VALUE
++    let max = -Infinity
+     for (const i in this.goals) {
+       max = Math.max(max, this.goals[i].heuristic(node))
+     }
 diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
 @@ -16,2 +16,2 @@
  function goto (bot, goal) {
