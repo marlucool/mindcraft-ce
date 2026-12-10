@@ -10,28 +10,6 @@ const VERSION = '1.21.11';
 const registry = minecraftData(VERSION);
 const Block = blockFactory(VERSION);
 
-function fixture(states = {}) {
-    const bot = {
-        registry,
-        version: VERSION,
-        game: { minY: -64 },
-        entity: { effects: {} },
-        inventory: { items: () => [], slots: [] },
-        entities: {},
-        pathfinder: { bestHarvestTool: () => null },
-        blockAt(position) {
-            const pos = position.floored();
-            const name = states[ pos.toString() ] || 'air';
-            const blockInfo = registry.blocksByName[name];
-            const stateId = blockInfo.defaultState;
-            const block = Block.fromStateId(stateId, 0);
-            block.position = pos.clone();
-            return block;
-        },
-    };
-    return new pf.Movements(bot);
-}
-
 function setBlockState(name, properties = {}) {
     const info = registry.blocksByName[name];
     assert.ok(info, `expected ${name} in Minecraft data`);
