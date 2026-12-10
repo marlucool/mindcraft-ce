@@ -101,12 +101,15 @@ test('OpenAI decision responses with missing or invalid answer shapes fall back 
     assert.throws(() => decodeDecision('openai', {answers: {}}, questions), /no answers/);
     assert.throws(() => decodeDecision('typesafe', {answers: []}, questions), /no answers/);
 
-    const service = new DecisionService({}, {
+    const meter = new UsageMeter();
+    const service = new DecisionService({prompter: {usage: meter}}, {
         enabled: true, provider: 'openai', api_key: 'fixture',
     }, {
-        fetcher: () => Promise.resolve({ok: true, json: () => Promise.resolve({})}),
+        fetcher: () => Promise.resolve({ok: true, json: () => Promise.resolve({usage: {input_tokens: 9, output_tokens: 2}})}),
     });
     assert.equal(await service.ask('test', {}, questions), null);
     assert.match(service.lastError, /no answers/);
     assert.equal(service.calls, 0);
+    assert.equal(meter.snapshot().roles.decisions.input, 9);
+    assert.equal(meter.snapshot().roles.decisions.output, 2);
 });
