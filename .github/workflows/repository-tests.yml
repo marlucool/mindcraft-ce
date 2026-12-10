@@ -16,6 +16,8 @@ on:
   pull_request:
     branches:
       - develop
+      - 'cornbotvl-latest-*'
+      - 'integration/**'
     paths:
       - '**.js'
       - '**.json'
