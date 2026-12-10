@@ -53,7 +53,8 @@ test('goToPlayer recognises its own name case-insensitively', async () => {
 test('followPlayer resolves the player entity using a case-insensitive name', async () => {
     const player = { position: new Vec3(0, 64, 0) };
     const respawnedPlayer = { position: new Vec3(1, 64, 0) };
-    const bot = {
+    let bot;
+    bot = {
         username: 'CornBot',
         output: '',
         interrupt_code: false,
@@ -64,7 +65,7 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
         entities: {},
         players: { MixedCasePlayer: { entity: player } },
         entity: { position: new Vec3(0, 64, 0), height: 1.8, eyeHeight: 1.62, width: 0.6 },
-        modes: { pause() {}, unpause() {}, isOn: () => false },
+        modes: { pause() { bot.interrupt_code = true; }, unpause() {}, isOn: () => false },
         pathfinder: {
             goals: [],
             setMovements() {},
@@ -78,7 +79,6 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
     const originalClearInterval = globalThis.clearInterval;
     globalThis.setTimeout = callback => {
         bot.players.MixedCasePlayer.entity = respawnedPlayer;
-        bot.interrupt_code = true;
         callback();
         return 0;
     };
