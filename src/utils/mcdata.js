@@ -230,8 +230,11 @@ export function isHuntable(mob) {
 export function isHostile(mob) {
     if (!mob || !mob.name) return false;
     const name = String(mob.name).toLowerCase();
-    const neutralMobs = new Set(['iron_golem', 'snow_golem', 'enderman', 'zombified_piglin']);
-    return (mob.type === 'mob' || mob.type === 'hostile') && !neutralMobs.has(name);
+    // These entities are classified as "mob" or "hostile" by game data, but do not
+    // attack an unprovoked player. Keep the list explicit across Minecraft data versions.
+    const notHostile = new Set(['iron_golem', 'snow_golem', 'copper_golem', 'allay',
+        'cod', 'salmon', 'pufferfish', 'tropical_fish', 'tadpole', 'enderman', 'zombified_piglin']);
+    return (mob.type === 'mob' || mob.type === 'hostile') && !notHostile.has(name);
 }
 
 // blocks that don't work with collectBlock, need to be manually collected
