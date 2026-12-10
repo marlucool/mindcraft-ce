@@ -1885,19 +1885,26 @@ export async function goToPlayer(bot, username, distance=3) {
      * @example
      * await skills.goToPlayer(bot, "player");
      **/
-    if (bot.username === username) {
+    const requestedName = String(username ?? '');
+    if (requestedName && String(bot.username ?? '').toLowerCase() === requestedName.toLowerCase()) {
         log(bot, `You are already at ${username}.`);
         return true;
     }
+
+    const playerName = findPlayerName(bot, username);
+    if (!playerName) {
+        log(bot, `Could not find ${username}.`);
+        return false;
+    }
     if (bot.modes.isOn('cheat')) {
-        bot.chat('/tp @s ' + username);
-        log(bot, `Teleported to ${username}.`);
+        bot.chat('/tp @s ' + playerName);
+        log(bot, `Teleported to ${playerName}.`);
         return true;
     }
 
     bot.modes.pause('self_defense');
     bot.modes.pause('cowardice');
-    let player = bot.players[username]?.entity
+    let player = findPlayerEntity(bot, playerName);
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
@@ -1933,7 +1940,8 @@ export async function followPlayer(bot, username, distance=4) {
      * @example
      * await skills.followPlayer(bot, "player");
      **/
-    let player = bot.players[username]?.entity
+    const playerName = findPlayerName(bot, username);
+    const player = playerName ? findPlayerEntity(bot, playerName) : null;
     if (!player)
         return false;
 
