@@ -511,6 +511,17 @@ export const topographyList = [
             return runQuery('/bridge_span', { x, z, dir: String(direction || '').toLowerCase() }, formatBridgeSpan, agent);
         }
     },
+        name: '!mapRecall',
+        description: 'Alias for !recall. Recall the stored topographic summary for a previously explored chunk.',
+        params: {
+            'x': { type: 'int', description: 'x coordinate to recall.' },
+            'z': { type: 'int', description: 'z coordinate to recall.' }
+        },
+        perform: function (agent, x, z) {
+            return runQuery('/recall', { x, z }, formatRecall, agent);
+        }
+    },
+    {
     {
         name: '!recall',
         description: 'Recall the stored topographic summary (surface, biome, composition) for the chunk containing a coordinate that was explored before.',
