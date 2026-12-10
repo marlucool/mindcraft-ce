@@ -49,6 +49,7 @@ test('goToPlayer recognises its own name case-insensitively', async () => {
 
 test('followPlayer resolves the player entity using a case-insensitive name', async () => {
     const player = { position: new Vec3(0, 64, 0) };
+    const respawnedPlayer = { position: new Vec3(1, 64, 0) };
     const bot = {
         username: 'CornBot',
         output: '',
@@ -57,8 +58,9 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
         entity: { position: new Vec3(0, 64, 0) },
         modes: { pause() {}, unpause() {}, isOn: () => false },
         pathfinder: {
+            goals: [],
             setMovements() {},
-            setGoal() { this.goalSet = true; },
+            setGoal(goal) { this.goals.push(goal); },
             stop() {},
         },
     };
@@ -67,6 +69,7 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
     const originalInterval = globalThis.setInterval;
     const originalClearInterval = globalThis.clearInterval;
     globalThis.setTimeout = callback => {
+        bot.players.MixedCasePlayer.entity = respawnedPlayer;
         bot.interrupt_code = true;
         callback();
         return 0;
@@ -75,7 +78,7 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
     globalThis.clearInterval = () => {};
     try {
         assert.equal(await followPlayer(bot, 'mixedcaseplayer'), false);
-        assert.equal(bot.pathfinder.goalSet, true);
+        assert.equal(bot.pathfinder.goals.length, 2, 'follow goal is refreshed for the replacement player entity');
         assert.match(bot.output, /actively following player mixedcaseplayer/i);
     } finally {
         globalThis.setTimeout = originalTimeout;
