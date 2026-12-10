@@ -1035,12 +1035,15 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         let inverted_goal = new pf.goals.GoalInvert(goal);
         bot.pathfinder.setMovements(new pf.Movements(bot));
         // If there is no way to step back, report a normal placement failure; cancellation still propagates.
+        const unregisterStepBackCleanup = onActionCleanup(bot, () => bot.pathfinder.stop());
         try {
             await bot.pathfinder.goto(inverted_goal);
         } catch (err) {
             assertActionOwner(bot);
             log(bot, `Cannot place ${blockType} at ${targetBlock.position}: could not step back from the spot (${err.message}).`);
             return false;
+        } finally {
+            unregisterStepBackCleanup();
         }
     }
     if (bot.entity.position.distanceTo(targetBlock.position) > 4.5) {
@@ -1603,7 +1606,10 @@ export async function goToGoal(bot, goal) {
     }
 
     const doorCheckInterval = startDoorInterval(bot);
-    const unregister = onActionCleanup(bot, () => stopDoorInterval(bot, doorCheckInterval));
+    const unregister = onActionCleanup(bot, () => {
+        stopDoorInterval(bot, doorCheckInterval);
+        bot.pathfinder.stop();
+    });
 
     bot.pathfinder.setMovements(final_movements);
     try {
@@ -1732,7 +1738,10 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
     };
     
     const progressInterval = setInterval(checkDigProgress, 1000);
-    const unregister = onActionCleanup(bot, () => clearInterval(progressInterval));
+    const unregister = onActionCleanup(bot, () => {
+        clearInterval(progressInterval);
+        bot.pathfinder.stop();
+    });
     
     try {
         await goToGoal(bot, new pf.goals.GoalNear(x, y, z, min_distance));
