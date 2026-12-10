@@ -1724,39 +1724,58 @@ export async function useDoor(bot, door_pos=null) {
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {Vec3} door_pos, the position of the door to use. If null, the nearest door will be used.
      * @returns {Promise<boolean>} true if the door was used, false otherwise.
-     * @example
-     * let door = world.getNearestBlock(bot, "oak_door", 16).position;
-     * await skills.useDoor(bot, door);
      **/
     if (!door_pos) {
-        // One search for every kind of door at once, which also finds the nearest door, not the nearest of
-        // the first kind listed. A search per kind scanned the area once for each of them.
         door_pos = world.getNearestBlocks(bot, mc.HAND_OPENED_DOORS, 16, 1)[0]?.position;
     } else {
         door_pos = Vec3(door_pos.x, door_pos.y, door_pos.z);
     }
     if (!door_pos) {
-        log(bot, `Could not find a door to use.`);
+        log(bot, 'Could not find a door to use.');
         return false;
     }
 
+    // A raw setGoal plus a fixed delay can leave this action running after another
+    // command has taken over navigation. Make the wait cancellable and clear only
+    // this action's goal when it is interrupted.
     bot.pathfinder.setGoal(new pf.goals.GoalNear(door_pos.x, door_pos.y, door_pos.z, 1));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 1000)),
+        1500, () => bot.pathfinder.setGoal(null));
+    assertActionOwner(bot);
     while (bot.pathfinder.isMoving()) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 100)),
+            500, () => bot.pathfinder.setGoal(null));
+        assertActionOwner(bot);
     }
-    
-    let door_block = bot.blockAt(door_pos);
-    // Face the middle of the doorway: the walk below is straight ahead. A block's position is its corner,
-    // and facing that, the bot walks into the edge of a door that is already open.
+
+    const door_block = bot.blockAt(door_pos);
+    if (!door_block || !door_block.name?.includes('door')) {
+        log(bot, `Could not use the door at ${door_pos}; it is no longer present.`);
+        return false;
+    }
     await bot.lookAt(door_pos.offset(0.5, 0.5, 0.5));
-    if (!door_block._properties.open)
+    assertActionOwner(bot);
+    if (!door_block.getProperties?.().open && !door_block._properties?.open) {
         await bot.activateBlock(door_block);
-    
-    bot.setControlState("forward", true);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    bot.setControlState("forward", false);
-    await bot.activateBlock(door_block);
+        assertActionOwner(bot);
+    }
+
+    // Register cleanup outside the action context: setControlState is guarded
+    // against stale actions, but cleanup must still release a held movement key.
+    const releaseForward = () => bot.setControlState('forward', false);
+    const unregister = onActionCleanup(bot, releaseForward);
+    try {
+        bot.setControlState('forward', true);
+        await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 600)),
+            1000, releaseForward);
+        assertActionOwner(bot);
+        releaseForward();
+        await bot.activateBlock(door_block);
+        assertActionOwner(bot);
+    } finally {
+        releaseForward();
+        unregister();
+    }
 
     log(bot, `Used door at ${door_pos}.`);
     return true;
