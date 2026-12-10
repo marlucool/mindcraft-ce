@@ -95,13 +95,15 @@ export class BuildGoal {
                         if (block_name !== 'air') {
                             let block_typed = getTypeOfGeneric(this.agent.bot, block_name);
                             if (inventory[block_typed] > 0) {
-                                let placedByBuildGoal = false;
+                                let blockWasAlreadySatisfied = false;
                                 res = await this.wrapSkill(async () => {
                                     const latest = this.agent.bot.blockAt(world_pos);
                                     if (latest === null) return false;
-                                    if (blockSatisfied(block_name, latest)) return true;
+                                    if (blockSatisfied(block_name, latest)) {
+                                        blockWasAlreadySatisfied = true;
+                                        return true;
+                                    }
                                     if (latest.name !== 'air') return false;
-                                    placedByBuildGoal = true;
                                     return await skills.placeBlock(this.agent.bot, block_typed, world_pos.x, world_pos.y, world_pos.z);
                                 });
                                 if (!res) return {missing: missing, acted: acted, position: position, orientation: orientation};
@@ -111,7 +113,7 @@ export class BuildGoal {
                                         error: `World data is not loaded at ${world_pos}; construction progress is unverified.`};
                                 }
                                 if (!blockSatisfied(block_name, placed)) return {missing, acted, position, orientation};
-                                if (placedByBuildGoal) inventory[block_typed]--;
+                                if (!blockWasAlreadySatisfied) inventory[block_typed]--;
                             } else {
                                 if (missing[block_typed] === undefined)
                                     missing[block_typed] = 0;
