@@ -2718,7 +2718,7 @@ async function waitForDigDownLanding(bot, startingY, timeoutMs = 3000) {
         assertActionOwner(bot);
         if (bot.interrupt_code) return false;
         const currentY = bot.entity?.position?.y;
-        if (Number.isFinite(currentY) && currentY <= startingY - 0.75 && bot.entity.onGround !== false) {
+        if (Number.isFinite(currentY) && currentY <= startingY - 0.75 && bot.entity.onGround === true) {
             return true;
         }
         await new Promise(resolve => setTimeout(resolve, 50));
