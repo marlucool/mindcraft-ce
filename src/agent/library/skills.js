@@ -1965,6 +1965,7 @@ export async function followPlayer(bot, username, distance=4) {
 
         while (!bot.interrupt_code) {
         await new Promise(resolve => setTimeout(resolve, 500));
+        if (bot.interrupt_code) break;
         const latestPlayer = findPlayerEntity(bot, playerName);
         if (!latestPlayer) {
             log(bot, `Stopped following ${playerName}: player is no longer available.`);
