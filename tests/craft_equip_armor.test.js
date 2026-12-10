@@ -31,6 +31,7 @@ function stickCrafter(mc, equipAll) {
         entity: { position: new Vec3(0, 64, 0) },
         inventory: { slots, items: () => slots.filter(Boolean) },
         recipesFor: (_id, _meta, _count, table) => (table ? [] : [recipe]),
+        findBlocks: () => [],
         craft: async () => { events.push('craft'); },
         armorManager: { equipAll: async () => { events.push('equip started'); await equipAll(); events.push('equip done'); } },
     };
