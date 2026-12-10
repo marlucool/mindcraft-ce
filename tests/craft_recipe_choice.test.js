@@ -37,6 +37,7 @@ function stickCrafter(mc, items) {
         // Like mineflayer's, the list holds the recipes the bot can make at least once.
         recipesFor: (_id, _meta, _count, table) => (table ? [] : [bamboo, planks].filter(r =>
             Object.entries(mc.ingredientsFromPrismarineRecipe(r)).every(([name, n]) => (items[name] ?? 0) >= n))),
+        findBlocks: () => [],
         craft: async (recipe, count) => { crafted.push([recipe.name, count]); },
         armorManager: { equipAll: async () => {} },
     };
