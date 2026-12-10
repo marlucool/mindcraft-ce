@@ -1,16 +1,85 @@
+// SPDX-License-Identifier: CC0-1.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPlayerName } from '../src/agent/library/skills.js';
+import Vec3 from 'vec3';
+import { findPlayerName, goToPlayer, followPlayer } from '../src/agent/library/skills.js';
 
 test('player lookup matches usernames without case sensitivity', () => {
-    const bot = {players: {Marlu: {}, Steve: {}}};
+    const bot = { players: { Marlu: {}, Steve: {} } };
     assert.equal(findPlayerName(bot, 'marlu'), 'Marlu');
     assert.equal(findPlayerName(bot, 'STEVE'), 'Steve');
     assert.equal(findPlayerName(bot, 'unknown'), null);
 });
 
 test('player lookup handles missing names and an empty player list', () => {
-    assert.equal(findPlayerName({players: {}}, ''), null);
+    assert.equal(findPlayerName({ players: {} }, ''), null);
     assert.equal(findPlayerName({}, 'Steve'), null);
-    assert.equal(findPlayerName({players: {Marlu: {}}}, null), null);
+    assert.equal(findPlayerName({ players: { Marlu: {} } }, null), null);
+});
+
+test('goToPlayer uses the canonical player name for cheat teleport', async () => {
+    const chats = [];
+    const bot = {
+        username: 'CornBot',
+        output: '',
+        players: { MixedCasePlayer: { entity: null } },
+        modes: { isOn: mode => mode === 'cheat', pause() {} },
+        chat: message => chats.push(message),
+    };
+
+    assert.equal(await goToPlayer(bot, 'mixedcaseplayer'), true);
+    assert.deepEqual(chats, ['/tp @s MixedCasePlayer']);
+    assert.match(bot.output, /Teleported to MixedCasePlayer/);
+});
+
+test('goToPlayer recognises its own name case-insensitively', async () => {
+    const chats = [];
+    const bot = {
+        username: 'CornBot',
+        output: '',
+        players: {},
+        modes: { isOn: () => true, pause() {} },
+        chat: message => chats.push(message),
+    };
+
+    assert.equal(await goToPlayer(bot, 'cornbot'), true);
+    assert.deepEqual(chats, []);
+    assert.match(bot.output, /already at cornbot/i);
+});
+
+test('followPlayer resolves the player entity using a case-insensitive name', async () => {
+    const player = { position: new Vec3(0, 64, 0) };
+    const bot = {
+        username: 'CornBot',
+        output: '',
+        interrupt_code: false,
+        players: { MixedCasePlayer: { entity: player } },
+        entity: { position: new Vec3(0, 64, 0) },
+        modes: { pause() {}, unpause() {}, isOn: () => false },
+        pathfinder: {
+            setMovements() {},
+            setGoal() { this.goalSet = true; },
+            stop() {},
+        },
+    };
+
+    const originalTimeout = globalThis.setTimeout;
+    const originalInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+    globalThis.setTimeout = callback => {
+        bot.interrupt_code = true;
+        callback();
+        return 0;
+    };
+    globalThis.setInterval = () => 1;
+    globalThis.clearInterval = () => {};
+    try {
+        assert.equal(await followPlayer(bot, 'mixedcaseplayer'), false);
+        assert.equal(bot.pathfinder.goalSet, true);
+        assert.match(bot.output, /actively following player mixedcaseplayer/i);
+    } finally {
+        globalThis.setTimeout = originalTimeout;
+        globalThis.setInterval = originalInterval;
+        globalThis.clearInterval = originalClearInterval;
+    }
 });
