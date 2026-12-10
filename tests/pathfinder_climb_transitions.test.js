@@ -62,8 +62,11 @@ test('closed wooden trapdoors above a climbable surface generate an interaction 
         [at(0, 66, 0).toString()]: setBlockState('oak_trapdoor', { open: false }),
     });
     const neighbors = [];
-    movements.getMoveClimbUpThroughTrapdoor({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, neighbors);
+    const node = { x: 0, y: 64, z: 0, remainingBlocks: 0 };
+    movements.getMoveClimbUpThroughTrapdoor(node, neighbors);
+    movements.getMoveClimbTop(node, neighbors);
 
+    // The generic climb must not replace the action-bearing trapdoor transition.
     assert.equal(neighbors.length, 1);
     assert.deepEqual([neighbors[0].x, neighbors[0].y, neighbors[0].z], [0, 66, 0]);
     assert.ok(neighbors[0].toPlace.some(action =>
@@ -87,4 +90,39 @@ test('already-open or iron trapdoors are not treated as a player-openable climb 
     const ironNeighbors = [];
     ironMovements.getMoveClimbUpThroughTrapdoor({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, ironNeighbors);
     assert.equal(ironNeighbors.length, 0);
+});
+
+
+test('a closed trapdoor is not traversable when door opening is disabled', () => {
+    const movements = fixtureWithStateIds({
+        [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 66, 0).toString()]: setBlockState('oak_trapdoor', { open: false }),
+    });
+    movements.canOpenDoors = false;
+    const neighbors = [];
+    movements.getMoveClimbUpThroughTrapdoor({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, neighbors);
+    assert.equal(neighbors.length, 0);
+});
+
+test('climb-to-top rejects a destination with blocked head clearance when digging is disabled', () => {
+    const movements = fixtureWithStateIds({
+        [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 67, 0).toString()]: registry.blocksByName.stone.defaultState,
+    });
+    movements.canDig = false;
+    const neighbors = [];
+    movements.getMoveClimbTop({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, neighbors);
+    assert.equal(neighbors.length, 0);
+});
+
+test('trapdoor climb rejects blocked head clearance when digging is disabled', () => {
+    const movements = fixtureWithStateIds({
+        [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 66, 0).toString()]: setBlockState('oak_trapdoor', { open: false }),
+        [at(0, 67, 0).toString()]: registry.blocksByName.stone.defaultState,
+    });
+    movements.canDig = false;
+    const neighbors = [];
+    movements.getMoveClimbUpThroughTrapdoor({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, neighbors);
+    assert.equal(neighbors.length, 0);
 });
