@@ -269,10 +269,12 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      b.height = pos.y + dy
      b.canFall = this.gravityBlocks.has(b.type)
      b.openable = this.openable.has(b.type)
-@@ -284,6 +300,7 @@
+@@ -284,6 +300,9 @@
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
      if (block.safe) return cost
++    const properties = typeof block.getProperties === 'function' ? block.getProperties() : (block._properties || {})
++    if (block.openable && block.name.includes('trapdoor') && properties.open !== true) return 100
 +    if (this.canOpenDoors && block.openable) return cost
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
@@ -328,7 +330,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      cost2 += this.safeOrBreak(blockB2, toBreak2)
      cost2 += this.safeOrBreak(blockC2, toBreak2)
      if (blockD2.height - block0.height > 1.2) cost2 += this.safeOrBreak(blockD2, toBreak2)
-@@ -554,6 +583,61 @@
+@@ -554,6 +583,63 @@
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
@@ -366,11 +368,12 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +    const current = this.getBlock(node, 0, 0, 0)
 +    const above = this.getBlock(node, 0, 1, 0)
 +    const ceiling = this.getBlock(node, 0, 2, 0)
-+    if (!current.climbable || !ceiling.openable) return
++    if (!this.canOpenDoors || !current.climbable || !ceiling.openable || !ceiling.name.includes('trapdoor')) return
 +    const properties = typeof ceiling.getProperties === 'function' ? ceiling.getProperties() : (ceiling._properties || {})
 +    if (properties.open === true) return
++    const head = this.getBlock(node, 0, 3, 0)
 +    const toBreak = []
-+    const cost = 2 + this.safeOrBreak(above, toBreak)
++    const cost = 2 + this.safeOrBreak(above, toBreak) + this.safeOrBreak(head, toBreak)
 +    if (cost >= 100) return
 +    // useOne activates the trapdoor; it does not consume a scaffold block.
 +    const toUse = [{ x: node.x, y: node.y + 2, z: node.z, dx: 0, dy: 0, dz: 0, useOne: true }]
@@ -380,9 +383,10 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +  getMoveClimbTop (node, neighbors) {
 +    const current = this.getBlock(node, 0, 0, 0)
 +    const above = this.getBlock(node, 0, 1, 0)
++    const head = this.getBlock(node, 0, 3, 0)
 +    if (!current.climbable || !above.safe) return
 +    const toBreak = []
-+    const cost = 2 + this.safeOrBreak(this.getBlock(node, 0, 2, 0), toBreak)
++    const cost = 2 + this.safeOrBreak(this.getBlock(node, 0, 2, 0), toBreak) + this.safeOrBreak(head, toBreak)
 +    if (cost >= 100) return
 +    neighbors.push(new Move(node.x, node.y + 2, node.z, node.remainingBlocks, cost, toBreak))
 +  }
