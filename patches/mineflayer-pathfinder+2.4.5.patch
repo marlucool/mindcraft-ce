@@ -121,7 +121,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +            activeDigPosition = null
 +            lastNodeTime = performance.now()
 +            digging = false
-+          }, error => {
++        }, error => {
 +            activeDigPosition = null
 +            digging = false
 +            const attempts = (failedDigAttempts.get(digKey) || 0) + 1
@@ -148,19 +148,19 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
  
          if (!tool) {
 @@ -524,9 +571,22 @@
--         bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
-+          const activationBlock = bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))
-+          const activationProperties = activationBlock && typeof activationBlock.getProperties === 'function'
-+            ? activationBlock.getProperties()
-+            : (activationBlock && activationBlock._properties) || {}
-+          // The trapdoor may have opened since planning. Do not click it closed again.
-+          if (activationBlock && activationBlock.name.includes('trapdoor') && activationProperties.open === true) {
-+            lockUseBlock.release()
-+            placingBlock = nextPoint.toPlace.shift()
-+            if (!placingBlock) placing = false
-+            return
+-        bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
++        const activationBlock = bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))
++        const activationProperties = activationBlock && typeof activationBlock.getProperties === 'function'
++          ? activationBlock.getProperties()
++          : (activationBlock && activationBlock._properties) || {}
++        // The trapdoor may have opened since planning. Do not click it closed again.
++        if (activationBlock && activationBlock.name.includes('trapdoor') && activationProperties.open === true) {
++          lockUseBlock.release()
++          placingBlock = nextPoint.toPlace.shift()
++          if (!placingBlock) placing = false
++          return
 +          }
-+         bot.activateBlock(activationBlock).then(() => {
++        bot.activateBlock(activationBlock).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
 +          if (!placingBlock) placing = false
