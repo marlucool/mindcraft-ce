@@ -164,16 +164,13 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 -    this.digCost = 1
 +    this.digCost = 8 // Prefer jumping or a safe detour over breaking ordinary terrain.
      this.placeCost = 1
-@@ -50,7 +50,7 @@
+@@ -50,11 +50,15 @@
      this.blocksToAvoid.add(registry.blocksByName.fire.id)
      if (registry.blocksByName.cobweb) this.blocksToAvoid.add(registry.blocksByName.cobweb.id)
      if (registry.blocksByName.web) this.blocksToAvoid.add(registry.blocksByName.web.id)
 -    this.blocksToAvoid.add(registry.blocksByName.lava.id)
 +    this.updateLavaAvoidance()
  
-     this.liquids = new Set()
-     this.liquids.add(registry.blocksByName.water.id)
-@@ -55,6 +55,10 @@
      this.liquids = new Set()
      this.liquids.add(registry.blocksByName.water.id)
      this.liquids.add(registry.blocksByName.lava.id)
