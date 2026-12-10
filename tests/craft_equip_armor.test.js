@@ -5,17 +5,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
 import rootSettings from '../settings.js';
-import { setSettings } from '../src/agent/settings.js';
 
-// craftRecipe reads recipes from mcdata.js, which loads its game data when a bot logs in. A bot pointed at
-// a closed port never connects; telling it that it logged in loads the data all the same.
+// Load the version-specific registry directly; these tests do not need a Mineflayer connection.
 async function loadGameData() {
-    setSettings({ ...rootSettings, host: '127.0.0.1', port: 1, auth: 'offline' });
     const mc = await import('../src/utils/mcdata.js');
-    const bot = mc.initBot('GameData');
-    bot.on('error', () => {});
-    bot.emit('login');
-    bot.end();
+    mc.initializeMinecraftData(rootSettings.minecraft_version);
     return mc;
 }
 
