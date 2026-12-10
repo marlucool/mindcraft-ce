@@ -607,39 +607,45 @@ export async function defendSelf(bot, range=9) {
     bot.modes.pause('cowardice');
     let attacked = false;
     const shouldFight = entity => mc.isHostile(entity) && entity.name !== 'creeper';
-    let enemy = world.getNearestEntityWhere(bot, shouldFight, range);
-    while (enemy) {
-        await equipHighestAttack(bot);
-        if (bot.entity.position.distanceTo(enemy.position) >= 4 && enemy.name !== 'phantom') {
-            try {
-                bot.pathfinder.setMovements(new pf.Movements(bot));
-                await bot.pathfinder.goto(new pf.goals.GoalFollow(enemy, 3.5), true);
-            } catch (err) {/* might error if entity dies, ignore */}
+    const unregisterPvpCleanup = onActionCleanup(bot, () => bot.pvp.stop());
+    try {
+        let enemy = world.getNearestEntityWhere(bot, shouldFight, range);
+        while (enemy) {
+            await equipHighestAttack(bot);
+            assertActionOwner(bot);
+            if (bot.entity.position.distanceTo(enemy.position) >= 4 && enemy.name !== 'phantom') {
+                try {
+                    await goToGoal(bot, new pf.goals.GoalFollow(enemy, 3.5));
+                } catch (err) {
+                    // A target can die while approaching. Action cancellation must not be swallowed.
+                    assertActionOwner(bot);
+                }
+            }
+            assertActionOwner(bot);
+            if (bot.entity.position.distanceTo(enemy.position) <= 2) {
+                try {
+                    const retreat = new pf.goals.GoalInvert(new pf.goals.GoalFollow(enemy, 2));
+                    await goToGoal(bot, retreat);
+                } catch (err) {
+                    assertActionOwner(bot);
+                }
+            }
+            assertActionOwner(bot);
+            bot.pvp.attack(enemy);
+            attacked = true;
+            await new Promise(resolve => setTimeout(resolve, 500));
+            assertActionOwner(bot);
+            enemy = world.getNearestEntityWhere(bot, shouldFight, range);
+            if (bot.interrupt_code) return false;
         }
-        if (bot.entity.position.distanceTo(enemy.position) <= 2) {
-            try {
-                bot.pathfinder.setMovements(new pf.Movements(bot));
-                let inverted_goal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(enemy, 2));
-                await bot.pathfinder.goto(inverted_goal, true);
-            } catch (err) {/* might error if entity dies, ignore */}
-        }
-        bot.pvp.attack(enemy);
-        attacked = true;
-        await new Promise(resolve => setTimeout(resolve, 500));
-        enemy = world.getNearestEntityWhere(bot, shouldFight, range);
-        if (bot.interrupt_code) {
-            bot.pvp.stop();
-            return false;
-        }
+        if (attacked) log(bot, 'Successfully defended self.');
+        else log(bot, 'No enemies nearby to defend self from.');
+        return attacked;
+    } finally {
+        bot.pvp.stop();
+        unregisterPvpCleanup();
     }
-    bot.pvp.stop();
-    if (attacked)
-        log(bot, `Successfully defended self.`);
-    else
-        log(bot, `No enemies nearby to defend self from.`);
-    return attacked;
 }
-
 
 
 export async function collectBlockResult(bot, blockType, num=1, exclude=null) {
@@ -1875,12 +1881,18 @@ export async function followPlayer(bot, username, distance=4) {
     move.digCost = 10;
     bot.pathfinder.setMovements(move);
     let doorCheckInterval = startDoorInterval(bot);
+    const cleanupFollow = () => {
+        stopDoorInterval(bot, doorCheckInterval);
+        doorCheckInterval = null;
+        bot.pathfinder.stop();
+    };
+    const unregisterFollowCleanup = onActionCleanup(bot, cleanupFollow);
 
-    bot.pathfinder.setGoal(new pf.goals.GoalFollow(player, distance), true);
-    log(bot, `You are now actively following player ${username}.`);
+    try {
+        bot.pathfinder.setGoal(new pf.goals.GoalFollow(player, distance), true);
+        log(bot, `You are now actively following player ${username}.`);
 
-
-    while (!bot.interrupt_code) {
+        while (!bot.interrupt_code) {
         await new Promise(resolve => setTimeout(resolve, 500));
         // in cheat mode, if the distance is too far, teleport to the player
         const distance_from_player = bot.entity.position.distanceTo(player.position);
@@ -1918,9 +1930,12 @@ export async function followPlayer(bot, username, distance=4) {
             bot.modes.unpause('unstuck');
             bot.modes.unpause('elbow_room');
         }
+        }
+    } finally {
+        cleanupFollow();
+        unregisterFollowCleanup();
     }
-    stopDoorInterval(bot, doorCheckInterval);
-    return true;
+    return !bot.interrupt_code;
 }
 
 
@@ -1964,6 +1979,7 @@ export async function moveAway(bot, distance) {
             log(bot, 'Teleport was requested, but the bot did not reach the recovery distance.');
             return false;
         } catch (error) {
+            assertActionOwner(bot);
             log(bot, `Recovery pathfinding failed: ${error.message}.`);
             return false;
         }
@@ -1980,6 +1996,7 @@ export async function moveAway(bot, distance) {
         }
         return recovered;
     } catch (error) {
+        assertActionOwner(bot);
         log(bot, `Recovery navigation failed: ${error.message}.`);
         return false;
     }
@@ -2004,14 +2021,16 @@ export async function moveAwayFromEntity(bot, entity, distance=16) {
     const goal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(entity, distance));
     bot.pathfinder.setMovements(new pf.Movements(bot));
     try {
-        await bot.pathfinder.goto(goal);
+        const reached = await goToGoal(bot, goal);
+        assertActionOwner(bot);
         const finalDistance = bot.entity.position.distanceTo(entity.position);
-        const recovered = !bot.interrupt_code && finalDistance > distance;
+        const recovered = reached && !bot.interrupt_code && finalDistance > distance;
         if (!recovered) {
             log(bot, `Could not move far enough away from ${entity.username || entity.name || 'the target'}.`);
         }
         return recovered;
     } catch (error) {
+        assertActionOwner(bot);
         log(bot, `Could not move away from target: ${error.message}.`);
         return false;
     }
@@ -2041,7 +2060,10 @@ export async function avoidEnemies(bot, distance=16) {
 
     const flee = {};
     const clearFlee = () => {
-        if (activeFlees.get(bot) === flee) activeFlees.delete(bot);
+        if (activeFlees.get(bot) !== flee) return;
+        activeFlees.delete(bot);
+        // Cleanup runs outside the cancelled action, before a replacement action starts.
+        bot.pathfinder.stop();
     };
     activeFlees.set(bot, flee);
     const unregister = onActionCleanup(bot, clearFlee);
@@ -2060,10 +2082,7 @@ export async function avoidEnemies(bot, distance=16) {
         }
     } finally {
         unregister();
-        if (activeFlees.get(bot) === flee) {
-            clearFlee();
-            bot.pathfinder.stop();
-        }
+        if (activeFlees.get(bot) === flee) clearFlee();
     }
 
     if (bot.interrupt_code) {
