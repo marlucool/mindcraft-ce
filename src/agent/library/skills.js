@@ -1038,6 +1038,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         const unregisterStepBackCleanup = onActionCleanup(bot, () => bot.pathfinder.stop());
         try {
             await bot.pathfinder.goto(inverted_goal);
+            assertActionOwner(bot);
         } catch (err) {
             assertActionOwner(bot);
             log(bot, `Cannot place ${blockType} at ${targetBlock.position}: could not step back from the spot (${err.message}).`);
@@ -1591,12 +1592,14 @@ export async function goToGoal(bot, goal) {
 
     const pathfind_timeout = 1000;
     const nonDestructivePath = await searchPath(bot, nonDestructiveMovements, goal, pathfind_timeout);
+    assertActionOwner(bot);
     if (bot.interrupt_code) return false;
     if (nonDestructivePath?.status === 'success') {
         final_movements = nonDestructiveMovements;
         log(bot, `Found non-destructive path.`);
     } else {
         const destructivePath = await searchPath(bot, destructiveMovements, goal, pathfind_timeout);
+        assertActionOwner(bot);
         if (bot.interrupt_code) return false;
         if (destructivePath?.status === 'success') {
             log(bot, `Found destructive path.`);
@@ -1614,6 +1617,7 @@ export async function goToGoal(bot, goal) {
     bot.pathfinder.setMovements(final_movements);
     try {
         await bot.pathfinder.goto(goal);
+        assertActionOwner(bot);
         stopDoorInterval(bot, doorCheckInterval);
         return true;
     } catch (err) {
@@ -1745,6 +1749,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
     
     try {
         await goToGoal(bot, new pf.goals.GoalNear(x, y, z, min_distance));
+        assertActionOwner(bot);
         clearInterval(progressInterval);
         const distance = bot.entity.position.distanceTo(new Vec3(x, y, z));
         if (distance <= min_distance+1) {
@@ -1756,6 +1761,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
             return false;
         }
     } catch (err) {
+        assertActionOwner(bot);
         log(bot, `Pathfinding stopped: ${err.message}.`);
         clearInterval(progressInterval);
         return false;
@@ -1972,6 +1978,7 @@ export async function moveAway(bot, distance) {
     if (bot.modes.isOn('cheat')) {
         try {
             const result = await searchPath(bot, movements, invertedGoal, 10000);
+            assertActionOwner(bot);
             const lastMove = result?.status === 'success' ? result.path?.at(-1) : null;
             if (!lastMove) {
                 log(bot, 'Could not find a complete recovery destination.');
@@ -1982,6 +1989,7 @@ export async function moveAway(bot, distance) {
             // Teleports are asynchronous; confirm the server actually moved the bot.
             for (let attempt = 0; attempt < 15; attempt++) {
                 await new Promise(resolve => setTimeout(resolve, 100));
+                assertActionOwner(bot);
                 if (bot.interrupt_code) return false;
                 if (bot.entity.position.distanceTo(startPos) > distance) return true;
             }

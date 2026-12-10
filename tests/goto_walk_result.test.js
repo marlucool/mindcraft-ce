@@ -87,3 +87,15 @@ test('a stop during the walk to a player still stops goToPlayer', async () => {
     const owner = { id: 1, bot, controller, signal: controller.signal, cleanups: new Set() };
     await assert.rejects(withAction(owner, () => skills.goToPlayer(bot, 'Steve')), /cancelled/i);
 });
+
+test('a stop during a coordinate walk still cancels goToPosition', async () => {
+    const mc = await loadGameData();
+    const skills = await import('../src/agent/library/skills.js');
+    const controller = new AbortController();
+    const bot = botWithNoWay(mc, () => {
+        controller.abort(Object.assign(new Error('Action cancelled'), { code: 'interrupted' }));
+        return noPath();
+    });
+    const owner = { id: 2, bot, controller, signal: controller.signal, cleanups: new Set() };
+    await assert.rejects(withAction(owner, () => skills.goToPosition(bot, 5, 64, 0, 2)), /cancelled/i);
+});
