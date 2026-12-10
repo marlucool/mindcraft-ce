@@ -11,8 +11,9 @@ const MAX_EMBEDDING_BATCH_SIZE = 64;
 
 /** The configured Andy key, treating the keys.example.json placeholder as absent. */
 export function andyAPIKey() {
-    const key = hasKey('ANDY_API_KEY') ? getKey('ANDY_API_KEY') : null;
-    return key && key !== 'optional' ? key : null;
+    const real = key => key && key !== 'optional' ? key : null;
+    const configured = hasKey('ANDY_API_KEY') ? getKey('ANDY_API_KEY') : null;
+    return real(configured) ?? real(process.env.ANDY_API_KEY);
 }
 
 /** Whether this environment has a real Andy key. */
