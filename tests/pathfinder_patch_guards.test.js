@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 const patch = readFileSync(new URL('../patches/mineflayer-pathfinder+2.4.5.patch', import.meta.url), 'utf8');
 
 test('a rejected door or gate activation resets the stale pathfinder interaction', () => {
-    const activationStart = patch.indexOf('bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x');
+    const activationStart = patch.indexOf('bot.activateBlock(activationBlock)');
     assert.notEqual(activationStart, -1, 'expected the useOne activation handler in the dependency patch');
 
     const resetIndex = patch.indexOf("+          resetPath('use_one_error')", activationStart);
@@ -19,14 +19,19 @@ test('retains the upstream compatibility default for path shortcuts', () => {
     assert.match(patch, /\+\s*bot\.pathfinder\.enablePathShortcut = false/);
 });
 
-test('does not close a trapdoor that opened after the path was planned', () => {
+test('trapdoor interactions revalidate the target and current open state before clicking', () => {
     const activationStart = patch.indexOf('const activationBlock = bot.blockAt(new Vec3(placingBlock.x');
     assert.notEqual(activationStart, -1, 'expected execution-time block state check');
-    const openStateCheck = patch.indexOf('activationProperties.open === true', activationStart);
+
+    const targetCheck = patch.indexOf('placingBlock.expectedBlockType', activationStart);
+    const openStateCheck = patch.indexOf('placingBlock.expectedOpen === false && activationProperties.open === true', activationStart);
+    const changedStateCheck = patch.indexOf('activationProperties.open !== placingBlock.expectedOpen', activationStart);
     const activate = patch.indexOf('bot.activateBlock(activationBlock)', activationStart);
-    assert.ok(openStateCheck > activationStart, 'must read the latest open state before clicking');
-    assert.ok(activate > openStateCheck, 'must only activate after the already-open check');
-    const guard = patch.slice(activationStart, activate);
-    assert.ok(guard.includes('lockUseBlock.release()'));
-    assert.ok(guard.includes('nextPoint.toPlace.shift()'));
+    assert.ok(targetCheck > activationStart, 'must compare the block against the planned target');
+    assert.ok(openStateCheck > targetCheck, 'must skip clicking if another actor already opened it');
+    assert.ok(changedStateCheck > openStateCheck, 'must reject an unrecognised state change');
+    assert.ok(activate > changedStateCheck, 'must validate the current block before clicking');
+
+    const plannedAction = patch.indexOf('expectedBlockType: ceiling.type, expectedOpen: false');
+    assert.notEqual(plannedAction, -1, 'the climb transition must retain its planned trapdoor identity and state');
 });
