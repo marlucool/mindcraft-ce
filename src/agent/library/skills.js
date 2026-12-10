@@ -1065,7 +1065,15 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
             await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
             const wasSneaking = Boolean(bot.getControlState?.('sneak'));
             const sneak = !wasSneaking && mc.actsWhenClicked(buildOffBlock.name);
-            const restoreSneak = () => { if (sneak) bot.setControlState('sneak', false); };
+            const restoreSneak = () => {
+                if (!sneak) return;
+                try {
+                    bot.setControlState('sneak', false);
+                } catch (error) {
+                    // The action cleanup already released the key outside the aborted context.
+                    if (!actionContext(bot)?.signal.aborted) throw error;
+                }
+            };
             const unregisterSneakCleanup = sneak ? onActionCleanup(bot, restoreSneak) : () => {};
             try {
                 if (sneak) {
@@ -2189,7 +2197,14 @@ export async function useDoor(bot, door_pos=null) {
 
     // Register cleanup outside the action context: setControlState is guarded
     // against stale actions, but cleanup must still release a held movement key.
-    const releaseForward = () => bot.setControlState('forward', false);
+    const releaseForward = () => {
+        try {
+            bot.setControlState('forward', false);
+        } catch (error) {
+            // The registered cleanup runs outside the action; a later finally may run after abort.
+            if (!actionContext(bot)?.signal.aborted) throw error;
+        }
+    };
     const unregister = onActionCleanup(bot, releaseForward);
     try {
         bot.setControlState('forward', true);
