@@ -17,7 +17,8 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 test('overhead visibility goals measure reach from the bot eye rather than raising the target',()=>{
     const {GoalLookAtBlock}=require('mineflayer-pathfinder').goals;
-    const position=new Vec3(2,73,0),world={raycast:()=>({position})};
+    const position=new Vec3(2,73,0),target=position.offset(0.5,0.5,0.5);
+    const world={raycast:(origin,_direction,reach)=>origin.distanceTo(target)<=reach?{position}:null};
     const goal=new GoalLookAtBlock(position,world,{reach:4});
     assert.equal(goal.isEnd(new Vec3(2,70,0)),true);
     assert.equal(goal.isEnd(new Vec3(2,66,0)),false);
