@@ -1,4 +1,6 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
+--- a/node_modules/mineflayer-pathfinder/index.js
++++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -24,8 +24,11 @@
    let path = []
    let pathUpdated = false
@@ -159,6 +161,8 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
        bot.setControlState('sprint', false)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
+--- a/node_modules/mineflayer-pathfinder/lib/movements.js
++++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -23,3 +23,3 @@
      this.canDig = true
 -    this.digCost = 1
@@ -330,6 +334,8 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
  module.exports = Movements
 diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mineflayer-pathfinder/lib/goals.js
+--- a/node_modules/mineflayer-pathfinder/lib/goals.js
++++ b/node_modules/mineflayer-pathfinder/lib/goals.js
 @@ -175,1 +175,1 @@
 -    if (node.distanceTo(this.pos.offset(0, this.entityHeight, 0)) > this.reach) return false
 +    if (node.offset(0, this.entityHeight, 0).distanceTo(this.pos) > this.reach) return false
@@ -352,6 +358,8 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/goals.js b/node_modules/mine
        max = Math.max(max, this.goals[i].heuristic(node))
      }
 diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
+--- a/node_modules/mineflayer-pathfinder/lib/goto.js
++++ b/node_modules/mineflayer-pathfinder/lib/goto.js
 @@ -16,2 +16,2 @@
  function goto (bot, goal) {
 -  return new Promise((resolve, reject) => {
