@@ -11,6 +11,7 @@ import * as mc from '../../utils/mcdata.js';
 export class NPCContoller {
     constructor(agent) {
         this.agent = agent;
+        this.running_next = false;
         this.data = NPCData.fromObject(agent.prompter.profile.npc);
         this.temp_goals = [];
         this.item_goal = new ItemGoal(agent, this.data);
@@ -67,14 +68,18 @@ export class NPCContoller {
 
         this.agent.bot.on('idle', async () => {
             if (this.data.goals.length === 0 && !this.data.curr_goal) return;
-            // Wait a while for inputs before acting independently
-            await new Promise((resolve) => setTimeout(resolve, 5000));
-            if (!this.agent.isIdle()) return;
+            // Wait for inputs before acting independently, then lock the full autonomous cycle.
+            await new Promise(resolve => setTimeout(resolve, 5000));
+            if (!this.agent.isIdle() || this.agent.actions.resume_func || this.running_next) return;
 
-            // Persue goal
-            if (!this.agent.actions.resume_func) {
-                this.executeNext();
-                this.agent.history.save();
+            this.running_next = true;
+            try {
+                await this.executeNext();
+                await this.agent.history.save();
+            } catch (error) {
+                console.error('NPC goal execution failed:', error?.stack || error);
+            } finally {
+                this.running_next = false;
             }
         });
     }
