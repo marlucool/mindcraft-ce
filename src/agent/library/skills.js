@@ -9,6 +9,13 @@ import settings from "../../../settings.js";
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
 
+/** Report meaningful work to the action watchdog without reviving an aborted action. */
+export function reportSkillProgress(bot, message) {
+    if (actionContext(bot)?.signal.aborted) return false;
+    bot.emit?.('skill_progress', { message });
+    return true;
+}
+
 const REPLACEABLE_PLACEMENT_BLOCKS = [
     'air', 'cave_air', 'void_air', 'water', 'lava', 'grass', 'short_grass',
     'tall_grass', 'fern', 'dead_bush', 'snow', 'seagrass', 'tall_seagrass', 'fire'
@@ -245,6 +252,7 @@ export async function craftRecipe(bot, itemName, num=1) {
 
     console.log('crafting...');
     await bot.craft(recipe, craftCount === Infinity ? num : craftCount, requiresTable ? craftingTable : null);
+    reportSkillProgress(bot, `Crafted ${itemName}.`);
     if (craftCount < num) {
         log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftCount}. You now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
     } else {
@@ -669,6 +677,7 @@ export async function collectBlockResult(bot, blockType, num=1, exclude=null) {
         liquid: block => useToolOnBlock(bot, 'bucket', block), exclude,
     });
     log(bot, result.text);
+    if (result.status === 'ok' || result.status === 'partial') reportSkillProgress(bot, result.text);
     return result;
 }
 
@@ -858,6 +867,7 @@ export async function breakBlockAt(bot, x, y, z) {
             }
         }
         await bot.dig(block, true);
+        reportSkillProgress(bot, `Broke ${block.name} at ${block.position}.`);
         log(bot, `Broke ${block.name} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
     }
     else {
@@ -1091,6 +1101,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
                     assertActionOwner(bot);
                 }
                 await bot.placeBlock(buildOffBlock, faceVec);
+                reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             } finally {
                 restoreSneak();
                 unregisterSneakCleanup();
@@ -1102,6 +1113,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     } catch (err) {
         assertActionOwner(bot);
         if (placementMatches(bot.blockAt(target_dest)?.name, blockType)) {
+            reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             log(bot, `Confirmed ${blockType} at ${target_dest} after placement feedback: ${err.message}.`);
             return true;
         }
