@@ -13,3 +13,8 @@ test('a rejected door or gate activation resets the stale pathfinder interaction
     assert.notEqual(resetIndex, -1, 'a failed useOne action must reset pathfinder state');
     assert.ok(resetIndex - activationStart < 1000, 'the reset must be in the useOne activation handler');
 });
+
+
+test('retains the upstream compatibility default for path shortcuts', () => {
+    assert.match(patch, /\+\s*bot\.pathfinder\.enablePathShortcut = false/);
+});
