@@ -19,7 +19,7 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
      stopPathing = true
    }
 
-@@ -168,9 +172,16 @@
+@@ -168,9 +172,17 @@
    function postProcessPath (path) {
      for (let i = 0; i < path.length; i++) {
        const curPoint = path[i]
@@ -34,7 +34,8 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
 +      // would put it on top of the swung-open leaf (offset ~0.9 and a block up), which
 +      // the walk simulation can never reach — the bot stands in the open doorway until 'stuck'
 +      const doorway = stateMovements && stateMovements.openable && b && stateMovements.openable.has(b.type)
-+      if (b && (b.type === waterType || doorway || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
++      const liquid = b && b.boundingBox === 'empty' && (stateMovements.liquids.has(b.type) || b.isWaterlogged === true)
++      if (b && (liquid || doorway || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
          curPoint.z = Math.floor(curPoint.z) + 0.5
@@ -54,7 +55,24 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
                  if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
                })
                .catch(_ignoreError => {
-@@ -609,6 +622,9 @@
+@@ -576,5 +594,5 @@
+     let dx = nextPoint.x - p.x
+     const dy = nextPoint.y - p.y
+     let dz = nextPoint.z - p.z
+-    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
++    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < (bot.entity.isInWater && dy > 0 ? 0.25 : 1)) {
+       // arrived at next point
+@@ -609,6 +622,10 @@
+     bot.setControlState('jump', false)
+ 
+     if (bot.entity.isInWater) {
++      if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35) bot.setControlState('forward', false)
++      bot.setControlState('jump', true)
++      bot.setControlState('sprint', false)
++    } else if (bot.entity.isInLava) {
+       bot.setControlState('jump', true)
+       bot.setControlState('sprint', false)
+     } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
      bot.setControlState('jump', false)
 
      if (bot.entity.isInWater) {
@@ -76,6 +94,17 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 
      this.liquids = new Set()
      this.liquids.add(registry.blocksByName.water.id)
+@@ -55,6 +55,10 @@
+     this.liquids = new Set()
+     this.liquids.add(registry.blocksByName.water.id)
+     this.liquids.add(registry.blocksByName.lava.id)
++    // These blocks contain water even though their block ID is not water.
++    for (const name of ['seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'bubble_column']) {
++      if (registry.blocksByName[name]) this.liquids.add(registry.blocksByName[name].id)
++    }
+ 
+     this.gravityBlocks = new Set()
+     this.gravityBlocks.add(registry.blocksByName.sand.id)
 @@ -62,7 +62,7 @@
 
      this.climbables = new Set()
@@ -101,6 +130,12 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 
      this.exclusionAreasStep = []
      this.exclusionAreasBreak = []
+@@ -235,4 +235,4 @@
+     b.replaceable = this.replaceables.has(b.type) && !b.physical
+-    b.liquid = this.liquids.has(b.type)
++    b.liquid = this.liquids.has(b.type) || b.isWaterlogged === true
+     b.height = pos.y + dy
+     b.canFall = this.gravityBlocks.has(b.type)
 @@ -284,6 +284,7 @@
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
@@ -153,7 +188,57 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      cost2 += this.safeOrBreak(blockB2, toBreak2)
      cost2 += this.safeOrBreak(blockC2, toBreak2)
      if (blockD2.height - block0.height > 1.2) cost2 += this.safeOrBreak(blockD2, toBreak2)
-@@ -658,6 +664,12 @@
+@@ -554,4 +559,34 @@
+     neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
+   }
+ 
++  getMoveWaterExit (node, neighbors) {
++    const water = this.bot.registry.blocksByName.water.id
++    const current = this.getBlock(node, 0, 0, 0)
++    if (current.type !== water || !current.safe) return
++    const above = this.getBlock(node, 0, 1, 0)
++    const overhead = this.getBlock(node, 0, 2, 0)
++    if (!above.safe || !overhead.safe) return
++
++    // Swimming upward needs no scaffolding, unlike the ordinary tower move.
++    if (above.type === water) {
++      const toBreak = []
++      const cost = 1 + this.liquidCost + this.safeOrBreak(above, toBreak) + this.safeOrBreak(overhead, toBreak)
++      if (cost < 100) {
++        neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks, cost, toBreak))
++      }
++    }
++
++    for (const dir of cardinalDirections) {
++      const shore = this.getBlock(node, dir.x, 0, dir.z)
++      if (!shore.physical || this.blocksToAvoid.has(shore.type)) continue
++      const feet = this.getBlock(node, dir.x, 1, dir.z)
++      const head = this.getBlock(node, dir.x, 2, dir.z)
++      if (feet.liquid || head.liquid) continue
++      const toBreak = []
++      const cost = 2 + this.liquidCost + this.safeOrBreak(feet, toBreak) + this.safeOrBreak(head, toBreak)
++      if (cost >= 100) continue
++      neighbors.push(new Move(node.x + dir.x, node.y + 1, node.z + dir.z, node.remainingBlocks, cost, toBreak))
++    }
++  }
++
+   // Jump up, down or forward over a 1 block gap
+@@ -656,8 +692,15 @@
+     this.getMoveDown(node, neighbors)
+     this.getMoveUp(node, neighbors)
++    this.getMoveWaterExit(node, neighbors)
+ 
+     return neighbors
+   }
++
++  updateLavaAvoidance () {
++    const lavaId = this.bot.registry.blocksByName.lava.id
++    if (this.bot.entity?.isInLava) this.blocksToAvoid.delete(lavaId)
++    else this.blocksToAvoid.add(lavaId)
++  }
+ }
+ 
+ module.exports = Movements
 
      return neighbors
    }
