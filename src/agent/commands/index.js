@@ -53,8 +53,14 @@ export function blacklistCommands(commands) {
             console.warn(`Command ${command_name} is unblockable`);
             continue;
         }
-        delete commandMap[command_name];
-        delete commandList.find(command => command.name === command_name);
+        const namesToBlock = command_name === '!recall' || command_name === '!mapRecall'
+            ? ['!recall', '!mapRecall']
+            : [command_name];
+        for (const blockedName of namesToBlock) {
+            delete commandMap[blockedName];
+            const index = commandList.findIndex(command => command.name === blockedName);
+            if (index !== -1) commandList.splice(index, 1);
+        }
     }
 }
 

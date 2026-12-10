@@ -44,9 +44,10 @@ function fixtureWithStateIds(stateIds) {
 
 const at = (x, y, z) => new Vec3(x, y, z);
 
-test('climbable surfaces generate an explicit two-block climb-to-top transition', () => {
+test('continuous climbable surfaces generate an explicit two-block climb-to-top transition', () => {
     const movements = fixtureWithStateIds({
         [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 65, 0).toString()]: registry.blocksByName.vine.defaultState,
     });
     const neighbors = [];
     movements.getMoveClimbTop({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, neighbors);
@@ -56,9 +57,20 @@ test('climbable surfaces generate an explicit two-block climb-to-top transition'
     assert.deepEqual(neighbors[0].toPlace, []);
 });
 
-test('closed wooden trapdoors above a climbable surface generate an interaction transition', () => {
+
+test('an isolated climbable block does not create an unsupported two-block shortcut', () => {
     const movements = fixtureWithStateIds({
         [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+    });
+    const neighbors = [];
+    movements.getMoveClimbTop({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, neighbors);
+    assert.equal(neighbors.length, 0);
+});
+
+test('closed wooden trapdoors above a continuous climb generate an interaction transition', () => {
+    const movements = fixtureWithStateIds({
+        [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 65, 0).toString()]: registry.blocksByName.vine.defaultState,
         [at(0, 66, 0).toString()]: setBlockState('oak_trapdoor', { open: false }),
     });
     const neighbors = [];
@@ -77,6 +89,7 @@ test('closed wooden trapdoors above a climbable surface generate an interaction 
 test('already-open or iron trapdoors are not treated as a player-openable climb exit', () => {
     const openMovements = fixtureWithStateIds({
         [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 65, 0).toString()]: registry.blocksByName.vine.defaultState,
         [at(0, 66, 0).toString()]: setBlockState('oak_trapdoor', { open: true }),
     });
     const openNeighbors = [];
@@ -85,6 +98,7 @@ test('already-open or iron trapdoors are not treated as a player-openable climb 
 
     const ironMovements = fixtureWithStateIds({
         [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 65, 0).toString()]: registry.blocksByName.vine.defaultState,
         [at(0, 66, 0).toString()]: registry.blocksByName.iron_trapdoor.defaultState,
     });
     const ironNeighbors = [];
@@ -96,6 +110,7 @@ test('already-open or iron trapdoors are not treated as a player-openable climb 
 test('a closed trapdoor is not traversable when door opening is disabled', () => {
     const movements = fixtureWithStateIds({
         [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 65, 0).toString()]: registry.blocksByName.vine.defaultState,
         [at(0, 66, 0).toString()]: setBlockState('oak_trapdoor', { open: false }),
     });
     movements.canOpenDoors = false;
@@ -107,6 +122,7 @@ test('a closed trapdoor is not traversable when door opening is disabled', () =>
 test('climb-to-top rejects a destination with blocked head clearance when digging is disabled', () => {
     const movements = fixtureWithStateIds({
         [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 65, 0).toString()]: registry.blocksByName.vine.defaultState,
         [at(0, 67, 0).toString()]: registry.blocksByName.stone.defaultState,
     });
     movements.canDig = false;
@@ -118,6 +134,7 @@ test('climb-to-top rejects a destination with blocked head clearance when diggin
 test('trapdoor climb rejects blocked head clearance when digging is disabled', () => {
     const movements = fixtureWithStateIds({
         [at(0, 64, 0).toString()]: registry.blocksByName.vine.defaultState,
+        [at(0, 65, 0).toString()]: registry.blocksByName.vine.defaultState,
         [at(0, 66, 0).toString()]: setBlockState('oak_trapdoor', { open: false }),
         [at(0, 67, 0).toString()]: registry.blocksByName.stone.defaultState,
     });

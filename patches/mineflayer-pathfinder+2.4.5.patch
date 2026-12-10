@@ -368,7 +368,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +    const current = this.getBlock(node, 0, 0, 0)
 +    const above = this.getBlock(node, 0, 1, 0)
 +    const ceiling = this.getBlock(node, 0, 2, 0)
-+    if (!this.canOpenDoors || !current.climbable || !ceiling.openable || !ceiling.name.includes('trapdoor')) return
++    if (!this.canOpenDoors || !current.climbable || !above.climbable || !ceiling.openable || !ceiling.name.includes('trapdoor')) return
 +    const properties = typeof ceiling.getProperties === 'function' ? ceiling.getProperties() : (ceiling._properties || {})
 +    if (properties.open === true) return
 +    const head = this.getBlock(node, 0, 3, 0)
@@ -384,7 +384,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +    const current = this.getBlock(node, 0, 0, 0)
 +    const above = this.getBlock(node, 0, 1, 0)
 +    const head = this.getBlock(node, 0, 3, 0)
-+    if (!current.climbable || !above.safe) return
++    if (!current.climbable || !above.climbable) return
 +    const toBreak = []
 +    const cost = 2 + this.safeOrBreak(this.getBlock(node, 0, 2, 0), toBreak) + this.safeOrBreak(head, toBreak)
 +    if (cost >= 100) return

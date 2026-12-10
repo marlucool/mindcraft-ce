@@ -2016,7 +2016,8 @@ export async function followPlayer(bot, username, distance=4) {
         cleanupFollow();
         unregisterFollowCleanup();
     }
-    return !bot.interrupt_code;
+    // null signals a temporary action interruption; retain the resumable follow callback.
+    return bot.interrupt_code ? null : true;
 }
 
 

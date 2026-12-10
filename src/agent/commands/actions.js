@@ -111,7 +111,7 @@ export const actionsList = [
         },
         perform: runAsAction(async (agent, player_name, follow_dist) => {
             const followed = await skills.followPlayer(agent.bot, player_name, follow_dist);
-            if (!followed) agent.actions.cancelResume();
+            if (followed === false) agent.actions.cancelResume();
             return followed;
         }, true)
     },

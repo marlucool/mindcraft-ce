@@ -76,24 +76,39 @@ test('NPC goal lock is released after failure so a later idle can retry', async 
 });
 
 
-test('spaces consecutive block-placement actions by at least one game tick', async () => {
-    const times = [];
-    const agent = {
+test('spaces consecutive block-placement actions by one controlled game-tick delay', async () => {
+    const originalSetTimeout = globalThis.setTimeout;
+    const timers = [];
+    const calls = [];
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        timers.push({callback, delay, args});
+        return timers.length;
+    };
+    const builder = new BuildGoal({
         isIdle: () => true,
         actions: {
-            async runAction() {
-                times.push(Date.now());
+            stopCount: 0,
+            async runAction(_label, func) {
+                await func();
                 return {success: true, interrupted: false};
             },
         },
-    };
-    const builder = new BuildGoal(agent);
+    });
 
-    for (let i = 0; i < 6; i++) {
-        assert.equal(await builder.wrapSkill(async () => {}), true);
+    try {
+        for (let i = 0; i < 6; i++) {
+            let settled = false;
+            const pending = builder.wrapSkill(async () => { calls.push(i); });
+            pending.then(() => { settled = true; });
+            assert.equal(settled, false, 'the build action must remain pending during the tick delay');
+            assert.equal(timers[i]?.delay, 50);
+            assert.deepEqual(calls, Array.from({length: i}, (_, index) => index));
+            timers[i].callback(...timers[i].args);
+            assert.equal(await pending, true);
+            assert.equal(settled, true);
+        }
+        assert.deepEqual(calls, [0, 1, 2, 3, 4, 5]);
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
     }
-
-    const gaps = times.slice(1).map((time, index) => time - times[index]);
-    assert.equal(times.length, 6);
-    assert.ok(gaps.every(gap => gap >= 50), `BuildGoal action gaps were ${gaps.join(', ')} ms`);
 });

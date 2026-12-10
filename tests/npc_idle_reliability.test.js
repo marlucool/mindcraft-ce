@@ -101,22 +101,86 @@ test('setGoal retains the previous result history for the next goal prompt', asy
     assert.deepEqual(state.controller.last_goals, {});
 });
 
-test('spaces consecutive NPC build actions by at least one game tick', async () => {
-    const times = [];
+test('spaces consecutive NPC build actions by one controlled game-tick delay', async () => {
+    const originalSetTimeout = globalThis.setTimeout;
+    const timers = [];
+    const calls = [];
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        timers.push({callback, delay, args});
+        return timers.length;
+    };
     const builder = new BuildGoal({
         isIdle: () => true,
         actions: {
-            async runAction() {
-                times.push(Date.now());
+            stopCount: 0,
+            async runAction(_label, func) {
+                await func();
                 return {success: true, interrupted: false};
             },
         },
     });
-    for (let i = 0; i < 6; i++) assert.equal(await builder.wrapSkill(async () => {}), true);
-    const gaps = times.slice(1).map((time, index) => time - times[index]);
-    assert.ok(gaps.every(gap => gap >= 50), `BuildGoal action gaps were ${gaps.join(', ')} ms`);
+
+    try {
+        for (let i = 0; i < 6; i++) {
+            let settled = false;
+            const pending = builder.wrapSkill(async () => { calls.push(i); });
+            pending.then(() => { settled = true; });
+            assert.equal(settled, false, 'the build action must remain pending during the tick delay');
+            assert.equal(timers[i]?.delay, 50);
+            assert.deepEqual(calls, Array.from({length: i}, (_, index) => index));
+            timers[i].callback(...timers[i].args);
+            assert.equal(await pending, true);
+            assert.equal(settled, true);
+        }
+        assert.deepEqual(calls, [0, 1, 2, 3, 4, 5]);
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+    }
 });
 
+test('BuildGoal rechecks a block after its tick delay before breaking it', async () => {
+    const originalSetTimeout = globalThis.setTimeout;
+    let releaseDelay;
+    globalThis.setTimeout = (callback, delay) => {
+        assert.equal(delay, 50);
+        releaseDelay = callback;
+        return 0;
+    };
+    let currentBlock = {name: 'stone'};
+    let actionCalls = 0;
+    const builder = new BuildGoal({
+        bot: {
+            inventory: {slots: []},
+            blockAt: () => currentBlock,
+        },
+        isIdle: () => true,
+        actions: {
+            stopCount: 0,
+            async runAction(_label, func) {
+                actionCalls++;
+                const value = await func();
+                return {success: value !== false, interrupted: false};
+            },
+        },
+    });
+
+    try {
+        const pending = builder.executeNext(
+            {blocks: [[['oak_planks']]], offset: 0},
+            {x: 0, y: 64, z: 0},
+            0
+        );
+        assert.equal(typeof releaseDelay, 'function');
+        currentBlock = {name: 'oak_planks'};
+        releaseDelay();
+        const result = await pending;
+        assert.equal(result.acted, true);
+        assert.equal(actionCalls, 1);
+        assert.equal(currentBlock.name, 'oak_planks');
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+    }
+});
 test('a failed or interrupted BuildGoal action is not reported as successful', async () => {
     const builder = new BuildGoal({
         isIdle: () => true,
