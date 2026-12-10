@@ -1490,6 +1490,17 @@ export async function goToNearestEntity(bot, entityType, min_distance=2, range=6
     return true;
 }
 
+export function findPlayerName(bot, username) {
+    const wanted = String(username ?? '').toLowerCase();
+    if (!wanted) return null;
+    return Object.keys(bot.players ?? {}).find(name => name.toLowerCase() === wanted) ?? null;
+}
+
+function findPlayerEntity(bot, username) {
+    const name = findPlayerName(bot, username);
+    return name === null ? null : (bot.players[name]?.entity ?? null);
+}
+
 export async function goToPlayer(bot, username, distance=3) {
     assertActionOwner(bot);
     /**
@@ -1501,19 +1512,26 @@ export async function goToPlayer(bot, username, distance=3) {
      * @example
      * await skills.goToPlayer(bot, "player");
      **/
-    if (bot.username === username) {
+    const requestedName = String(username ?? '');
+    if (requestedName && String(bot.username ?? '').toLowerCase() === requestedName.toLowerCase()) {
         log(bot, `You are already at ${username}.`);
         return true;
     }
+
+    const playerName = findPlayerName(bot, username);
+    if (!playerName) {
+        log(bot, `Could not find ${username}.`);
+        return false;
+    }
     if (bot.modes.isOn('cheat')) {
-        bot.chat('/tp @s ' + username);
-        log(bot, `Teleported to ${username}.`);
+        bot.chat('/tp @s ' + playerName);
+        log(bot, `Teleported to ${playerName}.`);
         return true;
     }
 
     bot.modes.pause('self_defense');
     bot.modes.pause('cowardice');
-    let player = bot.players[username]?.entity
+    let player = findPlayerEntity(bot, playerName);
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
@@ -1538,7 +1556,8 @@ export async function followPlayer(bot, username, distance=4) {
      * @example
      * await skills.followPlayer(bot, "player");
      **/
-    let player = bot.players[username]?.entity
+    const playerName = findPlayerName(bot, username);
+    let player = playerName ? findPlayerEntity(bot, playerName) : null;
     if (!player)
         return false;
 
@@ -1553,6 +1572,16 @@ export async function followPlayer(bot, username, distance=4) {
 
     while (!bot.interrupt_code) {
         await new Promise(resolve => setTimeout(resolve, 500));
+        if (bot.interrupt_code) break;
+        const latestPlayer = findPlayerEntity(bot, playerName);
+        if (!latestPlayer) {
+            log(bot, `Stopped following ${playerName}: player is no longer available.`);
+            break;
+        }
+        if (latestPlayer !== player) {
+            player = latestPlayer;
+            bot.pathfinder.setGoal(new pf.goals.GoalFollow(player, distance), true);
+        }
         // in cheat mode, if the distance is too far, teleport to the player
         const distance_from_player = bot.entity.position.distanceTo(player.position);
 
@@ -1591,7 +1620,7 @@ export async function followPlayer(bot, username, distance=4) {
         }
     }
     clearInterval(doorCheckInterval);
-    return true;
+    return !bot.interrupt_code;
 }
 
 
