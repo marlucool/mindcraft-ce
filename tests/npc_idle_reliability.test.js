@@ -124,3 +124,32 @@ test('a failed or interrupted BuildGoal action is not reported as successful', a
     });
     assert.equal(await builder.wrapSkill(async () => {}), false);
 });
+
+
+test('BuildGoal does not preempt work that starts during its tick delay', async () => {
+    let idleChecks = 0, starts = 0;
+    const builder = new BuildGoal({
+        isIdle: () => ++idleChecks === 1,
+        actions: {stopCount: 0, runAction: async () => { starts++; return {success: true, interrupted: false}; }},
+    });
+    assert.equal(await builder.wrapSkill(async () => {}), false);
+    assert.equal(starts, 0);
+});
+
+test('a stop during the BuildGoal tick delay cancels the pending block action', async () => {
+    const originalSetTimeout = globalThis.setTimeout;
+    let releaseDelay;
+    globalThis.setTimeout = callback => { releaseDelay = callback; return 0; };
+    const actions = {stopCount: 0, runAction: async () => { throw new Error('must not start'); }};
+    try {
+        const builder = new BuildGoal({isIdle: () => true, actions});
+        const pending = builder.wrapSkill(async () => {});
+        await Promise.resolve();
+        assert.equal(typeof releaseDelay, 'function');
+        actions.stopCount++;
+        releaseDelay();
+        assert.equal(await pending, false);
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+    }
+});
