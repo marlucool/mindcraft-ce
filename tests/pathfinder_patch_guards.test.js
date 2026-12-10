@@ -18,3 +18,15 @@ test('a rejected door or gate activation resets the stale pathfinder interaction
 test('retains the upstream compatibility default for path shortcuts', () => {
     assert.match(patch, /\+\s*bot\.pathfinder\.enablePathShortcut = false/);
 });
+
+test('does not close a trapdoor that opened after the path was planned', () => {
+    const activationStart = patch.indexOf('const activationBlock = bot.blockAt(new Vec3(placingBlock.x');
+    assert.notEqual(activationStart, -1, 'expected execution-time block state check');
+    const openStateCheck = patch.indexOf('activationProperties.open === true', activationStart);
+    const activate = patch.indexOf('bot.activateBlock(activationBlock)', activationStart);
+    assert.ok(openStateCheck > activationStart, 'must read the latest open state before clicking');
+    assert.ok(activate > openStateCheck, 'must only activate after the already-open check');
+    const guard = patch.slice(activationStart, activate);
+    assert.ok(guard.includes('lockUseBlock.release()'));
+    assert.ok(guard.includes('nextPoint.toPlace.shift()'));
+});

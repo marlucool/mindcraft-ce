@@ -147,8 +147,19 @@ diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflay
          }
  
          if (!tool) {
-@@ -524,9 +571,11 @@
-         bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
+@@ -524,9 +571,22 @@
++          const activationBlock = bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))
++          const activationProperties = activationBlock && typeof activationBlock.getProperties === 'function'
++            ? activationBlock.getProperties()
++            : (activationBlock && activationBlock._properties) || {}
++          // The trapdoor may have opened since planning. Do not click it closed again.
++          if (activationBlock && activationBlock.name.includes('trapdoor') && activationProperties.open === true) {
++            lockUseBlock.release()
++            placingBlock = nextPoint.toPlace.shift()
++            if (!placingBlock) placing = false
++            return
++          }
++         bot.activateBlock(activationBlock).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
 +          if (!placingBlock) placing = false
