@@ -165,7 +165,7 @@ export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
         ? Math.min(Math.max(Math.floor(requestedCount), 1), MAX_BLOCK_SEARCH_COUNT)
         : MAX_BLOCK_SEARCH_COUNT;
     const positions = bot.findBlocks({matching: predicate, maxDistance: distance, count});
-    const blocks = positions.map(position => bot.blockAt(position));
+    const blocks = positions.map(position => bot.blockAt(position)).filter(Boolean);
     return blocks;
 }
 
