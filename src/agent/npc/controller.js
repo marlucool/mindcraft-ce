@@ -17,6 +17,8 @@ export class NPCContoller {
         this.build_goal = new BuildGoal(agent);
         this.constructions = {};
         this.last_goals = {};
+        this.idleTimer = null;
+        this.running_next = false;
     }
 
     getBuiltPositions() {
@@ -65,23 +67,31 @@ export class NPCContoller {
             }
         }
 
-        this.agent.bot.on('idle', async () => {
+        this.agent.bot.on('idle', () => {
             if (this.data.goals.length === 0 && !this.data.curr_goal) return;
-            // Wait a while for inputs before acting independently
-            await new Promise((resolve) => setTimeout(resolve, 5000));
-            if (!this.agent.isIdle()) return;
+            // Debounce idle events and hold a lock across the entire autonomous cycle.
+            clearTimeout(this.idleTimer);
+            this.idleTimer = setTimeout(async () => {
+                this.idleTimer = null;
+                if (!this.agent.isIdle() || this.agent.actions.resume_func || this.running_next) return;
 
-            // Persue goal
-            if (!this.agent.actions.resume_func) {
-                this.executeNext();
-                this.agent.history.save();
-            }
+                this.running_next = true;
+                try {
+                    await this.executeNext();
+                    await this.agent.history.save();
+                } catch (error) {
+                    console.error('NPC autonomous goal execution failed:', error);
+                } finally {
+                    this.running_next = false;
+                }
+            }, 5000);
         });
     }
 
     async setGoal(name=null, quantity=1) {
-        this.data.curr_goal = null;
+        const past_goals = {...this.last_goals};
         this.last_goals = {};
+        this.data.curr_goal = null;
         if (name) {
             this.data.curr_goal = {name: name, quantity: quantity};
             return;
@@ -89,8 +99,7 @@ export class NPCContoller {
 
         if (!this.data.do_set_goal) return;
 
-        let past_goals = {...this.last_goals};
-        for (let goal in this.data.goals) {
+        for (const goal of this.data.goals) {
             if (past_goals[goal.name] === undefined) past_goals[goal.name] = true;
         }
         let res = await this.agent.prompter.promptGoalSetting(this.agent.history.getHistory(), past_goals);
