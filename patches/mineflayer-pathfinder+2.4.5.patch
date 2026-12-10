@@ -185,6 +185,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
      this.climbables = new Set()
      this.climbables.add(registry.blocksByName.ladder.id)
+-    // this.climbables.add(registry.blocksByName.vine.id)
 +    for (const name of ['vine', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines',
 +      'twisting_vines_plant', 'cave_vines', 'cave_vines_plant']) {
 +      if (registry.blocksByName[name]) this.climbables.add(registry.blocksByName[name].id)
@@ -238,9 +239,6 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
  
      const blockC = this.getBlock(node, dir.x, 0, dir.z) // Landing block or standing on block when jumping up by 1
      const y = blockC.physical ? 1 : 0
-+    // A diagonal jump can clip the corner of the raised block. Use the
-+    // cardinal jump instead, where the executor can approach it head-on.
-+    if (y === 1) return
 +    // A diagonal jump can clip the corner of the raised block. Use the
 +    // cardinal jump instead, where the executor can approach it head-on.
 +    if (y === 1) return
