@@ -1673,12 +1673,12 @@ export async function goToGoal(bot, goal) {
 }
 
 const doorIntervals = new WeakMap();
+/**
+ * Start helper interval that opens nearby doors if the bot is stuck.
+ * @param {MinecraftBot} bot, reference to the minecraft bot.
+ * @returns {number} the interval id.
+ **/
 export function startDoorInterval(bot) {
-    /**
-     * Start helper interval that opens nearby doors if the bot is stuck.
-     * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @returns {number} the interval id.
-     **/
     const previous = doorIntervals.get(bot);
     if (previous) clearInterval(previous);
     let prev_pos = bot.entity.position.clone();
