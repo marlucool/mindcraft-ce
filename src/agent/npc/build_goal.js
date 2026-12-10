@@ -1,5 +1,6 @@
 import { Vec3 } from 'vec3';
 import * as skills from '../library/skills.js';
+import { REPLACEABLE_PLACEMENT_BLOCKS } from '../library/skills.js';
 import * as world from '../library/world.js';
 import * as mc from '../../utils/mcdata.js';
 import { blockSatisfied, getTypeOfGeneric, rotateXZ } from './utils.js';
@@ -92,7 +93,7 @@ export class BuildGoal {
                                     error: `World data is not loaded at ${world_pos}; construction progress is unverified.`};
                             }
                             if (blockSatisfied(block_name, current_block)) continue;
-                            if (current_block.name !== 'air') return {
+                            if (!REPLACEABLE_PLACEMENT_BLOCKS.includes(current_block.name)) return {
                                 missing, acted, position, orientation, blocked: true,
                                 error: `The block at ${world_pos} was not cleared; construction progress is incomplete.`
                             };
@@ -109,7 +110,7 @@ export class BuildGoal {
                                         blockWasAlreadySatisfied = true;
                                         return true;
                                     }
-                                    if (latest.name !== 'air') return false;
+                                    if (!REPLACEABLE_PLACEMENT_BLOCKS.includes(latest.name)) return false;
                                     return await skills.placeBlock(this.agent.bot, block_typed, world_pos.x, world_pos.y, world_pos.z);
                                 });
                                 if (!res) return {

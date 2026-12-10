@@ -16,7 +16,7 @@ export function reportSkillProgress(bot, message) {
     return true;
 }
 
-const REPLACEABLE_PLACEMENT_BLOCKS = [
+export const REPLACEABLE_PLACEMENT_BLOCKS = [
     'air', 'cave_air', 'void_air', 'water', 'lava', 'grass', 'short_grass',
     'tall_grass', 'fern', 'dead_bush', 'snow', 'seagrass', 'tall_seagrass', 'fire'
 ];
@@ -1941,9 +1941,21 @@ export async function followPlayer(bot, username, distance=4) {
      * await skills.followPlayer(bot, "player");
      **/
     const playerName = findPlayerName(bot, username);
-    let player = playerName ? findPlayerEntity(bot, playerName) : null;
-    if (!player)
-        return false;
+    if (!playerName) return false;
+
+    // A player can remain online while their entity is temporarily outside the
+    // bot's tracking range. Keep this follow action alive until they return or
+    // leave the server; do not bind GoalFollow to a missing/stale entity.
+    let player = findPlayerEntity(bot, playerName);
+    while (!player && !bot.interrupt_code) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (!findPlayerName(bot, playerName)) {
+            log(bot, `Stopped following ${playerName}: player is no longer available.`);
+            return false;
+        }
+        player = findPlayerEntity(bot, playerName);
+    }
+    if (!player) return null;
 
     const move = new pf.Movements(bot);
     move.digCost = 10;
@@ -1968,8 +1980,17 @@ export async function followPlayer(bot, username, distance=4) {
         if (bot.interrupt_code) break;
         const latestPlayer = findPlayerEntity(bot, playerName);
         if (!latestPlayer) {
-            log(bot, `Stopped following ${playerName}: player is no longer available.`);
-            return false;
+            if (!findPlayerName(bot, playerName)) {
+                log(bot, `Stopped following ${playerName}: player is no longer available.`);
+                return false;
+            }
+            if (player) {
+                player = null;
+                bot.pathfinder.stop();
+            }
+            // Still online, but temporarily not tracked. Wait for its entity to
+            // reappear before creating a new dynamic follow goal.
+            continue;
         }
         if (latestPlayer !== player) {
             player = latestPlayer;

@@ -77,8 +77,11 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
     const originalTimeout = globalThis.setTimeout;
     const originalInterval = globalThis.setInterval;
     const originalClearInterval = globalThis.clearInterval;
+    let timerCount = 0;
     globalThis.setTimeout = callback => {
-        bot.players.MixedCasePlayer.entity = respawnedPlayer;
+        timerCount++;
+        if (timerCount === 1) bot.players.MixedCasePlayer.entity = null;
+        if (timerCount === 2) bot.players.MixedCasePlayer.entity = respawnedPlayer;
         callback();
         return 0;
     };
@@ -86,7 +89,8 @@ test('followPlayer resolves the player entity using a case-insensitive name', as
     globalThis.clearInterval = () => {};
     try {
         assert.equal(await followPlayer(bot, 'mixedcaseplayer'), null, 'a temporary interruption must remain resumable');
-        assert.equal(bot.pathfinder.goals.length, 2, 'follow goal is refreshed for the replacement player entity');
+        assert.equal(bot.pathfinder.goals.length, 2, 'follow goal is refreshed after the player entity unloads and returns');
+        assert.equal(timerCount, 2, 'follow waits through an unloaded entity without ending the action');
         assert.match(bot.output, /actively following player mixedcaseplayer/i);
     } finally {
         globalThis.setTimeout = originalTimeout;

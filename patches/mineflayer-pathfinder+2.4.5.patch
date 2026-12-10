@@ -373,7 +373,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
 +    if (properties.open === true) return
 +    const head = this.getBlock(node, 0, 3, 0)
 +    const toBreak = []
-+    const cost = 2 + this.safeOrBreak(above, toBreak) + this.safeOrBreak(head, toBreak)
++    const cost = 2 + this.exclusionStep(ceiling) + this.safeOrBreak(above, toBreak) + this.safeOrBreak(head, toBreak)
 +    if (cost >= 100) return
 +    // useOne activates the trapdoor; it does not consume a scaffold block.
 +    const toUse = [{ x: node.x, y: node.y + 2, z: node.z, dx: 0, dy: 0, dz: 0, useOne: true }]
