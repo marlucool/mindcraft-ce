@@ -1623,18 +1623,19 @@ export async function goToGoal(bot, goal) {
     if (bot.interrupt_code) return false;
 
     const nonDestructiveMovements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
-    // Keep pathfinding's safe jump transitions available for ordinary one-block rises
-    // and bounded parkour jumps; the pathfinder still validates landing and clearance.
+    // Parkour handles gaps; ordinary one-block rises use the pathfinder's normal jump-up edge.
+    // That edge costs 2, so a higher placement cost makes a valid jump preferable to pillaring.
     const dontBreakBlocks = ['glass', 'glass_pane'];
     for (let block of dontBreakBlocks) {
         nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
     }
     nonDestructiveMovements.allowParkour = true;
-    nonDestructiveMovements.placeCost = 2;
+    nonDestructiveMovements.placeCost = 4;
     nonDestructiveMovements.digCost = 10;
 
     const destructiveMovements = new pf.Movements(bot);
     destructiveMovements.allowParkour = true;
+    destructiveMovements.placeCost = 4;
 
     let final_movements = destructiveMovements;
 
