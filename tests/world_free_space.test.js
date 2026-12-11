@@ -14,7 +14,7 @@ function flatWorldBot() {
         return { name: 'air', position: p, drops: [], diggable: false };
     };
     // The search offers two air cells as candidates: (0, 64, 0), whose 2x2 square includes the stone, and (4, 64, 4).
-    return { entity: { position: new Vec3(0, 64, 0) }, blockAt, findBlocks: () => [new Vec3(0, 64, 0), new Vec3(4, 64, 4)] };
+    return { entity: { position: new Vec3(-4, 64, -4) }, blockAt, findBlocks: () => [new Vec3(0, 64, 0), new Vec3(4, 64, 4)] };
 }
 
 test('a 2x2 free space is not reported where one of its cells is occupied', () => {
