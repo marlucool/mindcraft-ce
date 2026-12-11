@@ -20,9 +20,10 @@ const SAFE_SCAFFOLDING_NAMES = new Set([
 export function createMiningMovements(bot) {
     const movements = new pf.Movements(bot);
     movements.dontCreateFlow = true;
-    // Prefer a validated jump over building a tower for ordinary terrain changes.
-    // Pathfinder only emits parkour transitions when its collision/landing checks pass.
+    // Parkour handles gaps, while ordinary one-block rises use the normal jump-up edge.
+    // That edge costs 2; make placing a scaffold block more expensive so a valid jump wins.
     movements.allowParkour = true;
+    movements.placeCost = 4;
     movements.allow1by1towers = true;
 
     const scaffoldIds = new Set(movements.scafoldingBlocks);
