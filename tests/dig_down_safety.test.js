@@ -204,8 +204,14 @@ test('digDown does not report success when pathfinding lands in the wrong cell',
         gotoPosition: () => new Vec3(1.5, 63, -1.5),
     });
 
-    assert.equal(await runDigDown(bot, 1), false);
-    assert.match(bot.output, /expected grounded landing was not confirmed/);
+    const result = await runDigDown(bot, 1);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 0);
+    assert.equal(result.data.position, '(1, 63, -2)');
+    assert.equal(result.data.positionChanged, true);
+    assert.equal(result.data.progressMade, true);
+    assert.equal(result.data.landingFloorSafe, false);
+    assert.match(result.text, /expected grounded landing was not confirmed/);
 });
 
 test('digDown checks return headroom before breaking a route obstruction', async () => {
@@ -333,8 +339,14 @@ test('digDown rejects a half-block landing even when its floored Y matches', asy
         bot.entity.onGround = true;
     };
 
-    assert.equal(await runDigDown(bot, 1), false);
-    assert.match(bot.output, /expected grounded landing was not confirmed/);
+    const result = await runDigDown(bot, 1);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 0);
+    assert.equal(result.data.position, '(0, 63, -1)');
+    assert.equal(result.data.positionChanged, true);
+    assert.equal(result.data.progressMade, true);
+    assert.equal(result.data.landingFloorSafe, false);
+    assert.match(result.text, /expected grounded landing was not confirmed/);
 });
 
 
