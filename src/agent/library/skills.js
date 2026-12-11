@@ -1644,6 +1644,9 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
             movements.scafoldingBlocks = [];
             movements.allow1by1towers = false;
         }
+        if (movementOptions.allowDoorInteraction === false) {
+            movements.canOpenDoors = false;
+        }
         return movements;
     };
 
