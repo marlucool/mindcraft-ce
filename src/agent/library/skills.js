@@ -2478,8 +2478,7 @@ export async function activateNearestBlock(bot, type) {
         return false;
     }
     if (bot.entity.position.distanceTo(block.position) > 4.5) {
-        let pos = block.position;
-        bot.pathfinder.setMovements(new pf.Movements(bot));
+        const pos = block.position;
         await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
     }
     await bot.activateBlock(block);
