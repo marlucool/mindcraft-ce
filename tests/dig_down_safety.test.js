@@ -348,6 +348,71 @@ test('digDown disables automatic door activation during its bounded traversal', 
 });
 
 
+test('digDown preserves an already-open door in its selected descending column', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    const originalBlockAt = bot.blockAt.bind(bot);
+    const openDoor = makeBlock('oak_door', new Vec3(0, 64, -1));
+    openDoor.getProperties = () => ({open: true});
+    bot.blockAt = position => key(position) === '0,64,-1'
+        ? openDoor
+        : originalBlockAt(position);
+
+    const result = await runDigDown(bot, 1);
+    assert.equal(result, true);
+    assert.equal(bot.digCalls, 0);
+    assert.equal(bot.blockAt(new Vec3(0, 64, -1)).name, 'oak_door');
+});
+
+test('digDown rechecks an obstruction that becomes an open door during tool preparation', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    const door = makeBlock('oak_door', new Vec3(0, 64, -1));
+    let doorOpen = false;
+    door.getProperties = () => ({open: doorOpen});
+    const originalBlockAt = bot.blockAt.bind(bot);
+    bot.blockAt = position => key(position) === '0,64,-1'
+        ? door
+        : originalBlockAt(position);
+    bot.tool.equipForBlock = async () => {
+        doorOpen = true;
+    };
+
+    const result = await runDigDown(bot, 1);
+    assert.equal(result, false);
+    assert.equal(bot.digCalls, 0);
+    assert.equal(bot.blockAt(new Vec3(0, 64, -1)).name, 'oak_door');
+    assert.equal(doorOpen, true);
+});
+
+test('digDown reports attempted route edits when the first descent cannot be confirmed', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+        extraBlocks: [
+            [0, 65, -1, 'stone'],
+            [0, 64, -1, 'stone'],
+        ],
+    });
+    const originalDig = bot.dig.bind(bot);
+    bot.dig = async block => {
+        if (block.position.y === 65) {
+            await originalDig(block);
+        }
+        // The lower obstruction refuses to clear; the earlier route edit remains.
+    };
+
+    const result = await runDigDown(bot, 1);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 0);
+    assert.equal(result.data.routeEditAttempted, true);
+    assert.equal(result.data.positionChanged, false);
+    assert.equal(result.data.progressMade, true);
+    assert.equal(bot.blockAt(new Vec3(0, 65, -1)).name, 'air');
+    assert.equal(bot.blockAt(new Vec3(0, 64, -1)).name, 'stone');
+});
+
 test('digDown reports partial progress if the return jump is lost after landing', async () => {
     const bot = makeBot({
         floors: [[0, 62, -1, 'stone']],
