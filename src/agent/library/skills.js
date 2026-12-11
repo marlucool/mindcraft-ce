@@ -2684,53 +2684,7 @@ const DIG_DOWN_LIQUID_BLOCKS = new Set(['water', 'lava']);
  * Breaking that support itself accounts for one block of descent, so only
  * one additional air cell is allowed when maxFallBlocks is two.
  */
-export function inspectDigDownLanding(bot, targetBlock, maxFallBlocks = 2) {
-    if (!targetBlock?.position) return { safe: false, reason: 'the block beneath the bot is unknown' };
-    if (DIG_DOWN_AIR_BLOCKS.has(targetBlock.name) || targetBlock.boundingBox === 'empty') {
-        return { safe: false, reason: 'there is no solid block directly beneath the bot' };
-    }
-    if (DIG_DOWN_LIQUID_BLOCKS.has(targetBlock.name)) {
-        return { safe: false, reason: `the next block is ${targetBlock.name}` };
-    }
-
-    let position = targetBlock.position.offset(0, -1, 0);
-    let additionalAir = 0;
-    while (true) {
-        const block = bot.blockAt(position);
-        if (!block) return { safe: false, reason: 'the landing area is not loaded' };
-        if (DIG_DOWN_LIQUID_BLOCKS.has(block.name)) {
-            return { safe: false, reason: `the landing column contains ${block.name}` };
-        }
-        if (DIG_DOWN_AIR_BLOCKS.has(block.name)) {
-            additionalAir++;
-            if (additionalAir + 1 > maxFallBlocks) {
-                return { safe: false, reason: `the next block opens onto a drop greater than ${maxFallBlocks} blocks` };
-            }
-            position = position.offset(0, -1, 0);
-            continue;
-        }
-        if (block.boundingBox === 'empty') {
-            return { safe: false, reason: 'the next landing surface has no solid collision' };
-        }
-        return { safe: true, fallBlocks: additionalAir + 1 };
-    }
-}
-
-async function waitForDigDownLanding(bot, startingY, timeoutMs = 3000) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        assertActionOwner(bot);
-        if (bot.interrupt_code) return false;
-        const currentY = bot.entity?.position?.y;
-        if (Number.isFinite(currentY) && currentY <= startingY - 0.75 && bot.entity.onGround === true) {
-            return true;
-        }
-        await new Promise(resolve => setTimeout(resolve, 50));
-    }
-    return false;
-}
-
-export async function digDown(bot, distance = 10) {
+export export async function digDown(bot, distance = 10) {
     assertActionOwner(bot);
     /**
      * Mine a reversible one-block-at-a-time descending route. Each step clears
