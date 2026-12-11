@@ -2954,15 +2954,10 @@ export async function digDown(bot, distance = 10) {
             blockAtFeet.boundingBox !== 'empty' ? 1 : 0
         );
         const previous = { x: feet.x, y: feetY, z: feet.z };
-        if (!returnChain) {
-            returnChain = [previous];
-        } else {
+        if (returnChain) {
             const last = returnChain[returnChain.length - 1];
             if (last.x !== previous.x || last.y !== previous.y || last.z !== previous.z) {
                 return partialDigDownResult(bot, 'The bot left the last verified foothold; stopping descent.', descended, distance);
-            }
-            if (!hasNormalReturnChain(bot, returnChain)) {
-                return partialDigDownResult(bot, 'An earlier return-jump edge became blocked; stopping before another descent.', descended, distance);
             }
         }
         const currentSupport = bot.blockAt(new Vec3(feet.x, feetY - 1, feet.z));
@@ -2975,6 +2970,11 @@ export async function digDown(bot, distance = 10) {
             }
             log(bot, 'Stopping descent because the current foothold is not a stable full-height surface.');
             return false;
+        }
+        if (!returnChain) {
+            returnChain = [previous];
+        } else if (!hasNormalReturnChain(bot, returnChain)) {
+            return partialDigDownResult(bot, 'An earlier return-jump edge became blocked; stopping before another descent.', descended, distance);
         }
         protectedReturnCells.add(`${feet.x},${feetY - 1},${feet.z}`);
         protectedReturnCells.add(`${feet.x},${feetY},${feet.z}`);
