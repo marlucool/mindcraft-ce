@@ -31,7 +31,7 @@ function makeBlock(name, position, { shapes, diggable } = {}) {
 }
 
 function makeBot({ floors = [], extraBlocks = [], unloaded = [], gotoPosition } = {}) {
-    const blocks = new Map();
+    const blocks = new Map([['0,63,0', makeBlock('stone', new Vec3(0, 63, 0))]]);
     for (const [x, y, z, name] of floors) blocks.set(`${x},${y},${z}`, makeBlock(name, new Vec3(x, y, z)));
     for (const [x, y, z, name, options] of extraBlocks) {
         blocks.set(`${x},${y},${z}`, makeBlock(name, new Vec3(x, y, z), options));
@@ -51,6 +51,13 @@ function makeBot({ floors = [], extraBlocks = [], unloaded = [], gotoPosition } 
         },
         modes: { isOn: () => false },
         inventory: { items: () => [] },
+        heldItem: { type: registry.itemsByName.iron_pickaxe.id },
+        digCalls: 0,
+        tool: { equipForBlock: async () => {} },
+        async dig(block) {
+            this.digCalls++;
+            blocks.delete(key(block.position));
+        },
         pathfinder: {
             bestHarvestTool: () => null,
             setMovements(movements) { this.movements = movements; },
@@ -83,26 +90,29 @@ async function runDigDown(bot, distance) {
 test('digDown descends forward one supported block at a time and recalculates from each landing', async () => {
     const bot = makeBot({
         floors: [
-            [0, 62, 1, 'stone'],
-            [0, 61, 2, 'stone'],
+            [0, 62, -1, 'stone'],
+            [0, 61, -2, 'stone'],
         ],
     });
 
     assert.equal(await runDigDown(bot, 2), true);
-    assert.deepEqual(bot.entity.position, new Vec3(0.5, 62, 2.5));
-    assert.match(bot.output, /Descended 2 blocks using a supported diagonal route/);
+    assert.deepEqual(bot.entity.position, new Vec3(0.5, 62, -1.5));
+    assert.equal(bot.pathfinder.movements.canDig, false);
+    assert.deepEqual(bot.pathfinder.movements.scafoldingBlocks, []);
+    assert.equal(bot.pathfinder.movements.allow1by1towers, false);
+    assert.match(bot.output, /Descended 2 blocks using supported diagonal steps/);
 });
 
 test('digDown chooses a safe sideways step when the forward landing is liquid', async () => {
     const bot = makeBot({
         floors: [
-            [0, 62, 1, 'water'],
-            [-1, 62, 0, 'stone'],
+            [0, 62, -1, 'water'],
+            [1, 62, 0, 'stone'],
         ],
     });
 
     assert.equal(await runDigDown(bot, 1), true);
-    assert.deepEqual(bot.entity.position, new Vec3(-0.5, 63, 0.5));
+    assert.deepEqual(bot.entity.position, new Vec3(1.5, 63, 0.5));
 });
 
 test('digDown refuses to descend when no stable diagonal landing exists', async () => {
@@ -121,10 +131,10 @@ test('digDown rejects lower slabs and falling blocks as return-route floors', as
     });
     const bot = makeBot({
         extraBlocks: [
-            [0, 62, 1, 'stone_slab', { shapes: lowerSlab.shapes }],
-            [-1, 62, 0, 'sand'],
-            [1, 62, 0, 'gravel'],
-            [0, 62, -1, 'sand'],
+            [0, 62, -1, 'stone_slab', { shapes: lowerSlab.shapes }],
+            [1, 62, 0, 'sand'],
+            [-1, 62, 0, 'gravel'],
+            [0, 62, 1, 'sand'],
         ],
     });
 
@@ -134,18 +144,43 @@ test('digDown rejects lower slabs and falling blocks as return-route floors', as
 
 test('digDown stops when any part of the descending route is unloaded', async () => {
     const bot = makeBot({
-        floors: [[0, 62, 1, 'stone']],
-        unloaded: ['0,65,1'],
+        floors: [[0, 62, -1, 'stone']],
+        unloaded: ['0,65,-1'],
     });
 
     assert.equal(await runDigDown(bot, 1), false);
     assert.equal(bot.entity.position.y, 64);
 });
 
+test('digDown does not break a route obstruction beside lava', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+        extraBlocks: [
+            [0, 63, -1, 'stone'],
+            [1, 63, -1, 'lava'],
+        ],
+    });
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.equal(bot.digCalls, 0);
+    assert.equal(bot.entity.position.y, 64);
+});
+
+test('digDown only clears a checked route obstruction and retains a normal jump back', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+        extraBlocks: [[0, 63, -1, 'stone']],
+    });
+
+    assert.equal(await runDigDown(bot, 1), true);
+    assert.equal(bot.digCalls, 1);
+    assert.equal(bot.entity.position.z, -0.5);
+});
+
 test('digDown does not report success when pathfinding lands in the wrong cell', async () => {
     const bot = makeBot({
-        floors: [[0, 62, 1, 'stone']],
-        gotoPosition: () => new Vec3(1.5, 63, 1.5),
+        floors: [[0, 62, -1, 'stone']],
+        gotoPosition: () => new Vec3(1.5, 63, -1.5),
     });
 
     assert.equal(await runDigDown(bot, 1), false);
@@ -153,7 +188,7 @@ test('digDown does not report success when pathfinding lands in the wrong cell',
 });
 
 test('digDown requires a confirmed grounded starting position', async () => {
-    const bot = makeBot({ floors: [[0, 62, 1, 'stone']] });
+    const bot = makeBot({ floors: [[0, 62, -1, 'stone']] });
     bot.entity.onGround = false;
 
     assert.equal(await runDigDown(bot, 1), false);
