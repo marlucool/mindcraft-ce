@@ -854,7 +854,7 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
      * @returns {Promise<boolean>} true if the block was broken, false otherwise.
      * @example
      * let position = world.getPosition(bot);
-     * await skills.breakBlockAt(bot, position.x, position.y - 1, position.x);
+     * await skills.breakBlockAt(bot, position.x, position.y - 1, position.z);
      **/
     if (x == null || y == null || z == null) throw new Error('Invalid position to break block at.');
     let block = bot.blockAt(new Vec3(x, y, z));
@@ -874,10 +874,10 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
 
         if (bot.entity.position.distanceTo(block.position) > 4.5) {
             let pos = block.position;
-            const movements = createMiningMovements(bot);
-            movements.canPlaceOn = false;
-            bot.pathfinder.setMovements(movements);
-            await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
+            // Approaching a block to break it must not build a scaffold tower.
+            await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4), {
+                allowScaffolding: false,
+            });
         }
         if (bot.game.gameMode !== 'creative') {
             await bot.tool.equipForBlock(block);
@@ -1077,27 +1077,27 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         'powered_rail', 'activator_rail', 'tripwire_hook', 'tripwire', 'water_bucket', 'string'];
     if (!dont_move_for.includes(item_name) && (pos.distanceTo(targetBlock.position) < 1.1 || pos_above.distanceTo(targetBlock.position) < 1.1)) {
         // too close
-        let goal = new pf.goals.GoalNear(targetBlock.position.x, targetBlock.position.y, targetBlock.position.z, 2);
-        let inverted_goal = new pf.goals.GoalInvert(goal);
-        bot.pathfinder.setMovements(new pf.Movements(bot));
-        // If there is no way to step back, report a normal placement failure; cancellation still propagates.
-        const unregisterStepBackCleanup = onActionCleanup(bot, () => bot.pathfinder.stop());
+        const goal = new pf.goals.GoalNear(targetBlock.position.x, targetBlock.position.y, targetBlock.position.z, 2);
+        const invertedGoal = new pf.goals.GoalInvert(goal);
+        // This is a short reposition, not a terrain-editing task. Use the shared
+        // navigation wrapper while forbidding digging, scaffolding and door toggles.
         try {
-            await bot.pathfinder.goto(inverted_goal);
+            const steppedBack = await goToGoal(bot, invertedGoal, {
+                allowDigging: false,
+                allowScaffolding: false,
+                allowDoorInteraction: false,
+            });
             assertActionOwner(bot);
+            if (!steppedBack) return false;
         } catch (err) {
             assertActionOwner(bot);
             log(bot, `Cannot place ${blockType} at ${targetBlock.position}: could not step back from the spot (${err.message}).`);
             return false;
-        } finally {
-            unregisterStepBackCleanup();
         }
     }
     if (bot.entity.position.distanceTo(targetBlock.position) > 4.5) {
         // too far
-        let pos = targetBlock.position;
-        let movements = new pf.Movements(bot);
-        bot.pathfinder.setMovements(movements);
+        const pos = targetBlock.position;
         await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
     }
 
@@ -1795,14 +1795,14 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
     /**
      * Navigate to the given position.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {number} x, the x coordinate to navigate to. If null, the bot's current x coordinate will be used.
-     * @param {number} y, the y coordinate to navigate to. If null, the bot's current y coordinate will be used.
-     * @param {number} z, the z coordinate to navigate to. If null, the bot's current z coordinate will be used.
+     * @param {number} x, the required x coordinate to navigate to.
+     * @param {number} y, the required y coordinate to navigate to.
+     * @param {number} z, the required z coordinate to navigate to.
      * @param {number} distance, the distance to keep from the position. Defaults to 2.
      * @returns {Promise<boolean>} true if the position was reached, false otherwise.
      * @example
-     * let position = world.world.getNearestBlock(bot, "oak_log", 64).position;
-     * await skills.goToPosition(bot, position.x, position.y, position.x + 20);
+     * let position = world.getNearestBlock(bot, "oak_log", 64).position;
+     * await skills.goToPosition(bot, position.x, position.y, position.z + 20);
      **/
     if (x == null || y == null || z == null) {
         log(bot, `Missing coordinates, given x:${x} y:${y} z:${z}`);
@@ -1865,7 +1865,7 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
      * @param {number} range, the range to look for the block. Defaults to 64.
      * @returns {Promise<boolean>} true if the block was reached, false otherwise.
      * @example
-     * await skills.goToNearestBlock(bot, "oak_log", 64, 2);
+     * await skills.goToNearestBlock(bot, "oak_log", 2, 64);
      * **/
     const MAX_RANGE = 512;
     if (range > MAX_RANGE) {
@@ -2102,10 +2102,8 @@ export async function moveAway(bot, distance) {
     const startPos = bot.entity.position.clone();
     const nearGoal = new pf.goals.GoalNear(startPos.x, startPos.y, startPos.z, distance);
     const invertedGoal = new pf.goals.GoalInvert(nearGoal);
-    const movements = new pf.Movements(bot);
-    bot.pathfinder.setMovements(movements);
-
     if (bot.modes.isOn('cheat')) {
+        const movements = new pf.Movements(bot);
         try {
             const result = await searchPath(bot, movements, invertedGoal, 10000);
             assertActionOwner(bot);
@@ -2166,7 +2164,6 @@ export async function moveAwayFromEntity(bot, entity, distance=16) {
     if (initialDistance > distance) return true;
 
     const goal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(entity, distance));
-    bot.pathfinder.setMovements(new pf.Movements(bot));
     try {
         const reached = await goToGoal(bot, goal);
         assertActionOwner(bot);
@@ -2393,7 +2390,7 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
      * @returns {Promise<boolean>} true if the ground was tilled, false otherwise.
      * @example
      * let position = world.getPosition(bot);
-     * await skills.tillAndSow(bot, position.x, position.y - 1, position.x, "wheat");
+     * await skills.tillAndSow(bot, position.x, position.y - 1, position.z, "wheat");
      **/
     let pos = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
     let block = bot.blockAt(pos);
@@ -2428,8 +2425,7 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
     }
     // if distance is too far, move to the block
     if (bot.entity.position.distanceTo(block.position) > 4.5) {
-        let pos = block.position;
-        bot.pathfinder.setMovements(new pf.Movements(bot));
+        const pos = block.position;
         await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
     }
     if (block.name !== 'farmland') {
