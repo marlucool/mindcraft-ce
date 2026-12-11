@@ -479,7 +479,7 @@ export const actionsList = [
     },
     {
         name: '!digDown',
-        description: 'Digs down a specified distance. Will stop if it reaches lava, water, or a fall of >=4 blocks below the bot.',
+        description: 'Descends one block at a time using an adjacent stable landing and a normal jump-back route. Stops when no safe step is available; does not dig a vertical shaft.',
         params: {'distance': { type: 'int', description: 'Distance to dig down', domain: [1, Number.MAX_SAFE_INTEGER] }},
         perform: runAsAction(async (agent, distance) => {
             return await skills.digDown(agent.bot, distance);
