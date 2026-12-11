@@ -340,3 +340,30 @@ test('digDown disables automatic door activation during its bounded traversal', 
     assert.equal(await runDigDown(bot, 1), true);
     assert.equal(bot.pathfinder.movementsDuringGoto.canOpenDoors, false);
 });
+
+
+test('digDown reports partial progress if the return jump is lost after landing', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    const blockAt = bot.blockAt.bind(bot);
+    let returnHeadBlocked = false;
+    bot.blockAt = position => {
+        if (returnHeadBlocked && key(position) === '0,65,0') {
+            return makeBlock('bedrock', new Vec3(0, 65, 0));
+        }
+        return blockAt(position);
+    };
+    bot.pathfinder.goto = async goal => {
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+        bot.entity.onGround = true;
+        returnHeadBlocked = true;
+    };
+
+    const result = await runDigDown(bot, 1);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 1);
+    assert.equal(result.data.requested, 1);
+    assert.equal(result.data.returnRouteVerified, false);
+    assert.match(result.text, /return route is not verified/);
+});
