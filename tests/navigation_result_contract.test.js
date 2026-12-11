@@ -6,6 +6,7 @@ import { Vec3 } from 'vec3';
 import minecraftData from 'minecraft-data';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
 import { withAction } from '../src/agent/action_context.js';
 import { goToNearestBlock, goToNearestEntity, goToPlayer } from '../src/agent/library/skills.js';
 
@@ -14,6 +15,7 @@ const registry = minecraftData(VERSION);
 
 test.before(() => {
     setSettings({ ...rootSettings, minecraft_version: VERSION });
+    initializeMinecraftData(VERSION);
 });
 
 function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {
