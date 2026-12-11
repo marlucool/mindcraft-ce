@@ -2840,7 +2840,7 @@ async function waitForDigDownLanding(bot, route, timeoutMs = 3000) {
         const position = bot.entity?.position;
         if (position && bot.entity.onGround === true &&
             Math.floor(position.x) === route.x &&
-            Math.floor(position.y) === route.feetY &&
+            Math.abs(position.y - route.feetY) <= 0.15 &&
             Math.floor(position.z) === route.z) return true;
         await new Promise(resolve => setTimeout(resolve, 50));
     }
