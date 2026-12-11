@@ -2733,9 +2733,10 @@ async function waitForDigDownLanding(bot, startingY, timeoutMs = 3000) {
 export async function digDown(bot, distance = 10) {
     assertActionOwner(bot);
     /**
-     * Dig down one supported step at a time. Stops before liquids, unloaded
-     * landing space, or drops that would require falling more than two blocks.
-     * The bot must confirm a stable landing after every break before continuing.
+     * Mine a reversible one-block-at-a-time descending route. Each step clears
+     * the two blocks ahead and moves onto a solid floor one block lower, leaving
+     * a one-block rise that normal pathfinding can jump on the return journey.
+     * It deliberately refuses a vertical shaft when no safe diagonal step exists.
      * @param {MinecraftBot} bot
      * @param {number} distance
      * @returns {Promise<boolean>} true only when the requested descent is confirmed.
@@ -2749,55 +2750,89 @@ export async function digDown(bot, distance = 10) {
         return false;
     }
 
-    let dug = 0;
-    for (let i = 0; i < distance; i++) {
+    // Minecraft yaw 0 faces +Z; test the facing direction first, then the
+    // adjacent directions. The route stays local and never chooses a blind drop.
+    const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0;
+    const forward = {x: Math.round(-Math.sin(yaw)), z: Math.round(Math.cos(yaw))};
+    const directions = [
+        forward,
+        {x: -forward.z, z: forward.x},
+        {x: forward.z, z: -forward.x},
+        {x: -forward.x, z: -forward.z}
+    ];
+    let descended = 0;
+
+    for (let step = 0; step < distance; step++) {
         assertActionOwner(bot);
         if (bot.interrupt_code) return false;
+        if (bot.entity.onGround === false) {
+            log(bot, 'Stopping descent because the bot is not standing on solid ground.');
+            return false;
+        }
 
-        // Recalculate from the bot's current feet position after each landing;
-        // the starting position is stale as soon as the bot drops one block.
         const feet = bot.entity.position.floored();
-        const targetPosition = feet.offset(0, -1, 0);
-        const targetBlock = bot.blockAt(targetPosition);
-        if (!targetBlock) {
-            log(bot, `Dug down ${dug} blocks, but the block beneath the bot is not loaded.`);
-            return false;
+        let route = null;
+        for (const direction of directions) {
+            const x = feet.x + direction.x;
+            const z = feet.z + direction.z;
+            const lowerFloor = bot.blockAt(new Vec3(x, feet.y - 2, z));
+            const feetSpace = bot.blockAt(new Vec3(x, feet.y - 1, z));
+            const headSpace = bot.blockAt(new Vec3(x, feet.y, z));
+            if (!lowerFloor || !feetSpace || !headSpace) continue;
+            if (DIG_DOWN_LIQUID_BLOCKS.has(lowerFloor.name) ||
+                DIG_DOWN_LIQUID_BLOCKS.has(feetSpace.name) ||
+                DIG_DOWN_LIQUID_BLOCKS.has(headSpace.name)) continue;
+            if (lowerFloor.boundingBox === 'empty' || DIG_DOWN_AIR_BLOCKS.has(lowerFloor.name)) continue;
+
+            const obstructions = [feetSpace, headSpace].filter(block =>
+                !DIG_DOWN_AIR_BLOCKS.has(block.name) && block.boundingBox !== 'empty');
+            if (obstructions.some(block => block.diggable === false)) continue;
+            route = {x, z, feetY: feet.y - 1, obstructions};
+            break;
         }
-        if (DIG_DOWN_AIR_BLOCKS.has(targetBlock.name)) {
-            log(bot, `Dug down ${dug} blocks, but there is already an opening beneath the bot; stopping rather than entering an unchecked drop.`);
-            return false;
-        }
-        if (DIG_DOWN_LIQUID_BLOCKS.has(targetBlock.name)) {
-            log(bot, `Dug down ${dug} blocks, but reached ${targetBlock.name}.`);
+
+        if (!route) {
+            log(bot, `Descended ${descended} blocks; no safe diagonal step with a solid landing and a climbable return route was found.`);
             return false;
         }
 
-        const landing = inspectDigDownLanding(bot, targetBlock, 2);
-        if (!landing.safe) {
-            log(bot, `Dug down ${dug} blocks, but stopped: ${landing.reason}.`);
-            return false;
+        const start = bot.entity.position.clone();
+        for (const obstruction of route.obstructions) {
+            assertActionOwner(bot);
+            if (bot.interrupt_code) return false;
+            const broke = await breakBlockAt(bot, obstruction.position.x, obstruction.position.y, obstruction.position.z);
+            if (!broke) {
+                log(bot, `Could not clear the diagonal mining route at ${obstruction.position}; stopping safely.`);
+                return false;
+            }
+            const remaining = bot.blockAt(obstruction.position);
+            if (!remaining || remaining.type === obstruction.type) {
+                log(bot, `The server did not confirm clearing ${obstruction.position}; stopping safely.`);
+                return false;
+            }
         }
 
-        const startingY = bot.entity.position.y;
-        const broke = await breakBlockAt(bot, targetPosition.x, targetPosition.y, targetPosition.z);
-        if (!broke) {
-            log(bot, `Failed to dig the block beneath the bot at ${targetPosition}.`);
+        // A single-block descent is intentionally used: it is a normal jump back
+        // up, unlike a vertical shaft or a multi-block drop.
+        try {
+            await goToGoal(bot, new pf.goals.GoalNear(route.x, route.feetY, route.z, 0));
+        } catch (error) {
+            assertActionOwner(bot);
+            log(bot, `Could not traverse the diagonal step at ${route.x}, ${route.feetY}, ${route.z}: ${error.message}.`);
             return false;
         }
-
-        const remaining = bot.blockAt(targetPosition);
-        if (!remaining || remaining.type === targetBlock.type) {
-            log(bot, `Dug down ${dug} blocks, but the server did not confirm the block break.`);
+        assertActionOwner(bot);
+        const position = bot.entity.position;
+        const movedDown = position.y <= start.y - 0.75;
+        const movedSideways = Math.abs(position.x - start.x) + Math.abs(position.z - start.z) >= 0.7;
+        if (!movedDown || !movedSideways || bot.entity.onGround !== true) {
+            log(bot, `Descended ${descended} blocks; the diagonal landing could not be confirmed, so stopping.`);
             return false;
         }
-        if (!await waitForDigDownLanding(bot, startingY)) {
-            log(bot, `Dug down ${dug + 1} blocks, but could not confirm a stable landing; stopping.`);
-            return false;
-        }
-        dug++;
+        descended++;
     }
 
-    log(bot, `Dug down ${dug} blocks.`);
+    log(bot, `Descended ${descended} blocks using a diagonal route that can be climbed back up.`);
     return true;
 }
 
