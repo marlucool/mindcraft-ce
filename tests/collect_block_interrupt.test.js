@@ -32,7 +32,10 @@ function fixture({ goto } = {}) {
         },
         tool: { equipForBlock: async () => {} },
         digTime: () => 50,
-        dig: async () => { worldState = 'air'; },
+        dig: async block => {
+            worldState = 'air';
+            bot.emit('blockUpdate', block, { type: 0, name: 'air', position: block.position });
+        },
         stopDigging() {},
         blockAt: () => worldState === 'air'
             ? { name: 'air', type: 0, position: target.position }
