@@ -4,20 +4,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
-import rootSettings from '../settings.js';
-import { setSettings } from '../src/agent/settings.js';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
+
+const VERSION = '1.21.11';
 
 // The skills name blocks through mcdata.js, which loads its game data when a bot logs in. A bot pointed at a
 // closed port never connects; telling it that it logged in loads the data all the same.
 let mc, skills;
 async function loadGameData() {
     if (mc) return;
-    setSettings({ ...rootSettings, host: '127.0.0.1', port: 1, auth: 'offline' });
     mc = await import('../src/utils/mcdata.js');
-    const bot = mc.initBot('GameData');
-    bot.on('error', () => {});
-    bot.emit('login');
-    bot.end();
+    mc.initializeMinecraftData(VERSION);
     skills = await import('../src/agent/library/skills.js');
 }
 
