@@ -2876,7 +2876,7 @@ function hasNormalReturnChain(bot, nodes) {
 
 function partialDigDownResult(bot, message, descended, requested, {
     returnRouteVerified = false,
-    landingFloorSafe = true,
+    landingFloorSafe = false,
 } = {}) {
     const position = bot.entity.position.floored();
     const text = `${message} The bot is at ${position}; ${descended} of ${requested} requested steps were physically completed.`;
@@ -2990,7 +2990,10 @@ export async function digDown(bot, distance = 10) {
         if (returnChain) {
             const last = returnChain[returnChain.length - 1];
             if (last.x !== previous.x || last.y !== previous.y || last.z !== previous.z) {
-                return partialDigDownResult(bot, 'The bot left the last verified foothold; stopping descent.', descended, distance);
+                return partialDigDownResult(bot, 'The bot left the last verified foothold; stopping descent.', descended, distance, {
+                    returnRouteVerified: false,
+                    landingFloorSafe: false,
+                });
             }
         }
         const currentSupport = bot.blockAt(new Vec3(feet.x, feetY - 1, feet.z));
@@ -3007,7 +3010,10 @@ export async function digDown(bot, distance = 10) {
         if (!returnChain) {
             returnChain = [previous];
         } else if (!hasNormalReturnChain(bot, returnChain)) {
-            return partialDigDownResult(bot, 'An earlier return-jump edge became blocked; stopping before another descent.', descended, distance);
+            return partialDigDownResult(bot, 'An earlier return-jump edge became blocked; stopping before another descent.', descended, distance, {
+                returnRouteVerified: false,
+                landingFloorSafe: true,
+            });
         }
         protectedReturnCells.add(`${feet.x},${feetY - 1},${feet.z}`);
         protectedReturnCells.add(`${feet.x},${feetY},${feet.z}`);
@@ -3054,6 +3060,7 @@ export async function digDown(bot, distance = 10) {
             if (descended > 0) {
                 return partialDigDownResult(bot, message, descended, distance, {
                     returnRouteVerified: true,
+                    landingFloorSafe: true,
                 });
             }
             log(bot, `Descended 0 blocks; ${message}`);
@@ -3195,7 +3202,10 @@ export async function digDown(bot, distance = 10) {
         const landedNode = { x: route.x, y: route.feetY, z: route.z };
         const candidateReturnChain = [...returnChain, landedNode];
         if (!hasNormalReturnChain(bot, candidateReturnChain)) {
-            return partialDigDownResult(bot, 'The descent landed, but an earlier return-jump edge changed; stopping further descent.', descended + 1, distance);
+            return partialDigDownResult(bot, 'The descent landed, but an earlier return-jump edge changed; stopping further descent.', descended + 1, distance, {
+                returnRouteVerified: false,
+                landingFloorSafe: true,
+            });
         }
         returnChain = candidateReturnChain;
         descended++;
