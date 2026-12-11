@@ -57,7 +57,7 @@ function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {
             bestHarvestTool: () => null,
             setMovements() {},
             getPathFromTo() {
-                return [{ result: { status: 'noPath', path: [] } }][Symbol.iterator]();
+                return [{ result: { status: 'success', path: [] } }][Symbol.iterator]();
             },
             async goto() {
                 onGoto();
