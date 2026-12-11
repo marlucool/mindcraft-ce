@@ -1658,12 +1658,12 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
     for (let block of dontBreakBlocks) {
         nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
     }
-    nonDestructiveMovements.allowParkour = true;
+    nonDestructiveMovements.allowParkour = movementOptions.allowParkour !== false;
     nonDestructiveMovements.placeCost = 4;
     nonDestructiveMovements.digCost = 10;
 
     const destructiveMovements = configureMovements(new pf.Movements(bot));
-    destructiveMovements.allowParkour = true;
+    destructiveMovements.allowParkour = movementOptions.allowParkour !== false;
     destructiveMovements.placeCost = 4;
 
     let final_movements = destructiveMovements;
@@ -1792,7 +1792,7 @@ function stopDoorInterval(bot, interval) {
     if (doorIntervals.get(bot) === interval) doorIntervals.delete(bot);
 }
 
-export async function goToPosition(bot, x, y, z, min_distance=2) {
+export async function goToPosition(bot, x, y, z, min_distance=2, movementOptions={}) {
     assertActionOwner(bot);
     /**
      * Coordinate convenience wrapper: create a GoalNear and delegate movement to goToGoal().
@@ -1801,6 +1801,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
      * @param {number} y, the required y coordinate to navigate to.
      * @param {number} z, the required z coordinate to navigate to.
      * @param {number} min_distance, the distance to keep from the position. Defaults to 2.
+     * @param {{allowDigging?: boolean, allowScaffolding?: boolean, allowDoorInteraction?: boolean, allowParkour?: boolean}} movementOptions
      * @returns {Promise<boolean>} true if the position was reached, false otherwise.
      * @example
      * let position = world.getNearestBlock(bot, "oak_log", 64).position;
@@ -1837,7 +1838,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
     });
     
     try {
-        await goToGoal(bot, new pf.goals.GoalNear(x, y, z, min_distance));
+        await goToGoal(bot, new pf.goals.GoalNear(x, y, z, min_distance), movementOptions);
         assertActionOwner(bot);
         clearInterval(progressInterval);
         const distance = bot.entity.position.distanceTo(new Vec3(x, y, z));
@@ -2880,7 +2881,7 @@ function hasNormalReturnChain(bot, nodes) {
 
 function partialDigDownResult(bot, message, descended, requested, {
     returnRouteVerified = false,
-    landingFloorSafe = true,
+    landingFloorSafe = false,
 } = {}) {
     const position = bot.entity.position.floored();
     const text = `${message} The bot is at ${position}; ${descended} of ${requested} requested steps were physically completed.`;
@@ -2994,7 +2995,10 @@ export async function digDown(bot, distance = 10) {
         if (returnChain) {
             const last = returnChain[returnChain.length - 1];
             if (last.x !== previous.x || last.y !== previous.y || last.z !== previous.z) {
-                return partialDigDownResult(bot, 'The bot left the last verified foothold; stopping descent.', descended, distance);
+                return partialDigDownResult(bot, 'The bot left the last verified foothold; stopping descent.', descended, distance, {
+                    returnRouteVerified: false,
+                    landingFloorSafe: false,
+                });
             }
         }
         const currentSupport = bot.blockAt(new Vec3(feet.x, feetY - 1, feet.z));
@@ -3011,7 +3015,10 @@ export async function digDown(bot, distance = 10) {
         if (!returnChain) {
             returnChain = [previous];
         } else if (!hasNormalReturnChain(bot, returnChain)) {
-            return partialDigDownResult(bot, 'An earlier return-jump edge became blocked; stopping before another descent.', descended, distance);
+            return partialDigDownResult(bot, 'An earlier return-jump edge became blocked; stopping before another descent.', descended, distance, {
+                returnRouteVerified: false,
+                landingFloorSafe: true,
+            });
         }
         protectedReturnCells.add(`${feet.x},${feetY - 1},${feet.z}`);
         protectedReturnCells.add(`${feet.x},${feetY},${feet.z}`);
@@ -3058,6 +3065,7 @@ export async function digDown(bot, distance = 10) {
             if (descended > 0) {
                 return partialDigDownResult(bot, message, descended, distance, {
                     returnRouteVerified: true,
+                    landingFloorSafe: true,
                 });
             }
             log(bot, `Descended 0 blocks; ${message}`);
@@ -3199,7 +3207,10 @@ export async function digDown(bot, distance = 10) {
         const landedNode = { x: route.x, y: route.feetY, z: route.z };
         const candidateReturnChain = [...returnChain, landedNode];
         if (!hasNormalReturnChain(bot, candidateReturnChain)) {
-            return partialDigDownResult(bot, 'The descent landed, but an earlier return-jump edge changed; stopping further descent.', descended + 1, distance);
+            return partialDigDownResult(bot, 'The descent landed, but an earlier return-jump edge changed; stopping further descent.', descended + 1, distance, {
+                returnRouteVerified: false,
+                landingFloorSafe: true,
+            });
         }
         returnChain = candidateReturnChain;
         descended++;
