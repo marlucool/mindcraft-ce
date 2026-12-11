@@ -6,18 +6,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
+
+const VERSION = '1.21.11';
 
 // The item goal reads recipes and drops from mcdata.js, which loads its game data when a bot logs in. A bot
 // pointed at a closed port never connects; telling it that it logged in loads the data all the same.
 async function loadGameData() {
-    setSettings({ ...rootSettings, host: '127.0.0.1', port: 1, auth: 'offline' });
-    const { initBot } = await import('../src/utils/mcdata.js');
-    const bot = initBot('GameData');
-    bot.on('error', () => {});
-    bot.emit('login');
-    bot.end();
+    setSettings({ ...rootSettings, minecraft_version: VERSION });
+    initializeMinecraftData(VERSION);
 }
 
 test('a hunting item goal runs its loop, and stops when no animal is left to attack', async () => {
