@@ -105,6 +105,7 @@ test('NPC does not continue daytime work inside home when its doorway is missing
         actions: {
             runAction: async (name, fn) => {
                 actions.push(name);
+                if (name === 'npc:moveAway') return {success: true};
                 const value = await fn();
                 return {success: value !== false};
             },
