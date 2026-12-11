@@ -71,3 +71,34 @@ test('modern doors and gates generate useOne actions instead of dig targets', ()
         );
     }
 });
+
+
+test('already-open doors remain traversable when door interaction is disabled', () => {
+    const bot = makeBot('cherry_door');
+    const movements = new pf.Movements(bot);
+    movements.canDig = false;
+    movements.canOpenDoors = false;
+
+    const door = movements.getBlock({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, 1, 0, 0);
+    door._properties = { ...door._properties, open: true };
+    const toBreak = [];
+
+    assert.ok(movements.safeOrBreak(door, toBreak) < 100,
+        'an already-open door should be passable without activating it');
+    assert.deepEqual(toBreak, [], 'an open door must not become a dig target');
+});
+
+test('closed doors remain blocked when door interaction and digging are disabled', () => {
+    const bot = makeBot('cherry_door');
+    const movements = new pf.Movements(bot);
+    movements.canDig = false;
+    movements.canOpenDoors = false;
+
+    const door = movements.getBlock({ x: 0, y: 64, z: 0, remainingBlocks: 0 }, 1, 0, 0);
+    door._properties = { ...door._properties, open: false };
+    const toBreak = [];
+
+    assert.equal(movements.safeOrBreak(door, toBreak), 100,
+        'a closed door must remain impassable when interaction is disabled');
+    assert.deepEqual(toBreak, [], 'a closed door must not be dug as a fallback');
+});
