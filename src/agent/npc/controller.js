@@ -180,9 +180,10 @@ export class NPCContoller {
         if (!doorPos) return null;
         const bot = this.agent.bot;
         const position = new Vec3(doorPos.x, doorPos.y, doorPos.z);
-        const feet = bot.blockAt(position);
-        const head = bot.blockAt(position.offset(0, 1, 0));
-        const support = bot.blockAt(position.offset(0, -1, 0));
+        // Use independent vectors: Vec3.offset() may mutate its receiver.
+        const feet = bot.blockAt(position.clone());
+        const head = bot.blockAt(new Vec3(position.x, position.y + 1, position.z));
+        const support = bot.blockAt(new Vec3(position.x, position.y - 1, position.z));
         if (!feet || !head || !support) return null;
 
         const isAir = block => ['air', 'cave_air', 'void_air'].includes(block?.name);
