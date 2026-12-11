@@ -367,3 +367,38 @@ test('digDown reports partial progress if the return jump is lost after landing'
     assert.equal(result.data.returnRouteVerified, false);
     assert.match(result.text, /return route is not verified/);
 });
+
+
+test('digDown rejects damaging full-block landing floors such as magma', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'magma_block']],
+    });
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.equal(bot.digCalls, 0);
+    assert.match(bot.output, /no safe one-block diagonal step/);
+});
+
+test('digDown reports partial progress when a closed door blocks the return jump', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    const originalBlockAt = bot.blockAt.bind(bot);
+    let doorAfterLanding = false;
+    const closedDoor = makeBlock('oak_door', new Vec3(0, 65, 0));
+    closedDoor.openable = true;
+    closedDoor.getProperties = () => ({ open: false });
+    bot.blockAt = position => doorAfterLanding && key(position) === '0,65,0'
+        ? closedDoor
+        : originalBlockAt(position);
+    bot.pathfinder.goto = async goal => {
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+        bot.entity.onGround = true;
+        doorAfterLanding = true;
+    };
+
+    const result = await runDigDown(bot, 1);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.returnRouteVerified, false);
+    assert.match(result.text, /return route is not verified/);
+});
