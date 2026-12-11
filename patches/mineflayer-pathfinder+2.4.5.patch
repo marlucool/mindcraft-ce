@@ -293,7 +293,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      b.height = pos.y + dy
      b.canFall = this.gravityBlocks.has(b.type)
      b.openable = this.openable.has(b.type)
-@@ -284,6 +300,10 @@
+@@ -284,6 +300,11 @@
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
      if (block.safe) return cost
