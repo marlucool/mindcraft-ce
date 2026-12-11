@@ -151,7 +151,7 @@ test('stationary slow digging is healthy; circling does not extend progress fore
 });
 
 function mineFixture(failFirst = false) {
-    const bot = Object.assign(new EventEmitter(), {interrupt_code:false,version:'1.21.11',registry:minecraftData('1.21.11'),game:{gameMode:'survival',minY:-64,height:384},entity:{position:new Vec3(0.5,64,0.5),effects:{},onGround:true,velocity:new Vec3(0,0,0)},world:{},heldItem:{type:1}});
+    const bot = Object.assign(new EventEmitter(), {username:'test',interrupt_code:false,version:'1.21.11',registry:minecraftData('1.21.11'),game:{gameMode:'survival',minY:-64,height:384},entity:{position:new Vec3(0.5,64,0.5),effects:{},onGround:true,velocity:new Vec3(0,0,0),yaw:0,pitch:0,width:0.6,height:1.8,isInWater:false,isInLava:false},entities:{},world:{},heldItem:{type:1}});
     const blocks = [0,1,2].map(x=>({name:'oak_log',type:1,metadata:0,position:new Vec3(x,64,0),canHarvest:()=>true}));
     const remaining=new Set(blocks), items=[];
     let calls=0,fail=failFirst;
@@ -175,7 +175,7 @@ function mineFixture(failFirst = false) {
 test('mining accounts for requested blocks and actual drops', async () => {
     const {bot,options}=mineFixture();
     const result=await collectBlocks(bot,'oak_log',2,options);
-    assert.equal(result.status,'ok');assert.equal(result.broken,2);assert.equal(result.gains.oak_log,2);
+    assert.equal(result.status,'ok',result.text);assert.equal(result.broken,2);assert.equal(result.gains.oak_log,2);
 });
 
 test('repeated unreachable target is skipped boundedly while other blocks can be collected', async () => {
