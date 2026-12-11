@@ -163,8 +163,12 @@ function mineFixture(failFirst = false) {
     bot.dig=block=>{
         calls++;
         if(fail&&block===blocks[0]) return Promise.reject(new Error('out of reach'));
-        remaining.delete(block);items.push({name:'oak_log',count:1});return Promise.resolve();
+        remaining.delete(block);items.push({name:'oak_log',count:1});
+        bot.emit('blockUpdate', block, {type:0,name:'air',position:block.position});
+        return Promise.resolve();
+
     };
+    guardBotActions(bot);
     return {bot,blocks,setFailure:value=>{fail=value;},options:{find:predicate=>blocks.filter(b=>remaining.has(b)&&predicate(b)),pickup:()=>Promise.resolve()},calls:()=>calls};
 }
 
