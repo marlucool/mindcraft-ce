@@ -2753,7 +2753,8 @@ export async function digDown(bot, distance = 10) {
     // Minecraft yaw 0 faces +Z; test the facing direction first, then the
     // adjacent directions. The route stays local and never chooses a blind drop.
     const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0;
-    const forward = {x: Math.round(-Math.sin(yaw)), z: Math.round(Math.cos(yaw))};
+    const cardinalYaw = Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2);
+    const forward = {x: Math.round(-Math.sin(cardinalYaw)), z: Math.round(Math.cos(cardinalYaw))};
     const directions = [
         forward,
         {x: -forward.z, z: forward.x},
