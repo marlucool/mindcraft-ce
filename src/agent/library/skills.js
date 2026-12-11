@@ -2826,8 +2826,13 @@ function validateDigDownRoute(bot, route, previous) {
 function hasClearDigDownReturnHeadroom(bot, previous) {
     const feet = bot.blockAt(new Vec3(previous.x, previous.y, previous.z));
     const head = bot.blockAt(new Vec3(previous.x, previous.y + 1, previous.z));
-    return [feet, head].every(block => block &&
-        (DIG_DOWN_AIR_BLOCKS.has(block.name) || block.boundingBox === 'empty'));
+    return [feet, head].every(block => {
+        if (!block || DIG_DOWN_LIQUID_BLOCKS.has(block.name)) return false;
+        const properties = typeof block.getProperties === 'function' ? block.getProperties() : null;
+        if (properties?.waterlogged === true) return false;
+        const alreadyOpenDoor = block.openable && properties?.open === true;
+        return DIG_DOWN_AIR_BLOCKS.has(block.name) || block.boundingBox === 'empty' || alreadyOpenDoor;
+    });
 }
 
 function hasNormalJumpEdge(movements, from, to) {
@@ -2850,6 +2855,10 @@ function hasNormalJumpBack(bot, route, previous) {
 /** Verify every recorded return edge, not only the most recent foothold. */
 function hasNormalReturnChain(bot, nodes) {
     const movements = createDigDownTraversalMovements(bot);
+    for (const node of nodes) {
+        const support = bot.blockAt(new Vec3(node.x, node.y - 1, node.z));
+        if (!isSafeDigDownFloor(support) || !hasClearDigDownReturnHeadroom(bot, node)) return false;
+    }
     for (let index = nodes.length - 1; index > 0; index--) {
         if (!hasNormalJumpEdge(movements, nodes[index], nodes[index - 1])) return false;
     }
