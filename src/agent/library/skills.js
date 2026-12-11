@@ -2302,6 +2302,14 @@ export async function useDoor(bot, door_pos=null) {
         assertActionOwner(bot);
     }
 
+    // setGoal is intentionally non-blocking here. Do not interact with a door if
+    // pathfinding stopped early without bringing the bot within interaction range.
+    const doorDistance = bot.entity.position.distanceTo(door_pos);
+    if (doorDistance > 4.5) {
+        log(bot, `Could not reach the door at ${door_pos}; it is ${doorDistance.toFixed(1)} blocks away.`);
+        return false;
+    }
+
     const door_block = bot.blockAt(door_pos);
     if (!door_block || !door_block.name?.includes('door')) {
         log(bot, `Could not use the door at ${door_pos}; it is no longer present.`);
