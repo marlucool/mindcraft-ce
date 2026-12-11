@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Vec3 } from 'vec3';
 import { collectBlocks } from '../src/agent/library/mining.js';
-import { withAction } from '../src/agent/action_context.js';
+import { withAction, guardBotActions } from '../src/agent/action_context.js';
 
 function fixture({ goto } = {}) {
     let worldState = 'dirt';
@@ -36,6 +36,7 @@ function fixture({ goto } = {}) {
             ? { name: 'air', type: 0, position: target.position }
             : target
     });
+    guardBotActions(bot);
     const run = options => collectBlocks(bot, 'dirt', 1, {
         find: predicate => {
             const block = bot.blockAt(target.position);
