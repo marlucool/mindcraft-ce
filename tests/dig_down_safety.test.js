@@ -130,7 +130,7 @@ test('digDown refuses to descend when no stable diagonal landing exists', async 
 
     assert.equal(await runDigDown(bot, 1), false);
     assert.equal(navigationCalls, 0);
-    assert.match(bot.output, /No safe one-block diagonal descent route found/);
+    assert.match(bot.output, /no safe one-block diagonal step with a stable landing/i);
 });
 
 test('digDown rejects lower slabs and falling blocks as return-route floors', async () => {
@@ -147,7 +147,7 @@ test('digDown rejects lower slabs and falling blocks as return-route floors', as
     });
 
     assert.equal(await runDigDown(bot, 1), false);
-    assert.match(bot.output, /No safe one-block diagonal descent route found/);
+    assert.match(bot.output, /no safe one-block diagonal step with a stable landing/i);
 });
 
 test('digDown stops when any part of the descending route is unloaded', async () => {
@@ -274,7 +274,7 @@ test('digDown refuses a step whose return jump has blocked headroom', async () =
 
     assert.equal(await runDigDown(bot, 1), false);
     assert.equal(bot.entity.position.y, 64);
-    assert.match(bot.output, /No safe one-block diagonal descent route found/);
+    assert.match(bot.output, /no safe one-block diagonal step with a stable landing/i);
 });
 
 test('digDown requires a confirmed grounded starting position', async () => {
@@ -376,7 +376,7 @@ test('digDown rejects damaging full-block landing floors such as magma', async (
 
     assert.equal(await runDigDown(bot, 1), false);
     assert.equal(bot.digCalls, 0);
-    assert.match(bot.output, /No safe one-block diagonal descent route found/);
+    assert.match(bot.output, /no safe one-block diagonal step with a stable landing/i);
 });
 
 test('digDown reports partial progress when a closed door blocks the return jump', async () => {
