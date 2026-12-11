@@ -7,12 +7,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
 import { initializeMinecraftData } from '../src/utils/mcdata.js';
+import rootSettings from '../settings.js';
+import { setSettings } from '../src/agent/settings.js';
 
 const VERSION = '1.21.11';
 
 // The item goal reads recipes and drops from mcdata.js, which loads its game data when a bot logs in. A bot
 // pointed at a closed port never connects; telling it that it logged in loads the data all the same.
 async function loadGameData() {
+    setSettings({ ...rootSettings, minecraft_version: VERSION });
     initializeMinecraftData(VERSION);
 }
 
