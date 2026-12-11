@@ -62,6 +62,7 @@ test('NPC does not attempt bedtime when returning home has no usable door', asyn
         actions: {
             runAction: async (name, fn) => {
                 actions.push(name);
+                if (name === 'npc:moveAway') return {success: true};
                 const value = await fn();
                 return {success: value !== false};
             },
