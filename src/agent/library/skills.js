@@ -2842,6 +2842,11 @@ export async function digDown(bot, distance = 10) {
             blockAtFeet.boundingBox !== 'empty' ? 1 : 0
         );
         const previous = { x: feet.x, y: feetY, z: feet.z };
+        const currentSupport = bot.blockAt(new Vec3(feet.x, feetY - 1, feet.z));
+        if (!isSafeDigDownFloor(currentSupport)) {
+            log(bot, 'Stopping descent because the current foothold is not a stable full-height surface.');
+            return false;
+        }
 
         let route = null;
         for (const direction of directions) {
