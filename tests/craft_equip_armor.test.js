@@ -5,9 +5,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
 import rootSettings from '../settings.js';
+import { setSettings } from '../src/agent/settings.js';
 
 // Load the version-specific registry directly; these tests do not need a Mineflayer connection.
 async function loadGameData() {
+    setSettings({ ...rootSettings, minecraft_version: '1.21.11' });
     const mc = await import('../src/utils/mcdata.js');
     mc.initializeMinecraftData('1.21.11');
     return mc;
