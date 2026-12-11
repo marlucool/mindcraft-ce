@@ -1793,12 +1793,12 @@ function stopDoorInterval(bot, interval) {
 export async function goToPosition(bot, x, y, z, min_distance=2) {
     assertActionOwner(bot);
     /**
-     * Navigate to the given position.
+     * Coordinate convenience wrapper: create a GoalNear and delegate movement to goToGoal().
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {number} x, the required x coordinate to navigate to.
      * @param {number} y, the required y coordinate to navigate to.
      * @param {number} z, the required z coordinate to navigate to.
-     * @param {number} distance, the distance to keep from the position. Defaults to 2.
+     * @param {number} min_distance, the distance to keep from the position. Defaults to 2.
      * @returns {Promise<boolean>} true if the position was reached, false otherwise.
      * @example
      * let position = world.getNearestBlock(bot, "oak_log", 64).position;
