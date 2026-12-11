@@ -392,7 +392,6 @@ test('digDown reports partial progress when a closed door blocks the return jump
     const originalBlockAt = bot.blockAt.bind(bot);
     let doorAfterLanding = false;
     const closedDoor = makeBlock('oak_door', new Vec3(0, 65, 0));
-    closedDoor.openable = true;
     closedDoor.getProperties = () => ({ open: false });
     bot.blockAt = position => doorAfterLanding && key(position) === '0,65,0'
         ? closedDoor
@@ -409,6 +408,26 @@ test('digDown reports partial progress when a closed door blocks the return jump
     assert.match(result.text, /earlier return-jump edge changed/);
 });
 
+
+test('digDown preserves a return route through an already-open raw Mineflayer door', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    const originalBlockAt = bot.blockAt.bind(bot);
+    let doorAfterLanding = false;
+    const openDoor = makeBlock('oak_door', new Vec3(0, 65, 0));
+    openDoor.getProperties = () => ({ open: true });
+    bot.blockAt = position => doorAfterLanding && key(position) === '0,65,0'
+        ? openDoor
+        : originalBlockAt(position);
+    bot.pathfinder.goto = async goal => {
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+        bot.entity.onGround = true;
+        doorAfterLanding = true;
+    };
+
+    assert.equal(await runDigDown(bot, 1), true);
+});
 
 test('digDown reports partial progress if an earlier return edge is blocked during a later step', async () => {
     const bot = makeBot({
