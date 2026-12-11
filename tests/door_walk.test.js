@@ -13,6 +13,7 @@ test('useDoor walks toward the middle of the doorway, not the corner of the bloc
     let walkedFacing = null;
     const bot = {
         output: '',
+        entity: { position: new Vec3(2.5, 64, 0.5) },
         pathfinder: { setGoal() {}, isMoving: () => false },
         blockAt: () => door,
         lookAt: async point => { facing = point; },
@@ -25,4 +26,25 @@ test('useDoor walks toward the middle of the doorway, not the corner of the bloc
     assert.ok(walkedFacing, 'the bot turned before it walked');
     assert.equal(walkedFacing.x, 3.5);
     assert.equal(walkedFacing.z, 0.5);
+});
+
+
+test('useDoor refuses to interact when pathfinding stopped outside reach', async () => {
+    const door = { name: 'oak_door', position: new Vec3(3, 64, 0), _properties: { open: false, half: 'lower' } };
+    let activated = 0;
+    let walked = false;
+    const bot = {
+        output: '',
+        entity: { position: new Vec3(10, 64, 0) },
+        pathfinder: { setGoal() {}, isMoving: () => false },
+        blockAt: () => door,
+        lookAt: async () => {},
+        activateBlock: async () => { activated++; },
+        setControlState(control, state) { if (control === 'forward' && state) walked = true; },
+    };
+
+    assert.equal(await useDoor(bot, door.position), false);
+    assert.equal(activated, 0);
+    assert.equal(walked, false);
+    assert.match(bot.output, /Could not reach the door/);
 });

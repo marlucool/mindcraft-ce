@@ -32,9 +32,11 @@ export function getNearestFreeSpace(bot, size=1, distance=8) {
         let empty = true;
         for (let x = 0; x < size; x++) {
             for (let z = 0; z < size; z++) {
-                const candidate = empty_pos[i].offset(x, 0, z);
+                // Keep the candidate origin stable. Some Vec3 implementations mutate on offset().
+                const origin = empty_pos[i].clone();
+                const candidate = origin.clone().offset(x, 0, z);
                 let top = bot.blockAt(candidate);
-                let bottom = bot.blockAt(empty_pos[i].offset(x, -1, z));
+                let bottom = bot.blockAt(origin.clone().offset(x, -1, z));
                 if (!top || top.name !== 'air' || !bottom || bottom.drops.length == 0 || !bottom.diggable
                     || bodyTakes(candidate)) {
                     empty = false;

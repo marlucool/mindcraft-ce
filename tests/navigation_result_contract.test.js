@@ -6,14 +6,16 @@ import { Vec3 } from 'vec3';
 import minecraftData from 'minecraft-data';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
 import { withAction } from '../src/agent/action_context.js';
 import { goToNearestBlock, goToNearestEntity, goToPlayer } from '../src/agent/library/skills.js';
 
 const VERSION = '1.21.11';
 const registry = minecraftData(VERSION);
 
-test.before(() => {
+test.beforeEach(() => {
     setSettings({ ...rootSettings, minecraft_version: VERSION });
+    initializeMinecraftData(VERSION);
 });
 
 function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {
@@ -57,7 +59,7 @@ function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {
             bestHarvestTool: () => null,
             setMovements() {},
             getPathFromTo() {
-                return [{ result: { status: 'noPath', path: [] } }][Symbol.iterator]();
+                return [{ result: { status: 'success', path: [] } }][Symbol.iterator]();
             },
             async goto() {
                 onGoto();
