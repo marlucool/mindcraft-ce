@@ -5,20 +5,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
-import rootSettings from '../settings.js';
-import { setSettings } from '../src/agent/settings.js';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
 
-// useDoor names doors through mcdata.js, which loads its game data when a bot logs in. A bot pointed at a
-// closed port never connects; telling it that it logged in loads the data all the same.
+// Initialise the game registry directly; this test does not need a client connection.
 let mc, useDoor;
 async function loadGameData() {
     if (mc) return;
-    setSettings({ ...rootSettings, minecraft_version: '1.21.11', host: '127.0.0.1', port: 1, auth: 'offline' });
     mc = await import('../src/utils/mcdata.js');
-    const bot = mc.initBot('GameData');
-    bot.on('error', () => {});
-    bot.emit('login');
-    bot.end();
+    mc.initializeMinecraftData('1.21.11');
     ({ useDoor } = await import('../src/agent/library/skills.js'));
 }
 
