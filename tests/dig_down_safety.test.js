@@ -200,7 +200,65 @@ test('digDown does not report success when pathfinding lands in the wrong cell',
     });
 
     assert.equal(await runDigDown(bot, 1), false);
-    assert.match(bot.output, /expected diagonal landing was not confirmed/);
+    assert.match(bot.output, /expected grounded landing was not confirmed/);
+});
+
+test('digDown checks return headroom before breaking a route obstruction', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+        extraBlocks: [
+            [0, 63, -1, 'stone'],
+            [0, 65, 0, 'bedrock'],
+        ],
+    });
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.equal(bot.digCalls, 0);
+    assert.equal(bot.entity.position.y, 64);
+});
+
+test('digDown never mines an earlier foothold to create a later step', async () => {
+    const bot = makeBot({
+        floors: [
+            [0, 62, -1, 'stone'],
+            [0, 61, 0, 'stone'],
+        ],
+    });
+
+    assert.equal(await runDigDown(bot, 2), false);
+    assert.equal(bot.entity.position.z, -0.5);
+    assert.equal(bot.digCalls, 0);
+    assert.equal(bot.blockAt(new Vec3(0, 63, 0)).name, 'stone');
+});
+
+test('digDown rechecks the obstruction after tool preparation', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+        extraBlocks: [[0, 63, -1, 'stone']],
+    });
+    const obstruction = bot.blockAt(new Vec3(0, 63, -1));
+    bot.tool.equipForBlock = async () => {
+        Object.assign(obstruction, makeBlock('glass', new Vec3(0, 63, -1)));
+    };
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.equal(bot.digCalls, 0);
+    assert.equal(obstruction.name, 'glass');
+});
+
+test('digDown revalidates the landing floor after arrival', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    bot.pathfinder.goto = async goal => {
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+        const floor = bot.blockAt(new Vec3(0, 62, -1));
+        Object.assign(floor, makeBlock('sand', new Vec3(0, 62, -1)));
+        bot.entity.onGround = true;
+    };
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.match(bot.output, /unstable or changed floor/);
 });
 
 test('digDown refuses a step whose return jump has blocked headroom', async () => {
