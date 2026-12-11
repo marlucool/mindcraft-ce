@@ -20,6 +20,9 @@ const SAFE_SCAFFOLDING_NAMES = new Set([
 export function createMiningMovements(bot) {
     const movements = new pf.Movements(bot);
     movements.dontCreateFlow = true;
+    // Prefer a validated jump over building a tower for ordinary terrain changes.
+    // Pathfinder only emits parkour transitions when its collision/landing checks pass.
+    movements.allowParkour = true;
     movements.allow1by1towers = true;
 
     const scaffoldIds = new Set(movements.scafoldingBlocks);
