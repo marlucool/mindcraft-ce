@@ -120,3 +120,35 @@ test('NPC does not continue daytime work inside home when its doorway is missing
     assert.deepEqual(actions, ['npc:moveAway', 'npc:exitBuilding']);
     assert.equal(goalAttempted, false);
 });
+
+
+test('NPC without a configured home does not try to exit when outside any building', async () => {
+    const controller = Object.create(NPCContoller.prototype);
+    const actions = [];
+    let goalAttempted = false;
+    controller.data = {
+        do_routine: true,
+        home: null,
+        curr_goal: {name: 'work_goal', quantity: 1},
+    };
+    controller.agent = {
+        bot: {time: {timeOfDay: 9000}, emit() {}},
+        isIdle: () => true,
+        actions: {
+            runAction: async (name, fn) => {
+                actions.push(name);
+                if (name === 'npc:moveAway') return {success: true};
+                const value = await fn();
+                return {success: value !== false};
+            },
+        },
+    };
+    controller.currentBuilding = () => null;
+    controller.getBuildingDoor = () => null;
+    controller.executeGoal = async () => { goalAttempted = true; };
+
+    await controller.executeNext();
+
+    assert.deepEqual(actions, ['npc:moveAway']);
+    assert.equal(goalAttempted, true);
+});
