@@ -13,7 +13,7 @@ import { setSettings } from '../src/agent/settings.js';
 let mc, useDoor;
 async function loadGameData() {
     if (mc) return;
-    setSettings({ ...rootSettings, host: '127.0.0.1', port: 1, auth: 'offline' });
+    setSettings({ ...rootSettings, minecraft_version: '1.21.11', host: '127.0.0.1', port: 1, auth: 'offline' });
     mc = await import('../src/utils/mcdata.js');
     const bot = mc.initBot('GameData');
     bot.on('error', () => {});
