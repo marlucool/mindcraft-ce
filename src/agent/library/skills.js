@@ -3139,7 +3139,7 @@ export async function digDown(bot, distance = 10) {
                     'Descent interrupted while clearing the selected route; stopping at the bot\'s current position.',
                     descended,
                     distance,
-                    { returnRouteVerified: descended > 0 }
+                    { returnRouteVerified: false }
                 );
             }
             progressState.routeEditAttempted = true;
