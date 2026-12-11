@@ -2691,7 +2691,7 @@ function stringifyItem(bot, item) {
 }
 
 const DIG_DOWN_AIR_BLOCKS = new Set(['air', 'cave_air', 'void_air']);
-const DIG_DOWN_LIQUID_BLOCKS = new Set(['water', 'lava', 'bubble_column']);
+const DIG_DOWN_LIQUID_BLOCKS = new Set(['water', 'lava', 'bubble_column', 'seagrass', 'tall_seagrass', 'kelp', 'kelp_plant']);
 const DIG_DOWN_UNSTABLE_FLOORS = new Set([
     'sand', 'red_sand', 'gravel', 'suspicious_sand', 'suspicious_gravel',
     'anvil', 'chipped_anvil', 'damaged_anvil'
@@ -2863,6 +2863,8 @@ export async function digDown(bot, distance = 10) {
             const cells = [approachHead, headSpace, feetSpace, lowerFloor];
             if (cells.some(block => !block)) continue;
             if (cells.some(block => DIG_DOWN_LIQUID_BLOCKS.has(block.name))) continue;
+            // An open air column beside liquid can flood after a nearby obstruction is removed.
+            if (cells.slice(0, 3).some(block => hasLiquidNeighbor(bot, block))) continue;
             if (cells.some(block => {
                 const properties = typeof block.getProperties === 'function' ? block.getProperties() : null;
                 return properties?.waterlogged === true;
