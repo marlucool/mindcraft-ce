@@ -854,7 +854,7 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
      * @returns {Promise<boolean>} true if the block was broken, false otherwise.
      * @example
      * let position = world.getPosition(bot);
-     * await skills.breakBlockAt(bot, position.x, position.y - 1, position.x);
+     * await skills.breakBlockAt(bot, position.x, position.y - 1, position.z);
      **/
     if (x == null || y == null || z == null) throw new Error('Invalid position to break block at.');
     let block = bot.blockAt(new Vec3(x, y, z));
@@ -865,7 +865,7 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
             if (useDelay) { await new Promise(resolve => setTimeout(resolve, blockPlaceDelay)); }
             let msg = '/setblock ' + Math.floor(x) + ' ' + Math.floor(y) + ' ' + Math.floor(z) + ' air';
             block = bot.blockAt(new Vec3(x, y, z));
-            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+            if (!block || block.name === 'air' ||
                 (validateBlock && !validateBlock(block))) return false;
             bot.chat(msg);
             log(bot, `Used /setblock to break block at ${x}, ${y}, ${z}.`);
@@ -874,16 +874,15 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
 
         if (bot.entity.position.distanceTo(block.position) > 4.5) {
             let pos = block.position;
-            const movements = createMiningMovements(bot);
-            movements.canPlaceOn = false;
-            bot.pathfinder.setMovements(movements);
-            await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
+            await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4), {
+                allowScaffolding: false,
+            });
         }
         if (bot.game.gameMode !== 'creative') {
             await bot.tool.equipForBlock(block);
             assertActionOwner(bot);
             block = bot.blockAt(new Vec3(x, y, z));
-            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+            if (!block || block.name === 'air' ||
                 (validateBlock && !validateBlock(block))) return false;
             const itemId = bot.heldItem ? bot.heldItem.type : null
             if (!block.canHarvest(itemId)) {
@@ -893,7 +892,7 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
         }
         if (validateBlock) {
             block = bot.blockAt(new Vec3(x, y, z));
-            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+            if (!block || block.name === 'air' ||
                 !validateBlock(block)) return false;
         }
         await bot.dig(block, true);
