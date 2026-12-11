@@ -371,6 +371,7 @@ test('digDown reports partial progress if the return jump is lost after landing'
     assert.equal(result.data.descended, 1);
     assert.equal(result.data.requested, 1);
     assert.equal(result.data.returnRouteVerified, false);
+    assert.equal(result.data.landingFloorSafe, true);
     assert.match(result.text, /earlier return-jump edge changed/);
 });
 
@@ -431,6 +432,7 @@ test('digDown reports partial progress when a closed door blocks the return jump
     const result = await runDigDown(bot, 1);
     assert.equal(result.status, 'partial');
     assert.equal(result.data.returnRouteVerified, false);
+    assert.equal(result.data.landingFloorSafe, true);
     assert.match(result.text, /earlier return-jump edge changed/);
 });
 
@@ -478,6 +480,7 @@ test('digDown reports partial progress if an earlier return edge is blocked duri
     assert.equal(result.status, 'partial');
     assert.equal(result.data.descended, 2);
     assert.equal(result.data.returnRouteVerified, false);
+    assert.equal(result.data.landingFloorSafe, true);
     assert.match(result.text, /earlier return-jump edge changed/);
 });
 
