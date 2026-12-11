@@ -65,7 +65,7 @@ test('step-back uses the shared wrapper without digging or scaffolding, and rest
     assert.deepEqual(attemptedMovements.scafoldingBlocks, []);
     assert.equal(attemptedMovements.allow1by1towers, false);
     assert.equal(bot.pathfinder.movements, originalMovements);
-    assert.match(bot.output, /Cannot place cobblestone at \\(1, 64, 2\\): could not step back from the spot/);
+    assert.match(bot.output, /Cannot place cobblestone at \(1, 64, 2\): could not step back from the spot/);
     assert.deepEqual(placed, []);
 });
 
