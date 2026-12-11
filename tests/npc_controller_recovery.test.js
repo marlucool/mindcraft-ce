@@ -47,6 +47,37 @@ test('stale built records without a construction template are safely ignored', (
     assert.equal(controller.getBuildingDoor('removed_template'), null);
 });
 
+test('NPC clears an unrecoverable saved home before the no-home bedtime routine', async () => {
+    const controller = Object.create(NPCContoller.prototype);
+    const actions = [];
+    controller.data = {
+        do_routine: true,
+        home: 'removed_home_template',
+        curr_goal: null,
+    };
+    controller.agent = {
+        bot: {time: {timeOfDay: 14000}, emit() {}},
+        isIdle: () => true,
+        actions: {
+            runAction: async (name, fn) => {
+                actions.push(name);
+                if (name === 'npc:moveAway' || name === 'npc:bed') {
+                    return {success: true};
+                }
+                const value = await fn();
+                return {success: value !== false};
+            },
+        },
+    };
+    controller.currentBuilding = () => null;
+    controller.getBuildingDoor = () => null;
+
+    await controller.executeNext();
+
+    assert.equal(controller.data.home, null);
+    assert.deepEqual(actions, ['npc:moveAway', 'npc:bed']);
+});
+
 test('NPC does not attempt bedtime when returning home has no usable door', async () => {
     const controller = Object.create(NPCContoller.prototype);
     const actions = [];
