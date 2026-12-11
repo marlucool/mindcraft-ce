@@ -15,7 +15,8 @@ function fixture({ goto } = {}) {
         canHarvest: () => true
     };
     const bot = Object.assign(new EventEmitter(), {
-        registry: { blocksByName: {}, items: {}, blocks: {} },
+        registry: { blocksByName: {}, itemsByName: {}, items: {}, blocks: {} },
+        world: {},
         inventory: { items: () => collected ? [{ name: 'dirt', count: collected }] : [] },
         entity: { position: new Vec3(0, 64, 0) },
         game: { gameMode: 'survival' },
