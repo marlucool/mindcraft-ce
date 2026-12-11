@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'fs';
+import Vec3 from 'vec3';
 import { NPCData } from './data.js';
 import { ItemGoal } from './item_goal.js';
 import { BuildGoal } from './build_goal.js';
@@ -154,9 +155,9 @@ export class NPCContoller {
                     this.data.home = null;
                 } else {
                     const returnedHome = await this.agent.actions.runAction('npc:returnHome', async () =>
-                        skills.useDoor(this.agent.bot, door_pos)
+                        this.returnHomeThroughDoor(door_pos)
                     );
-                    if (!returnedHome.success) {
+                    if (!returnedHome.success && this.data.home !== null) {
                         if (this.agent.isIdle()) this.agent.bot.emit('idle');
                         return;
                     }
@@ -175,29 +176,77 @@ export class NPCContoller {
     }
 
 
-    async exitBuildingThroughDoor(doorPos, skillSet = skills) {
-        if (!doorPos) return false;
+    inspectOpenPassage(doorPos) {
+        if (!doorPos) return null;
         const bot = this.agent.bot;
-        const usedDoor = await skillSet.useDoor(bot, doorPos);
-        if (usedDoor) return skillSet.moveAway(bot, 2);
+        const position = new Vec3(doorPos.x, doorPos.y, doorPos.z);
+        const feet = bot.blockAt(position);
+        const head = bot.blockAt(position.offset(0, 1, 0));
+        const support = bot.blockAt(position.offset(0, -1, 0));
+        if (!feet || !head || !support) return null;
 
-        // A construction template can retain a doorway coordinate after its door
-        // block is removed. Fall back only for a demonstrably open passage.
-        const opening = bot.blockAt(doorPos);
-        const properties = typeof opening?.getProperties === 'function'
-            ? opening.getProperties()
-            : opening?._properties;
-        const isOpenPassage = opening && (
-            ['air', 'cave_air', 'void_air'].includes(opening.name) ||
-            (opening.name?.includes('door') && properties?.open === true)
-        );
-        if (!isOpenPassage) return false;
+        const isAir = block => ['air', 'cave_air', 'void_air'].includes(block?.name);
+        const isOpenDoor = block => {
+            if (!block?.name || !(block.name.endsWith('_door') || block.name.endsWith('_fence_gate'))) {
+                return false;
+            }
+            const properties = typeof block.getProperties === 'function'
+                ? block.getProperties()
+                : block._properties;
+            return properties?.open === true;
+        };
+        const hasClearance = (isAir(feet) || isOpenDoor(feet)) &&
+            (isAir(head) || isOpenDoor(head));
+        const hasSupport = support.boundingBox !== 'empty' &&
+            !['air', 'cave_air', 'void_air', 'water', 'lava'].includes(support.name);
+        return hasClearance && hasSupport ? position : null;
+    }
+
+    async navigateToRecordedDoorway(doorPos, skillSet = skills) {
+        if (!doorPos) return 'missing';
+        const bot = this.agent.bot;
+        const position = new Vec3(doorPos.x, doorPos.y, doorPos.z);
+
+        if (await skillSet.useDoor(bot, position)) return 'reached';
+
+        // The construction template may still record a doorway coordinate after
+        // the door block was removed. Only approach a fully verified, supported
+        // opening, and forbid all world-editing and door/parkour interactions.
+        const openPassage = this.inspectOpenPassage(position);
+        if (!openPassage) return 'blocked';
 
         const reachedOpening = await skillSet.goToPosition(
-            bot, doorPos.x, doorPos.y, doorPos.z, 1
+            bot,
+            position.x,
+            position.y,
+            position.z,
+            0,
+            {
+                allowDigging: false,
+                allowScaffolding: false,
+                allowDoorInteraction: false,
+                allowParkour: false,
+            }
         );
-        if (!reachedOpening) return false;
-        return skillSet.moveAway(bot, 2);
+        return reachedOpening ? 'reached' : 'open-unreachable';
+    }
+
+    async exitBuildingThroughDoor(doorPos, skillSet = skills) {
+        if (!doorPos) return false;
+        const reached = await this.navigateToRecordedDoorway(doorPos, skillSet);
+        if (reached !== 'reached') return false;
+        return skillSet.moveAway(this.agent.bot, 2);
+    }
+
+    async returnHomeThroughDoor(doorPos, skillSet = skills) {
+        if (!doorPos) return false;
+        const reached = await this.navigateToRecordedDoorway(doorPos, skillSet);
+        if (reached === 'reached') return true;
+        if (reached === 'open-unreachable') {
+            console.warn('The saved NPC home has an open but unreachable doorway; clearing the stale home reference.');
+            this.data.home = null;
+        }
+        return false;
     }
 
     async executeGoal() {
