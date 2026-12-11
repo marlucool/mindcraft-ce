@@ -2680,11 +2680,9 @@ const DIG_DOWN_AIR_BLOCKS = new Set(['air', 'cave_air', 'void_air']);
 const DIG_DOWN_LIQUID_BLOCKS = new Set(['water', 'lava']);
 
 /**
- * Inspect the landing column before removing the block beneath the bot.
- * Breaking that support itself accounts for one block of descent, so only
- * one additional air cell is allowed when maxFallBlocks is two.
+ * Mine a reversible descending route using safe one-block steps.
  */
-export export async function digDown(bot, distance = 10) {
+export async function digDown(bot, distance = 10) {
     assertActionOwner(bot);
     /**
      * Mine a reversible one-block-at-a-time descending route. Each step clears
