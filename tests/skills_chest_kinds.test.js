@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
+import rootSettings from '../settings.js';
+import { setSettings } from '../src/agent/settings.js';
 import { initializeMinecraftData } from '../src/utils/mcdata.js';
 
 const VERSION = '1.21.11';
@@ -13,6 +15,7 @@ const VERSION = '1.21.11';
 let mc, skills;
 async function loadGameData() {
     if (mc) return;
+    setSettings({ ...rootSettings, minecraft_version: VERSION });
     mc = await import('../src/utils/mcdata.js');
     mc.initializeMinecraftData(VERSION);
     skills = await import('../src/agent/library/skills.js');
