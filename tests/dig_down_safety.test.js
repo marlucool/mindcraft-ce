@@ -402,3 +402,53 @@ test('digDown reports partial progress when a closed door blocks the return jump
     assert.equal(result.data.returnRouteVerified, false);
     assert.match(result.text, /return route is not verified/);
 });
+
+
+test('digDown reports partial progress if an earlier return edge is blocked during a later step', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone'], [0, 61, -2, 'stone']],
+    });
+    const originalBlockAt = bot.blockAt.bind(bot);
+    let originalHeadBlocked = false;
+    let moves = 0;
+    const bedrock = makeBlock('bedrock', new Vec3(0, 65, 0));
+    bot.blockAt = position => originalHeadBlocked && key(position) === '0,65,0'
+        ? bedrock
+        : originalBlockAt(position);
+    bot.pathfinder.goto = async goal => {
+        moves++;
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+        bot.entity.onGround = true;
+        if (moves === 2) originalHeadBlocked = true;
+    };
+
+    const result = await runDigDown(bot, 2);
+    assert.equal(moves, 2);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 2);
+    assert.equal(result.data.returnRouteVerified, false);
+    assert.match(result.text, /earlier return-jump edge changed/);
+});
+
+test('digDown reports partial progress if its landing support changes to magma after arrival', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    const originalBlockAt = bot.blockAt.bind(bot);
+    let unsafeAfterLanding = false;
+    const magma = makeBlock('magma_block', new Vec3(0, 62, -1));
+    bot.blockAt = position => unsafeAfterLanding && key(position) === '0,62,-1'
+        ? magma
+        : originalBlockAt(position);
+    bot.pathfinder.goto = async goal => {
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+        bot.entity.onGround = true;
+        unsafeAfterLanding = true;
+    };
+
+    const result = await runDigDown(bot, 1);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 1);
+    assert.equal(result.data.landingFloorSafe, false);
+    assert.match(result.text, /supporting floor is no longer safe/);
+});
