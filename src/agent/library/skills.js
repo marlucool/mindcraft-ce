@@ -2751,6 +2751,41 @@ function createDigDownTraversalMovements(bot) {
     return movements;
 }
 
+/** Wait briefly for the server to confirm that a selected obstruction is gone. */
+async function waitForDigDownBlockCleared(bot, position, timeoutMs = 2000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        assertActionOwner(bot);
+        if (bot.interrupt_code) return false;
+        const remaining = bot.blockAt(position);
+        if (!remaining) return false;
+        if (DIG_DOWN_AIR_BLOCKS.has(remaining.name) || remaining.boundingBox === 'empty') return true;
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
+}
+
+/** Re-read the entire landing column after mining, before moving into it. */
+function validateDigDownRoute(bot, route, previous) {
+    const cells = [
+        bot.blockAt(new Vec3(route.x, previous.y + 1, route.z)),
+        bot.blockAt(new Vec3(route.x, previous.y, route.z)),
+        bot.blockAt(new Vec3(route.x, previous.y - 1, route.z)),
+        bot.blockAt(new Vec3(route.x, previous.y - 2, route.z))
+    ];
+    if (cells.some(block => !block)) return false;
+    if (cells.some(block => DIG_DOWN_LIQUID_BLOCKS.has(block.name))) return false;
+    if (cells.some(block => {
+        const properties = typeof block.getProperties === 'function' ? block.getProperties() : null;
+        return properties?.waterlogged === true;
+    })) return false;
+    if (cells.slice(0, 3).some(block =>
+        block.boundingBox !== 'empty' && !DIG_DOWN_AIR_BLOCKS.has(block.name)
+    )) return false;
+    if (cells.slice(0, 3).some(block => hasLiquidNeighbor(bot, block))) return false;
+    return isSafeDigDownFloor(cells[3]);
+}
+
 /** Verify that the exact return edge is a jump, not a pillar or a longer parkour. */
 function hasNormalJumpBack(bot, route, previous) {
     const movements = createDigDownTraversalMovements(bot);
@@ -2903,12 +2938,17 @@ export async function digDown(bot, distance = 10) {
                 log(bot, `Could not clear the selected descending route at ${obstruction.position}; stopping safely.`);
                 return false;
             }
-            const remaining = bot.blockAt(obstruction.position);
-            if (!remaining || remaining.type === obstruction.type ||
-                (remaining.boundingBox !== 'empty' && !DIG_DOWN_AIR_BLOCKS.has(remaining.name))) {
+            if (!await waitForDigDownBlockCleared(bot, obstruction.position)) {
                 log(bot, `The server did not confirm clearing ${obstruction.position}; stopping safely.`);
                 return false;
             }
+        }
+
+        // Revalidate every landing cell after edits; a falling block or liquid
+        // update must not turn the selected route into an unsafe drop.
+        if (!validateDigDownRoute(bot, route, previous)) {
+            log(bot, 'The selected landing changed while clearing the route; stopping before descent.');
+            return false;
         }
 
         // Confirm that the return edge exists in the actual edited world before
