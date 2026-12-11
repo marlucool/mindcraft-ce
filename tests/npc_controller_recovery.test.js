@@ -87,3 +87,34 @@ test('NPC does not attempt bedtime when returning home has no usable door', asyn
     assert.deepEqual(actions, ['npc:moveAway', 'npc:returnHome']);
     assert.equal(bedAttempted, false);
 });
+
+
+test('NPC does not continue daytime work inside home when its doorway is missing', async () => {
+    const controller = Object.create(NPCContoller.prototype);
+    const actions = [];
+    let goalAttempted = false;
+    controller.data = {
+        do_routine: true,
+        home: 'home',
+        curr_goal: {name: 'work_goal', quantity: 1},
+    };
+    controller.agent = {
+        bot: {time: {timeOfDay: 9000}, emit() {}},
+        isIdle: () => true,
+        actions: {
+            runAction: async (name, fn) => {
+                actions.push(name);
+                const value = await fn();
+                return {success: value !== false};
+            },
+        },
+    };
+    controller.currentBuilding = () => 'home';
+    controller.getBuildingDoor = () => null;
+    controller.executeGoal = async () => { goalAttempted = true; };
+
+    await controller.executeNext();
+
+    assert.deepEqual(actions, ['npc:moveAway', 'npc:exitBuilding']);
+    assert.equal(goalAttempted, false);
+});
