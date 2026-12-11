@@ -865,7 +865,7 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
             if (useDelay) { await new Promise(resolve => setTimeout(resolve, blockPlaceDelay)); }
             let msg = '/setblock ' + Math.floor(x) + ' ' + Math.floor(y) + ' ' + Math.floor(z) + ' air';
             block = bot.blockAt(new Vec3(x, y, z));
-            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+            if (!block || block.name === 'air' ||
                 (validateBlock && !validateBlock(block))) return false;
             bot.chat(msg);
             log(bot, `Used /setblock to break block at ${x}, ${y}, ${z}.`);
@@ -883,7 +883,7 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
             await bot.tool.equipForBlock(block);
             assertActionOwner(bot);
             block = bot.blockAt(new Vec3(x, y, z));
-            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+            if (!block || block.name === 'air' ||
                 (validateBlock && !validateBlock(block))) return false;
             const itemId = bot.heldItem ? bot.heldItem.type : null
             if (!block.canHarvest(itemId)) {
@@ -893,7 +893,7 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
         }
         if (validateBlock) {
             block = bot.blockAt(new Vec3(x, y, z));
-            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+            if (!block || block.name === 'air' ||
                 !validateBlock(block)) return false;
         }
         await bot.dig(block, true);
@@ -2847,7 +2847,7 @@ async function waitForDigDownLanding(bot, route, timeoutMs = 3000) {
         const position = bot.entity?.position;
         if (position && bot.entity.onGround === true &&
             Math.floor(position.x) === route.x &&
-            Math.floor(position.y) === route.feetY &&
+            Math.abs(position.y - route.feetY) <= 0.15 &&
             Math.floor(position.z) === route.z) return true;
         await new Promise(resolve => setTimeout(resolve, 50));
     }
@@ -3039,8 +3039,20 @@ export async function digDown(bot, distance = 10) {
 
         // The old foothold must still be a one-jump edge from the bot's actual node.
         if (!hasNormalJumpBack(bot, route, previous)) {
-            log(bot, 'The descent landed, but the normal jump-back route changed; stopping further descent.');
-            return false;
+            const completedSteps = descended + 1;
+            const position = bot.entity.position.floored();
+            const message = `The descent landed, but the normal jump-back route changed; stopping further descent. The bot is now at ${position}; ${completedSteps} of ${distance} requested steps were physically completed, but the return route is not verified.`;
+            log(bot, message);
+            return {
+                status: 'partial',
+                text: message,
+                data: {
+                    descended: completedSteps,
+                    requested: distance,
+                    position: position.toString(),
+                    returnRouteVerified: false,
+                },
+            };
         }
         descended++;
     }
