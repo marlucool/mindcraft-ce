@@ -46,3 +46,44 @@ test('stale built records without a construction template are safely ignored', (
     assert.equal(controller.currentBuilding(), null);
     assert.equal(controller.getBuildingDoor('removed_template'), null);
 });
+
+test('NPC does not attempt bedtime when returning home has no usable door', async () => {
+    const controller = Object.create(NPCContoller.prototype);
+    const actions = [];
+    let bedAttempted = false;
+    controller.data = {
+        do_routine: true,
+        home: 'home',
+        curr_goal: {name: 'old_goal', quantity: 1},
+    };
+    controller.agent = {
+        bot: {time: {timeOfDay: 14000}, emit() {}},
+        isIdle: () => true,
+        actions: {
+            runAction: async (name, fn) => {
+                actions.push(name);
+                const value = await fn();
+                return {success: value !== false};
+            },
+        },
+    };
+    controller.currentBuilding = () => null;
+    controller.getBuildingDoor = () => null;
+
+    // The first action is the routine's normal repositioning.
+    controller.agent.actions.runAction = async (name, fn) => {
+        actions.push(name);
+        if (name === 'npc:moveAway') return {success: true};
+        if (name === 'npc:returnHome') {
+            const value = await fn();
+            return {success: value !== false};
+        }
+        if (name === 'npc:bed') bedAttempted = true;
+        return {success: true};
+    };
+
+    await controller.executeNext();
+
+    assert.deepEqual(actions, ['npc:moveAway', 'npc:returnHome']);
+    assert.equal(bedAttempted, false);
+});
