@@ -126,8 +126,9 @@ export class NPCContoller {
                 let door_pos = this.getBuildingDoor(building);
                 if (door_pos) {
                     await this.agent.actions.runAction('npc:exitBuilding', async () => {
-                        await skills.useDoor(this.agent.bot, door_pos);
-                        await skills.moveAway(this.agent.bot, 2); // If the bot is too close to the building it will try to enter again
+                        const usedDoor = await skills.useDoor(this.agent.bot, door_pos);
+                        if (!usedDoor) return false;
+                        return await skills.moveAway(this.agent.bot, 2); // If the bot is too close to the building it will try to enter again
                     });
                 }
             }
@@ -143,14 +144,19 @@ export class NPCContoller {
             let building = this.currentBuilding();
             if (this.data.home !== null && (building === null || building != this.data.home)) {
                 let door_pos = this.getBuildingDoor(this.data.home);
-                await this.agent.actions.runAction('npc:returnHome', async () => {
-                    await skills.useDoor(this.agent.bot, door_pos);
+                const returnedHome = await this.agent.actions.runAction('npc:returnHome', async () => {
+                    if (!door_pos) return false;
+                    return await skills.useDoor(this.agent.bot, door_pos);
                 });
+                if (!returnedHome) {
+                    if (this.agent.isIdle()) this.agent.bot.emit('idle');
+                    return;
+                }
             }
 
-            // Go to bed
+            // Do not attempt to sleep when the return-home action failed.
             await this.agent.actions.runAction('npc:bed', async () => {
-                await skills.goToBed(this.agent.bot);
+                return await skills.goToBed(this.agent.bot);
             });
         }
 
