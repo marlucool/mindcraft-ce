@@ -66,6 +66,7 @@ function makeBot({ floors = [], extraBlocks = [], unloaded = [], gotoPosition, l
                 yield { result: { status: 'success', path: [] } };
             },
             async goto(goal) {
+                this.movementsDuringGoto = this.movements;
                 const target = gotoPosition
                     ? gotoPosition(goal)
                     : new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
@@ -98,11 +99,15 @@ test('digDown descends forward one supported block at a time and recalculates fr
         landingDelayMs: 60,
     });
 
+    const originalMovements = createMiningMovements(bot);
+    bot.pathfinder.setMovements(originalMovements);
+
     assert.equal(await runDigDown(bot, 2), true);
     assert.deepEqual(bot.entity.position, new Vec3(0.5, 62, -1.5));
-    assert.equal(bot.pathfinder.movements.canDig, false);
-    assert.deepEqual(bot.pathfinder.movements.scafoldingBlocks, []);
-    assert.equal(bot.pathfinder.movements.allow1by1towers, false);
+    assert.equal(bot.pathfinder.movementsDuringGoto.canDig, false);
+    assert.deepEqual(bot.pathfinder.movementsDuringGoto.scafoldingBlocks, []);
+    assert.equal(bot.pathfinder.movementsDuringGoto.allow1by1towers, false);
+    assert.equal(bot.pathfinder.movements, originalMovements);
     assert.match(bot.output, /Descended 2 blocks using supported diagonal steps/);
 });
 
