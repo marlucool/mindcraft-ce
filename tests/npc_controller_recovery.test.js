@@ -100,9 +100,14 @@ test('NPC does not attempt bedtime when returning home has no usable door', asyn
         },
     };
     controller.currentBuilding = () => null;
-    controller.getBuildingDoor = () => null;
+    controller.getBuildingDoor = () => ({x: 1, y: 64, z: 0});
+    controller.returnHomeThroughDoor = async doorPos => {
+        assert.deepEqual(doorPos, {x: 1, y: 64, z: 0});
+        return false;
+    };
 
-    // The first action is the routine's normal repositioning.
+    // The first action is the routine's normal repositioning. The recorded
+    // doorway exists, but the approach itself fails, so bedtime must be skipped.
     controller.agent.actions.runAction = async (name, fn) => {
         actions.push(name);
         if (name === 'npc:moveAway') return {success: true};
@@ -157,15 +162,22 @@ test('NPC can leave through a verified open passage when its recorded door block
     const controller = Object.create(NPCContoller.prototype);
     const calls = [];
     controller.agent = {
-        bot: { blockAt: () => ({ name: 'air', boundingBox: 'empty' }) },
+        bot: {
+            blockAt(position) {
+                if (position.y === 64) return {name: 'air', boundingBox: 'empty'};
+                if (position.y === 65) return {name: 'air', boundingBox: 'empty'};
+                if (position.y === 63) return {name: 'stone', boundingBox: 'block'};
+                return null;
+            },
+        },
     };
 
     const result = await controller.exitBuildingThroughDoor(
         { x: 1, y: 64, z: 0 },
         {
             useDoor: async () => { calls.push('useDoor'); return false; },
-            goToPosition: async (_bot, x, y, z, radius) => {
-                calls.push(['goToPosition', x, y, z, radius]);
+            goToPosition: async (_bot, x, y, z, radius, movementOptions) => {
+                calls.push(['goToPosition', x, y, z, radius, movementOptions]);
                 return true;
             },
             moveAway: async (_bot, distance) => {
@@ -176,11 +188,78 @@ test('NPC can leave through a verified open passage when its recorded door block
     );
 
     assert.equal(result, true);
-    assert.deepEqual(calls, [
-        'useDoor',
-        ['goToPosition', 1, 64, 0, 1],
-        ['moveAway', 2],
-    ]);
+    assert.equal(calls[0], 'useDoor');
+    assert.deepEqual(calls[1].slice(0, 5), ['goToPosition', 1, 64, 0, 0]);
+    assert.deepEqual(calls[1][5], {
+        allowDigging: false,
+        allowScaffolding: false,
+        allowDoorInteraction: false,
+        allowParkour: false,
+    });
+    assert.deepEqual(calls[2], ['moveAway', 2]);
+});
+
+test('nighttime return clears an open but unreachable home doorway and continues bedtime', async () => {
+    const controller = Object.create(NPCContoller.prototype);
+    controller.data = {home: 'home'};
+    const options = {
+        useDoor: async () => false,
+        goToPosition: async (_bot, _x, _y, _z, _radius, movementOptions) => {
+            assert.deepEqual(movementOptions, {
+                allowDigging: false,
+                allowScaffolding: false,
+                allowDoorInteraction: false,
+                allowParkour: false,
+            });
+            return false;
+        },
+    };
+    controller.agent = {
+        bot: {
+            blockAt(position) {
+                if (position.y === 64 || position.y === 65) return {name: 'air', boundingBox: 'empty'};
+                if (position.y === 63) return {name: 'stone', boundingBox: 'block'};
+                return null;
+            },
+        },
+    };
+
+    assert.equal(
+        await controller.returnHomeThroughDoor({x: 1, y: 64, z: 0}, options),
+        false
+    );
+    assert.equal(controller.data.home, null);
+});
+
+test('nighttime return does not use another door when the recorded opening is blocked', async () => {
+    const controller = Object.create(NPCContoller.prototype);
+    controller.data = {home: 'home'};
+    let triedNavigation = false;
+    controller.agent = {
+        bot: {
+            blockAt(position) {
+                if (position.y === 64) return {
+                    name: 'oak_door',
+                    boundingBox: 'block',
+                    getProperties: () => ({open: false}),
+                };
+                if (position.y === 65) return {name: 'air', boundingBox: 'empty'};
+                if (position.y === 63) return {name: 'stone', boundingBox: 'block'};
+                return null;
+            },
+        },
+    };
+
+    const result = await controller.returnHomeThroughDoor(
+        {x: 1, y: 64, z: 0},
+        {
+            useDoor: async () => false,
+            goToPosition: async () => { triedNavigation = true; return true; },
+        }
+    );
+    assert.equal(result, false);
+    assert.equal(triedNavigation, false);
+    assert.equal(controller.data.home, 'home');
 });
 
 test('NPC without a configured home does not try to exit when outside any building', async () => {
