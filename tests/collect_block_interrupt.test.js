@@ -17,9 +17,9 @@ function fixture({ goto } = {}) {
         canHarvest: () => true
     };
     const bot = Object.assign(new EventEmitter(), {
-        registry, version: '1.21.11', world: {},
+        registry, version: '1.21.11', world: {}, entities: {},
         inventory: { items: () => collected ? [{ name: 'dirt', count: collected }] : [] },
-        entity: { position: new Vec3(0, 64, 0) },
+        entity: { position: new Vec3(0, 64, 0), width: 0.6, height: 1.8, yaw: 0, pitch: 0, onGround: true, effects: {}, velocity: new Vec3(0,0,0), isInWater: false, isInLava: false },
         game: { gameMode: 'survival' },
         heldItem: { type: 1 },
         interrupt_code: false,
@@ -57,7 +57,7 @@ function fixture({ goto } = {}) {
 test('collectBlocks completes a confirmed single-block collection', async () => {
     const state = fixture();
     const result = await state.run();
-    assert.equal(result.status, 'ok');
+    assert.equal(result.status, 'ok', result.text);
     assert.equal(result.data?.broken ?? result.broken, 1);
     assert.equal(state.collected, 1);
 });
