@@ -1,52 +1,83 @@
 // SPDX-License-Identifier: CC0-1.0
+// The chest skills (putInChest, takeFromChest, viewChest) use the nearest chest, trapped chest or barrel. They
+// searched for chests alone, so a bot standing by a barrel said there was no chest nearby.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
-import { startDoorInterval, useDoor } from '../src/agent/library/skills.js';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
 
-test('door recovery timers are independent between bots', () => {
-    const originalSetInterval = globalThis.setInterval;
-    const originalClearInterval = globalThis.clearInterval;
-    const cleared = [];
-    let nextId = 0;
-    globalThis.setInterval = (callback, delay) => ({ id: ++nextId, callback, delay });
-    globalThis.clearInterval = timer => { if (timer) cleared.push(timer); };
-    const makeBot = () => ({
-        entity: { position: new Vec3(0, 64, 0) },
-        blockAt: () => null,
-        activateBlock: async () => {},
-        interrupt_code: false,
-    });
-    try {
-        const firstBot = makeBot();
-        const secondBot = makeBot();
-        const firstTimer = startDoorInterval(firstBot);
-        const secondTimer = startDoorInterval(secondBot);
+const VERSION = '1.21.11';
 
-        assert.ok(!cleared.includes(firstTimer), 'starting another bot must not clear the first bot timer');
-        assert.ok(!cleared.includes(secondTimer));
+// The skills name blocks through mcdata.js, which loads its game data when a bot logs in. A bot pointed at a
+// closed port never connects; telling it that it logged in loads the data all the same.
+let mc, skills;
+async function loadGameData() {
+    if (mc) return;
+    mc = await import('../src/utils/mcdata.js');
+    mc.initializeMinecraftData(VERSION);
+    skills = await import('../src/agent/library/skills.js');
+}
 
-        const replacement = startDoorInterval(firstBot);
-        assert.ok(cleared.includes(firstTimer), 'restarting the same bot replaces its previous timer');
-        assert.ok(!cleared.includes(secondTimer), 'restarting one bot must leave the other bot timer running');
-        globalThis.clearInterval(replacement);
-        globalThis.clearInterval(secondTimer);
-    } finally {
-        globalThis.setInterval = originalSetInterval;
-        globalThis.clearInterval = originalClearInterval;
+/**
+ * A bot in cheat mode (so walking to a container is one /tp) beside some containers, each with what it holds.
+ * @param {{name: string, position: Vec3, items: {name: string, type: number, count: number}[]}[]} containers
+ */
+function botBeside(containers) {
+    const opened = [];
+    const bot = {
+        output: '',
+        entity: { position: new Vec3(0.5, 64, 0.5) },
+        modes: { isOn: mode => mode === 'cheat', pause() {} },
+        chat() {},
+        findBlocks: ({ matching, maxDistance, count }) => {
+            const ids = [].concat(matching);
+            return containers.filter(c => ids.includes(mc.getBlockId(c.name)) && c.position.distanceTo(bot.entity.position) <= maxDistance)
+                .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))
+                .slice(0, count).map(c => c.position);
+        },
+        blockAt: pos => containers.find(c => c.position.equals(pos.floored())) ?? null,
+        inventory: { items: () => [], findInventoryItem: () => null },
+        openContainer: async block => {
+            opened.push(block.name);
+            return {
+                containerItems: () => block.items,
+                withdraw: async (type, metadata, count) => {
+                    const item = block.items.find(i => i.type === type);
+                    item.count -= count;
+                },
+                deposit: async () => {},
+                close: async () => {},
+            };
+        },
+    };
+    return { bot, opened };
+}
+
+test('a barrel or a trapped chest is viewed and taken from as a chest is', async () => {
+    await loadGameData();
+    for (const name of ['barrel', 'trapped_chest']) {
+        const container = { name, position: new Vec3(3, 64, 0), items: [{ name: 'iron_ingot', type: 1, count: 9 }] };
+        const { bot, opened } = botBeside([container]);
+        assert.equal(await skills.viewChest(bot), true, bot.output);
+        assert.match(bot.output, /9 iron_ingot/);
+        assert.equal(await skills.takeFromChest(bot, 'iron_ingot', 4), true, bot.output);
+        assert.equal(container.items[0].count, 5);
+        assert.deepEqual(opened, [name, name]);
     }
 });
 
-test('useDoor returns a clear failure if the selected door disappears before arrival', async () => {
-    const bot = {
-        output: '',
-        pathfinder: { setGoal() {}, isMoving: () => false },
-        blockAt: () => null,
-        lookAt: async () => assert.fail('must not look at a missing door'),
-        activateBlock: async () => assert.fail('must not activate a missing door'),
-        setControlState: () => assert.fail('must not walk through a missing door'),
-    };
+test('the nearest of them is used, whatever its kind', async () => {
+    await loadGameData();
+    const chest = { name: 'chest', position: new Vec3(10, 64, 0), items: [] };
+    const barrel = { name: 'barrel', position: new Vec3(3, 64, 0), items: [] };
+    const { bot, opened } = botBeside([chest, barrel]);
+    assert.equal(await skills.viewChest(bot), true);
+    assert.deepEqual(opened, ['barrel']);
+});
 
-    assert.equal(await useDoor(bot, new Vec3(3, 64, 0)), false);
-    assert.match(bot.output, /no longer present/);
+test('with none nearby, it says there is no chest or barrel', async () => {
+    await loadGameData();
+    const { bot } = botBeside([{ name: 'furnace', position: new Vec3(2, 64, 0), items: [] }]);
+    assert.equal(await skills.viewChest(bot), false);
+    assert.match(bot.output, /Could not find a chest or barrel nearby/);
 });

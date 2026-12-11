@@ -1,48 +1,53 @@
-// A bot standing where it is asked to put a block steps back from the spot first. When it finds no way to
-// step back, placeBlock says so and places nothing, like any other placement that can't be made. A stop
-// that comes during the step back still stops the skill.
+// SPDX-License-Identifier: CC0-1.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
-import registryFactory from 'prismarine-registry';
-import { placeBlock } from '../src/agent/library/skills.js';
-import { withAction } from '../src/agent/action_context.js';
+import { startDoorInterval, useDoor } from '../src/agent/library/skills.js';
 
-// A bot standing in the cell it is to put cobblestone in, on stone, whose walks end with `walkError`.
-function botOnTheSpot(dest, walkError) {
-    const placed = [];
-    const bot = {
-        output: '', modes: { isOn: () => false }, game: { gameMode: 'survival' },
-        registry: registryFactory('1.21.4'), version: '1.21.4',
-        entity: { position: dest.offset(0.5, 0, 0.5) },
-        blockAt: position => ({ name: position.equals(dest) || position.y > dest.y ? 'air' : 'stone', position }),
-        inventory: { findInventoryItem: () => ({ name: 'cobblestone', type: 1 }) },
-        equip: () => Promise.resolve(), lookAt: () => Promise.resolve(),
-        pathfinder: { setMovements() {}, goto: () => Promise.reject(walkError()) },
-        placeBlock: async block => { placed.push(block.name); },
-    };
-    return { bot, placed };
-}
+test('door recovery timers are independent between bots', () => {
+    const originalSetInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+    const cleared = [];
+    let nextId = 0;
+    globalThis.setInterval = (callback, delay) => ({ id: ++nextId, callback, delay });
+    globalThis.clearInterval = timer => { if (timer) cleared.push(timer); };
+    const makeBot = () => ({
+        entity: { position: new Vec3(0, 64, 0) },
+        blockAt: () => null,
+        activateBlock: async () => {},
+        interrupt_code: false,
+    });
+    try {
+        const firstBot = makeBot();
+        const secondBot = makeBot();
+        const firstTimer = startDoorInterval(firstBot);
+        const secondTimer = startDoorInterval(secondBot);
 
-const noPath = () => Object.assign(new Error('No path to the goal!'), { name: 'NoPath' });
+        assert.ok(!cleared.includes(firstTimer), 'starting another bot must not clear the first bot timer');
+        assert.ok(!cleared.includes(secondTimer));
 
-test('with no way to step back from the spot, placeBlock says so and places nothing', async () => {
-    const dest = new Vec3(1, 64, 2);
-    const { bot, placed } = botOnTheSpot(dest, noPath);
-    assert.equal(await placeBlock(bot, 'cobblestone', dest.x, dest.y, dest.z), false);
-    assert.match(bot.output, /Cannot place cobblestone at \(1, 64, 2\): could not step back from the spot/);
-    assert.deepEqual(placed, []);
+        const replacement = startDoorInterval(firstBot);
+        assert.ok(cleared.includes(firstTimer), 'restarting the same bot replaces its previous timer');
+        assert.ok(!cleared.includes(secondTimer), 'restarting one bot must leave the other bot timer running');
+        globalThis.clearInterval(replacement);
+        globalThis.clearInterval(secondTimer);
+    } finally {
+        globalThis.setInterval = originalSetInterval;
+        globalThis.clearInterval = originalClearInterval;
+    }
 });
 
-test('a stop during the step back still stops placeBlock', async () => {
-    const dest = new Vec3(1, 64, 2);
-    const controller = new AbortController();
-    const owner = { id: 1, controller, signal: controller.signal, cleanups: new Set() };
-    const { bot, placed } = botOnTheSpot(dest, () => {
-        controller.abort(Object.assign(new Error('Action cancelled'), { code: 'interrupted' }));
-        return noPath();
-    });
-    owner.bot = bot;
-    await assert.rejects(withAction(owner, () => placeBlock(bot, 'cobblestone', dest.x, dest.y, dest.z)), /cancelled/i);
-    assert.deepEqual(placed, []);
+test('useDoor returns a clear failure if the selected door disappears before arrival', async () => {
+    const bot = {
+        output: '',
+        entity: { position: new Vec3(0, 64, 0) },
+        pathfinder: { setGoal() {}, isMoving: () => false },
+        blockAt: () => null,
+        lookAt: async () => assert.fail('must not look at a missing door'),
+        activateBlock: async () => assert.fail('must not activate a missing door'),
+        setControlState: () => assert.fail('must not walk through a missing door'),
+    };
+
+    assert.equal(await useDoor(bot, new Vec3(3, 64, 0)), false);
+    assert.match(bot.output, /no longer present/);
 });

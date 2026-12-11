@@ -14,7 +14,7 @@ test('killing a player names the player', async () => {
     const target = { id: 1, type: 'player', name: 'player', username: 'Steve', position: new Vec3(1, 64, 0) };
     const bot = {
         // The real game data, for the walk the bot plans to pick up what the fight dropped (nothing here).
-        registry: require('prismarine-registry')(settings.minecraft_version),
+        registry: require('prismarine-registry')('1.21.11'),
         username: 'andy', output: '', interrupt_code: false,
         on() { return this; }, off() { return this; },
         entity: { position: new Vec3(0, 64, 0) },

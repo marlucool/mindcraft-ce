@@ -6,12 +6,12 @@ import { EventEmitter } from 'node:events';
 import { Vec3 } from 'vec3';
 import minecraftData from 'minecraft-data';
 import { initModes } from '../src/agent/modes.js';
-import rootSettings from '../settings.js';
 
-// Initialise the version-specific registry directly; mode tests do not need a Mineflayer connection.
+// Initialise a concrete supported version; mode tests do not need a Mineflayer connection.
+const VERSION = '1.21.11';
 async function loadGameData() {
     const mc = await import('../src/utils/mcdata.js');
-    mc.initializeMinecraftData(rootSettings.minecraft_version);
+    mc.initializeMinecraftData(VERSION);
 }
 
 // A bot just killed by a heavy hit, in lava: self_preservation would say "I'm on fire!" or "I'm dying!"

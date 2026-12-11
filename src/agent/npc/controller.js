@@ -122,13 +122,16 @@ export class NPCContoller {
         if (!this.data.do_routine || this.agent.bot.time.timeOfDay < 13000) { 
             // Exit any buildings
             let building = this.currentBuilding();
-            if (building == this.data.home) {
-                let door_pos = this.getBuildingDoor(building);
-                if (door_pos) {
-                    await this.agent.actions.runAction('npc:exitBuilding', async () => {
-                        await skills.useDoor(this.agent.bot, door_pos);
-                        await skills.moveAway(this.agent.bot, 2); // If the bot is too close to the building it will try to enter again
-                    });
+            if (building !== null) {
+                const door_pos = this.getBuildingDoor(building);
+                // Never continue the work cycle from inside the home when its
+                // recorded doorway is missing or cannot be used.
+                const exited = await this.agent.actions.runAction('npc:exitBuilding', async () =>
+                    this.exitBuildingThroughDoor(door_pos)
+                );
+                if (!exited.success) {
+                    if (this.agent.isIdle()) this.agent.bot.emit('idle');
+                    return;
                 }
             }
 
@@ -143,19 +146,50 @@ export class NPCContoller {
             let building = this.currentBuilding();
             if (this.data.home !== null && (building === null || building != this.data.home)) {
                 let door_pos = this.getBuildingDoor(this.data.home);
-                await this.agent.actions.runAction('npc:returnHome', async () => {
-                    await skills.useDoor(this.agent.bot, door_pos);
+                const returnedHome = await this.agent.actions.runAction('npc:returnHome', async () => {
+                    if (!door_pos) return false;
+                    return await skills.useDoor(this.agent.bot, door_pos);
                 });
+                if (!returnedHome.success) {
+                    if (this.agent.isIdle()) this.agent.bot.emit('idle');
+                    return;
+                }
             }
 
-            // Go to bed
+            // Do not attempt to sleep when the return-home action failed.
             await this.agent.actions.runAction('npc:bed', async () => {
-                await skills.goToBed(this.agent.bot);
+                return await skills.goToBed(this.agent.bot);
             });
         }
 
         if (this.agent.isIdle())
             this.agent.bot.emit('idle');
+    }
+
+
+    async exitBuildingThroughDoor(doorPos, skillSet = skills) {
+        if (!doorPos) return false;
+        const bot = this.agent.bot;
+        const usedDoor = await skillSet.useDoor(bot, doorPos);
+        if (usedDoor) return skillSet.moveAway(bot, 2);
+
+        // A construction template can retain a doorway coordinate after its door
+        // block is removed. Fall back only for a demonstrably open passage.
+        const opening = bot.blockAt(doorPos);
+        const properties = typeof opening?.getProperties === 'function'
+            ? opening.getProperties()
+            : opening?._properties;
+        const isOpenPassage = opening && (
+            ['air', 'cave_air', 'void_air'].includes(opening.name) ||
+            (opening.name?.includes('door') && properties?.open === true)
+        );
+        if (!isOpenPassage) return false;
+
+        const reachedOpening = await skillSet.goToPosition(
+            bot, doorPos.x, doorPos.y, doorPos.z, 1
+        );
+        if (!reachedOpening) return false;
+        return skillSet.moveAway(bot, 2);
     }
 
     async executeGoal() {
