@@ -13,7 +13,7 @@ import { goToNearestBlock, goToNearestEntity, goToPlayer } from '../src/agent/li
 const VERSION = '1.21.11';
 const registry = minecraftData(VERSION);
 
-test.before(() => {
+test.beforeEach(() => {
     setSettings({ ...rootSettings, minecraft_version: VERSION });
     initializeMinecraftData(VERSION);
 });
