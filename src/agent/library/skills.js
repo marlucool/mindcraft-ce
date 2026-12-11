@@ -2826,17 +2826,50 @@ function hasClearDigDownReturnHeadroom(bot, previous) {
         (DIG_DOWN_AIR_BLOCKS.has(block.name) || block.boundingBox === 'empty'));
 }
 
-function hasNormalJumpBack(bot, route, previous) {
-    const movements = createDigDownTraversalMovements(bot);
-    const lowerNode = { x: route.x, y: route.feetY, z: route.z, remainingBlocks: 0 };
-    return movements.getNeighbors(lowerNode).some(move =>
-        move.x === previous.x &&
-        move.y === previous.y &&
-        move.z === previous.z &&
+function hasNormalJumpEdge(movements, from, to) {
+    const fromNode = { x: from.x, y: from.y, z: from.z, remainingBlocks: 0 };
+    return movements.getNeighbors(fromNode).some(move =>
+        move.x === to.x &&
+        move.y === to.y &&
+        move.z === to.z &&
         move.toBreak.length === 0 &&
         move.toPlace.length === 0 &&
         move.parkour === false
     );
+}
+
+function hasNormalJumpBack(bot, route, previous) {
+    const movements = createDigDownTraversalMovements(bot);
+    return hasNormalJumpEdge(movements, { x: route.x, y: route.feetY, z: route.z }, previous);
+}
+
+/** Verify every recorded return edge, not only the most recent foothold. */
+function hasNormalReturnChain(bot, nodes) {
+    const movements = createDigDownTraversalMovements(bot);
+    for (let index = nodes.length - 1; index > 0; index--) {
+        if (!hasNormalJumpEdge(movements, nodes[index], nodes[index - 1])) return false;
+    }
+    return true;
+}
+
+function partialDigDownResult(bot, message, descended, requested, {
+    returnRouteVerified = false,
+    landingFloorSafe = true,
+} = {}) {
+    const position = bot.entity.position.floored();
+    const text = `${message} The bot is at ${position}; ${descended} of ${requested} requested steps were physically completed.`;
+    log(bot, text);
+    return {
+        status: 'partial',
+        text,
+        data: {
+            descended,
+            requested,
+            position: position.toString(),
+            returnRouteVerified,
+            landingFloorSafe,
+        },
+    };
 }
 
 /** Wait for both the expected block cell and the grounded state; goto can resolve while falling. */
@@ -2867,7 +2900,7 @@ export async function digDown(bot, distance = 10) {
      * preserved foothold. Each landing is confirmed before another step starts.
      * @param {MinecraftBot} bot
      * @param {number} distance
-     * @returns {Promise<boolean>} true only when the requested descent is confirmed.
+     * @returns {Promise<boolean | {status: 'partial', text: string, data: object}>}
      */
     if (!Number.isSafeInteger(distance) || distance < 1) {
         log(bot, 'Dig-down distance must be a positive integer.');
@@ -2899,6 +2932,7 @@ export async function digDown(bot, distance = 10) {
     else breakMovements.allowEntityDetection = false;
 
     let descended = 0;
+    let returnChain = null;
     // Preserve every foothold and the two blocks of clearance needed to jump back.
     const protectedReturnCells = new Set();
     for (let step = 0; step < distance; step++) {
@@ -2920,8 +2954,25 @@ export async function digDown(bot, distance = 10) {
             blockAtFeet.boundingBox !== 'empty' ? 1 : 0
         );
         const previous = { x: feet.x, y: feetY, z: feet.z };
+        if (!returnChain) {
+            returnChain = [previous];
+        } else {
+            const last = returnChain[returnChain.length - 1];
+            if (last.x !== previous.x || last.y !== previous.y || last.z !== previous.z) {
+                return partialDigDownResult(bot, 'The bot left the last verified foothold; stopping descent.', descended, distance);
+            }
+            if (!hasNormalReturnChain(bot, returnChain)) {
+                return partialDigDownResult(bot, 'An earlier return-jump edge became blocked; stopping before another descent.', descended, distance);
+            }
+        }
         const currentSupport = bot.blockAt(new Vec3(feet.x, feetY - 1, feet.z));
         if (!isSafeDigDownFloor(currentSupport)) {
+            if (descended > 0) {
+                return partialDigDownResult(bot, 'The current supporting floor is no longer safe; stopping descent.', descended, distance, {
+                    returnRouteVerified: false,
+                    landingFloorSafe: false,
+                });
+            }
             log(bot, 'Stopping descent because the current foothold is not a stable full-height surface.');
             return false;
         }
@@ -2966,7 +3017,13 @@ export async function digDown(bot, distance = 10) {
         }
 
         if (!route) {
-            log(bot, `Descended ${descended} blocks; no safe one-block diagonal step with a stable landing and a normal jump-back route was found.`);
+            const message = 'No safe one-block diagonal step with a stable landing and a normal jump-back route was found.';
+            if (descended > 0) {
+                return partialDigDownResult(bot, message, descended, distance, {
+                    returnRouteVerified: true,
+                });
+            }
+            log(bot, `Descended 0 blocks; ${message}`);
             return false;
         }
 
@@ -3034,31 +3091,24 @@ export async function digDown(bot, distance = 10) {
         // Recheck the actual landing support: collision-equivalent sand/gravel is not safe.
         const landedFloor = bot.blockAt(new Vec3(route.x, route.feetY - 1, route.z));
         if (!isSafeDigDownFloor(landedFloor)) {
-            log(bot, 'The descent landed on an unstable or changed floor; stopping further descent.');
-            return false;
+            return partialDigDownResult(bot, 'The descent landed, but the supporting floor is no longer safe; stopping further descent.', descended + 1, distance, {
+                returnRouteVerified: false,
+                landingFloorSafe: false,
+            });
         }
 
-        // The old foothold must still be a one-jump edge from the bot's actual node.
-        if (!hasNormalJumpBack(bot, route, previous)) {
-            const completedSteps = descended + 1;
-            const position = bot.entity.position.floored();
-            const message = `The descent landed, but the normal jump-back route changed; stopping further descent. The bot is now at ${position}; ${completedSteps} of ${distance} requested steps were physically completed, but the return route is not verified.`;
-            log(bot, message);
-            return {
-                status: 'partial',
-                text: message,
-                data: {
-                    descended: completedSteps,
-                    requested: distance,
-                    position: position.toString(),
-                    returnRouteVerified: false,
-                },
-            };
+        // Verify the entire route back to the starting foothold. A world update
+        // can invalidate an older edge even when the newest jump still works.
+        const landedNode = { x: route.x, y: route.feetY, z: route.z };
+        const candidateReturnChain = [...returnChain, landedNode];
+        if (!hasNormalReturnChain(bot, candidateReturnChain)) {
+            return partialDigDownResult(bot, 'The descent landed, but an earlier return-jump edge changed; stopping further descent.', descended + 1, distance);
         }
+        returnChain = candidateReturnChain;
         descended++;
     }
 
-    log(bot, `Descended ${descended} blocks using supported diagonal steps with verified normal jump-back routes.`);
+    log(bot, `Descended ${descended} blocks using supported diagonal steps with a verified return chain to the starting foothold.`);
     return true;
 }
 
