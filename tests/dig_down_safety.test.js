@@ -452,3 +452,25 @@ test('digDown reports partial progress if its landing support changes to magma a
     assert.equal(result.data.landingFloorSafe, false);
     assert.match(result.text, /supporting floor is no longer safe/);
 });
+
+
+test('digDown allows already-open doors in the verified return chain', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    const originalBlockAt = bot.blockAt.bind(bot);
+    let doorAfterLanding = false;
+    const openDoor = makeBlock('oak_door', new Vec3(0, 65, 0));
+    openDoor.openable = true;
+    openDoor.getProperties = () => ({ open: true });
+    bot.blockAt = position => doorAfterLanding && key(position) === '0,65,0'
+        ? openDoor
+        : originalBlockAt(position);
+    bot.pathfinder.goto = async goal => {
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+        bot.entity.onGround = true;
+        doorAfterLanding = true;
+    };
+
+    assert.equal(await runDigDown(bot, 1), true);
+});
