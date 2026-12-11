@@ -2719,9 +2719,13 @@ function stringifyItem(bot, item) {
 
 const DIG_DOWN_AIR_BLOCKS = new Set(['air', 'cave_air', 'void_air']);
 const DIG_DOWN_LIQUID_BLOCKS = new Set(['water', 'lava', 'bubble_column', 'seagrass', 'tall_seagrass', 'kelp', 'kelp_plant']);
-const DIG_DOWN_UNSTABLE_FLOORS = new Set([
+const DIG_DOWN_UNSAFE_FLOORS = new Set([
+    // Unstable or falling supports.
     'sand', 'red_sand', 'gravel', 'suspicious_sand', 'suspicious_gravel',
-    'anvil', 'chipped_anvil', 'damaged_anvil'
+    'anvil', 'chipped_anvil', 'damaged_anvil',
+    // Full-height collision shapes that can still damage an entity standing on them.
+    'magma_block', 'cactus', 'campfire', 'soul_campfire',
+    'sweet_berry_bush', 'wither_rose', 'fire', 'soul_fire'
 ]);
 const DIG_DOWN_BREAK_NEIGHBORS = [
     [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]
@@ -2732,7 +2736,7 @@ export function isSafeDigDownFloor(block) {
     if (!block || block.boundingBox !== 'block' ||
         DIG_DOWN_AIR_BLOCKS.has(block.name) ||
         DIG_DOWN_LIQUID_BLOCKS.has(block.name) ||
-        DIG_DOWN_UNSTABLE_FLOORS.has(block.name) ||
+        DIG_DOWN_UNSAFE_FLOORS.has(block.name) ||
         block.name.endsWith('_concrete_powder')) return false;
 
     const properties = typeof block.getProperties === 'function' ? block.getProperties() : null;
@@ -2771,6 +2775,7 @@ function canSafelyClearDigDownBlock(bot, movements, block) {
 function createDigDownTraversalMovements(bot) {
     const movements = createMiningMovements(bot);
     movements.canDig = false;
+    movements.canOpenDoors = false;
     movements.scafoldingBlocks = [];
     movements.allow1by1towers = false;
     if (bot.entities) movements.updateCollisionIndex();
