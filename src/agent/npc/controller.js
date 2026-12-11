@@ -122,7 +122,7 @@ export class NPCContoller {
         if (!this.data.do_routine || this.agent.bot.time.timeOfDay < 13000) { 
             // Exit any buildings
             let building = this.currentBuilding();
-            if (building == this.data.home) {
+            if (building !== null) {
                 const door_pos = this.getBuildingDoor(building);
                 // Never continue the work cycle from inside the home when its
                 // recorded doorway is missing or cannot be used.
