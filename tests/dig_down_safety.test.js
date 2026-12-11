@@ -27,10 +27,11 @@ function makeBlock(name, position, { shapes, diggable } = {}) {
         diggable: diggable ?? data.diggable,
         getProperties: () => ({}),
         digTime: () => 100,
+        canHarvest: () => true,
     };
 }
 
-function makeBot({ floors = [], extraBlocks = [], unloaded = [], gotoPosition } = {}) {
+function makeBot({ floors = [], extraBlocks = [], unloaded = [], gotoPosition, landingDelayMs = 0 } = {}) {
     const blocks = new Map([['0,63,0', makeBlock('stone', new Vec3(0, 63, 0))]]);
     for (const [x, y, z, name] of floors) blocks.set(`${x},${y},${z}`, makeBlock(name, new Vec3(x, y, z)));
     for (const [x, y, z, name, options] of extraBlocks) {
@@ -69,7 +70,8 @@ function makeBot({ floors = [], extraBlocks = [], unloaded = [], gotoPosition } 
                     ? gotoPosition(goal)
                     : new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
                 bot.entity.position = target.clone();
-                bot.entity.onGround = true;
+                bot.entity.onGround = landingDelayMs === 0;
+                if (landingDelayMs > 0) setTimeout(() => { bot.entity.onGround = true; }, landingDelayMs);
             },
             stop() {},
         },
@@ -93,6 +95,7 @@ test('digDown descends forward one supported block at a time and recalculates fr
             [0, 62, -1, 'stone'],
             [0, 61, -2, 'stone'],
         ],
+        landingDelayMs: 60,
     });
 
     assert.equal(await runDigDown(bot, 2), true);
@@ -185,6 +188,17 @@ test('digDown does not report success when pathfinding lands in the wrong cell',
 
     assert.equal(await runDigDown(bot, 1), false);
     assert.match(bot.output, /expected diagonal landing was not confirmed/);
+});
+
+test('digDown refuses a step whose return jump has blocked headroom', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+        extraBlocks: [[0, 65, 0, 'bedrock']],
+    });
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.equal(bot.entity.position.y, 64);
+    assert.match(bot.output, /not reachable by a normal jump/);
 });
 
 test('digDown requires a confirmed grounded starting position', async () => {
