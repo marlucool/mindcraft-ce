@@ -9,7 +9,7 @@ import rootSettings from '../settings.js';
 // Load the version-specific registry directly; these tests do not need a Mineflayer connection.
 async function loadGameData() {
     const mc = await import('../src/utils/mcdata.js');
-    mc.initializeMinecraftData(rootSettings.minecraft_version);
+    mc.initializeMinecraftData('1.21.11');
     return mc;
 }
 
