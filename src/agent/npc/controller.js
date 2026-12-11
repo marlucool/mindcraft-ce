@@ -123,17 +123,18 @@ export class NPCContoller {
             // Exit any buildings
             let building = this.currentBuilding();
             if (building == this.data.home) {
-                let door_pos = this.getBuildingDoor(building);
-                if (door_pos) {
-                    const exited = await this.agent.actions.runAction('npc:exitBuilding', async () => {
-                        const usedDoor = await skills.useDoor(this.agent.bot, door_pos);
-                        if (!usedDoor) return false;
-                        return await skills.moveAway(this.agent.bot, 2); // If the bot is too close to the building it will try to enter again
-                    });
-                    if (!exited.success) {
-                        if (this.agent.isIdle()) this.agent.bot.emit('idle');
-                        return;
-                    }
+                const door_pos = this.getBuildingDoor(building);
+                // Never continue the work cycle from inside the home when its
+                // recorded doorway is missing or cannot be used.
+                const exited = await this.agent.actions.runAction('npc:exitBuilding', async () => {
+                    if (!door_pos) return false;
+                    const usedDoor = await skills.useDoor(this.agent.bot, door_pos);
+                    if (!usedDoor) return false;
+                    return await skills.moveAway(this.agent.bot, 2); // If the bot is too close to the building it will try to enter again
+                });
+                if (!exited.success) {
+                    if (this.agent.isIdle()) this.agent.bot.emit('idle');
+                    return;
                 }
             }
 
