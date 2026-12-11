@@ -3065,7 +3065,15 @@ export async function digDown(bot, distance = 10) {
         route.obstructions.sort((left, right) => right.position.y - left.position.y);
         for (const obstruction of route.obstructions) {
             assertActionOwner(bot);
-            if (bot.interrupt_code) return false;
+            if (bot.interrupt_code) {
+                return stopDigDown(
+                    bot,
+                    'Descent interrupted while clearing the selected route; stopping at the bot\'s current position.',
+                    descended,
+                    distance,
+                    { returnRouteVerified: descended > 0 }
+                );
+            }
             const liveBlock = bot.blockAt(obstruction.position);
             if (!liveBlock || liveBlock.name === 'air' || liveBlock.boundingBox === 'empty') continue;
             if (!canSafelyClearDigDownBlock(bot, breakMovements, liveBlock)) {
