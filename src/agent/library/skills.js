@@ -2812,10 +2812,23 @@ function validateDigDownRoute(bot, route, previous) {
         return properties?.waterlogged === true;
     })) return false;
     if (cells.slice(0, 3).some(block =>
-        block.boundingBox !== 'empty' && !DIG_DOWN_AIR_BLOCKS.has(block.name)
+        block.boundingBox !== 'empty' &&
+        !DIG_DOWN_AIR_BLOCKS.has(block.name) &&
+        !isOpenDigDownDoor(block)
     )) return false;
     if (cells.slice(0, 3).some(block => hasLiquidNeighbor(bot, block))) return false;
     return isSafeDigDownFloor(cells[3]);
+}
+
+/** Raw Mineflayer blocks do not carry the pathfinder-only "openable" flag. */
+function isOpenDigDownDoor(block) {
+    if (!block?.name) return false;
+    const isOpenable = block.name.endsWith('_door') ||
+        block.name.endsWith('_fence_gate') ||
+        block.name.endsWith('_trapdoor');
+    if (!isOpenable) return false;
+    const properties = typeof block.getProperties === 'function' ? block.getProperties() : null;
+    return properties?.open === true;
 }
 
 /** Verify that the exact return edge is a jump, not a pillar or a longer parkour. */
@@ -2826,7 +2839,7 @@ function hasClearDigDownReturnHeadroom(bot, previous) {
         if (!block || DIG_DOWN_LIQUID_BLOCKS.has(block.name)) return false;
         const properties = typeof block.getProperties === 'function' ? block.getProperties() : null;
         if (properties?.waterlogged === true) return false;
-        const alreadyOpenDoor = block.openable && properties?.open === true;
+        const alreadyOpenDoor = isOpenDigDownDoor(block);
         return DIG_DOWN_AIR_BLOCKS.has(block.name) || block.boundingBox === 'empty' || alreadyOpenDoor;
     });
 }
@@ -2879,6 +2892,15 @@ function partialDigDownResult(bot, message, descended, requested, {
             landingFloorSafe,
         },
     };
+}
+
+/** Preserve verified physical progress when a later step cannot safely continue. */
+function stopDigDown(bot, message, descended, requested, options = {}) {
+    if (descended > 0) {
+        return partialDigDownResult(bot, message, descended, requested, options);
+    }
+    log(bot, message);
+    return false;
 }
 
 /** Wait for both the expected block cell and the grounded state; goto can resolve while falling. */
@@ -2942,17 +2964,23 @@ export async function digDown(bot, distance = 10) {
     const protectedReturnCells = new Set();
     for (let step = 0; step < distance; step++) {
         assertActionOwner(bot);
-        if (bot.interrupt_code) return false;
+        if (bot.interrupt_code) {
+            return stopDigDown(bot, 'Descent interrupted; stopping at the bot\'s current position.', descended, distance);
+        }
         if (bot.entity.onGround !== true) {
-            log(bot, 'Stopping descent because the bot is no longer standing on solid ground.');
-            return false;
+            return stopDigDown(bot, 'The bot is no longer standing on solid ground; stopping descent.', descended, distance, {
+                returnRouteVerified: false,
+                landingFloorSafe: false,
+            });
         }
 
         const feet = bot.entity.position.floored();
         const blockAtFeet = bot.blockAt(feet);
         if (!blockAtFeet) {
-            log(bot, 'Stopping descent because the current foot position is not loaded.');
-            return false;
+            return stopDigDown(bot, 'The current foot position is not loaded; stopping descent.', descended, distance, {
+                returnRouteVerified: false,
+                landingFloorSafe: false,
+            });
         }
         const feetY = feet.y + (
             bot.entity.position.y - feet.y > 0.001 &&
@@ -3041,8 +3069,12 @@ export async function digDown(bot, distance = 10) {
             const liveBlock = bot.blockAt(obstruction.position);
             if (!liveBlock || liveBlock.name === 'air' || liveBlock.boundingBox === 'empty') continue;
             if (!canSafelyClearDigDownBlock(bot, breakMovements, liveBlock)) {
-                log(bot, `Stopped before clearing ${obstruction.position}: its surrounding blocks are not safe to mine.`);
-                return false;
+                return stopDigDown(
+                    bot,
+                    `Stopped before clearing ${obstruction.position}: its surrounding blocks are not safe to mine.`,
+                    descended,
+                    distance
+                );
             }
             const expectedType = liveBlock.type;
             const broke = await breakBlockAt(
@@ -3051,27 +3083,54 @@ export async function digDown(bot, distance = 10) {
                     canSafelyClearDigDownBlock(bot, breakMovements, current)
             );
             if (!broke) {
-                log(bot, `Could not clear the selected descending route at ${obstruction.position}; stopping safely.`);
-                return false;
+                return stopDigDown(
+                    bot,
+                    `Could not clear the selected descending route at ${obstruction.position}; stopping safely.`,
+                    descended,
+                    distance
+                );
             }
             if (!await waitForDigDownBlockCleared(bot, obstruction.position)) {
-                log(bot, `The server did not confirm clearing ${obstruction.position}; stopping safely.`);
-                return false;
+                return stopDigDown(
+                    bot,
+                    `The server did not confirm clearing ${obstruction.position}; stopping safely.`,
+                    descended,
+                    distance
+                );
             }
         }
 
         // Revalidate every landing cell after edits; a falling block or liquid
         // update must not turn the selected route into an unsafe drop.
         if (!validateDigDownRoute(bot, route, previous)) {
-            log(bot, 'The selected landing changed while clearing the route; stopping before descent.');
-            return false;
+            return stopDigDown(
+                bot,
+                'The selected landing changed while clearing the route; stopping before descent.',
+                descended,
+                distance
+            );
         }
 
-        // Confirm that the return edge exists in the actual edited world before
-        // taking the step. No digging or scaffold placement is allowed to create it.
+        // World updates can invalidate an earlier edge while an obstruction is
+        // being cleared. Recheck the complete chain immediately before traversal.
+        if (!hasNormalReturnChain(bot, returnChain)) {
+            return stopDigDown(
+                bot,
+                'An earlier return-jump edge changed while clearing the route; stopping before descent.',
+                descended,
+                distance
+            );
+        }
+
+        // Confirm that the newest return edge exists in the edited world. No digging
+        // or scaffold placement is allowed to create it.
         if (!hasNormalJumpBack(bot, route, previous)) {
-            log(bot, 'Stopped before descending because the preserved foothold is not reachable by a normal jump.');
-            return false;
+            return stopDigDown(
+                bot,
+                'The preserved foothold is not reachable by a normal jump; stopping before descent.',
+                descended,
+                distance
+            );
         }
 
         let reached = false;
@@ -3083,14 +3142,25 @@ export async function digDown(bot, distance = 10) {
             );
         } catch (error) {
             assertActionOwner(bot);
-            log(bot, `Could not traverse the selected descending step at ${route.x}, ${route.feetY}, ${route.z}: ${error.message}.`);
-            return false;
+            return stopDigDown(
+                bot,
+                `Could not traverse the selected descending step at ${route.x}, ${route.feetY}, ${route.z}: ${error.message}.`,
+                descended,
+                distance
+            );
         }
         assertActionOwner(bot);
-        if (bot.interrupt_code) return false;
+        if (bot.interrupt_code) {
+            return stopDigDown(bot, 'Descent interrupted; stopping at the bot\'s current position.', descended, distance);
+        }
         if (!reached || !await waitForDigDownLanding(bot, route)) {
-            log(bot, `Descended ${descended} blocks; the expected grounded landing was not confirmed, so stopping.`);
-            return false;
+            return stopDigDown(
+                bot,
+                'The expected grounded landing was not confirmed; stopping descent.',
+                descended,
+                distance,
+                { returnRouteVerified: false, landingFloorSafe: false }
+            );
         }
 
         // Recheck the actual landing support: collision-equivalent sand/gravel is not safe.
