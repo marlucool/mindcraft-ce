@@ -385,6 +385,32 @@ test('digDown rejects damaging full-block landing floors such as magma', async (
     assert.match(bot.output, /no safe one-block diagonal step with a stable landing/i);
 });
 
+test('digDown reports partial progress if interrupted between clearing later-step obstructions', async () => {
+    const bot = makeBot({
+        floors: [
+            [0, 62, -1, 'stone'],
+            [0, 61, -2, 'stone'],
+        ],
+        extraBlocks: [
+            [0, 64, -2, 'stone'],
+            [0, 63, -2, 'stone'],
+        ],
+    });
+    const originalDig = bot.dig.bind(bot);
+    bot.dig = async block => {
+        await originalDig(block);
+        if (bot.digCalls === 1) bot.interrupt_code = true;
+    };
+
+    const result = await runDigDown(bot, 2);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 1);
+    assert.equal(result.data.requested, 2);
+    assert.equal(bot.entity.position.z, -0.5);
+    assert.equal(bot.digCalls, 1);
+    assert.match(result.text, /interrupted while clearing the selected route/);
+});
+
 test('digDown reports partial progress when a closed door blocks the return jump', async () => {
     const bot = makeBot({
         floors: [[0, 62, -1, 'stone']],
