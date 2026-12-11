@@ -843,7 +843,7 @@ export async function pickupNearbyItems(bot, allowDig=false) {
 }
 
 
-export async function breakBlockAt(bot, x, y, z, useDelay = true, validateBlock = null) {
+export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
     assertActionOwner(bot);
     /**
      * Break the block at the given position. Will use the bot's equipped item.
@@ -2977,7 +2977,7 @@ export async function digDown(bot, distance = 10) {
             }
             const expectedType = liveBlock.type;
             const broke = await breakBlockAt(
-                bot, obstruction.position.x, obstruction.position.y, obstruction.position.z, true,
+                bot, obstruction.position.x, obstruction.position.y, obstruction.position.z,
                 current => current.type === expectedType &&
                     canSafelyClearDigDownBlock(bot, breakMovements, current)
             );
