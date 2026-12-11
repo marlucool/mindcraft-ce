@@ -843,7 +843,7 @@ export async function pickupNearbyItems(bot, allowDig=false) {
 }
 
 
-export async function breakBlockAt(bot, x, y, z) {
+export async function breakBlockAt(bot, x, y, z, useDelay = true, validateBlock = null) {
     assertActionOwner(bot);
     /**
      * Break the block at the given position. Will use the bot's equipped item.
@@ -858,10 +858,15 @@ export async function breakBlockAt(bot, x, y, z) {
      **/
     if (x == null || y == null || z == null) throw new Error('Invalid position to break block at.');
     let block = bot.blockAt(new Vec3(x, y, z));
+    if (!block) return false;
     if (block.name !== 'air' && block.name !== 'water' && block.name !== 'lava') {
+        if (validateBlock && !validateBlock(block)) return false;
         if (bot.modes.isOn('cheat')) {
             if (useDelay) { await new Promise(resolve => setTimeout(resolve, blockPlaceDelay)); }
             let msg = '/setblock ' + Math.floor(x) + ' ' + Math.floor(y) + ' ' + Math.floor(z) + ' air';
+            block = bot.blockAt(new Vec3(x, y, z));
+            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+                (validateBlock && !validateBlock(block))) return false;
             bot.chat(msg);
             log(bot, `Used /setblock to break block at ${x}, ${y}, ${z}.`);
             return true;
@@ -876,11 +881,20 @@ export async function breakBlockAt(bot, x, y, z) {
         }
         if (bot.game.gameMode !== 'creative') {
             await bot.tool.equipForBlock(block);
+            assertActionOwner(bot);
+            block = bot.blockAt(new Vec3(x, y, z));
+            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+                (validateBlock && !validateBlock(block))) return false;
             const itemId = bot.heldItem ? bot.heldItem.type : null
             if (!block.canHarvest(itemId)) {
                 log(bot, `Don't have right tools to break ${block.name}.`);
                 return false;
             }
+        }
+        if (validateBlock) {
+            block = bot.blockAt(new Vec3(x, y, z));
+            if (!block || block.name === 'air' || block.boundingBox === 'empty' ||
+                !validateBlock(block)) return false;
         }
         await bot.dig(block, true);
         reportSkillProgress(bot, `Broke ${block.name} at ${block.position}.`);
@@ -2787,6 +2801,13 @@ function validateDigDownRoute(bot, route, previous) {
 }
 
 /** Verify that the exact return edge is a jump, not a pillar or a longer parkour. */
+function hasClearDigDownReturnHeadroom(bot, previous) {
+    const feet = bot.blockAt(new Vec3(previous.x, previous.y, previous.z));
+    const head = bot.blockAt(new Vec3(previous.x, previous.y + 1, previous.z));
+    return [feet, head].every(block => block &&
+        (DIG_DOWN_AIR_BLOCKS.has(block.name) || block.boundingBox === 'empty'));
+}
+
 function hasNormalJumpBack(bot, route, previous) {
     const movements = createDigDownTraversalMovements(bot);
     const lowerNode = { x: route.x, y: route.feetY, z: route.z, remainingBlocks: 0 };
@@ -2860,6 +2881,8 @@ export async function digDown(bot, distance = 10) {
     else breakMovements.allowEntityDetection = false;
 
     let descended = 0;
+    // Preserve every foothold and the two blocks of clearance needed to jump back.
+    const protectedReturnCells = new Set();
     for (let step = 0; step < distance; step++) {
         assertActionOwner(bot);
         if (bot.interrupt_code) return false;
@@ -2884,6 +2907,9 @@ export async function digDown(bot, distance = 10) {
             log(bot, 'Stopping descent because the current foothold is not a stable full-height surface.');
             return false;
         }
+        protectedReturnCells.add(`${feet.x},${feetY - 1},${feet.z}`);
+        protectedReturnCells.add(`${feet.x},${feetY},${feet.z}`);
+        protectedReturnCells.add(`${feet.x},${feetY + 1},${feet.z}`);
 
         let route = null;
         for (const direction of directions) {
@@ -2905,12 +2931,17 @@ export async function digDown(bot, distance = 10) {
                 return properties?.waterlogged === true;
             })) continue;
             if (!isSafeDigDownFloor(lowerFloor)) continue;
+            // Do not start a step if the current foothold's return headroom is already blocked.
+            if (!hasClearDigDownReturnHeadroom(bot, previous)) continue;
 
             const obstructions = [approachHead, headSpace, feetSpace].filter(block =>
                 !DIG_DOWN_AIR_BLOCKS.has(block.name) &&
                 (block.boundingBox !== 'empty' || breakMovements.blocksToAvoid.has(block.type))
             );
             if (obstructions.some(block => !canSafelyClearDigDownBlock(bot, breakMovements, block))) continue;
+            if (obstructions.some(block => protectedReturnCells.has(
+                `${block.position.x},${block.position.y},${block.position.z}`
+            ))) continue;
 
             route = { x, z, feetY: feetY - 1, obstructions };
             break;
@@ -2927,12 +2958,17 @@ export async function digDown(bot, distance = 10) {
         for (const obstruction of route.obstructions) {
             assertActionOwner(bot);
             if (bot.interrupt_code) return false;
-            if (!canSafelyClearDigDownBlock(bot, breakMovements, obstruction)) {
+            const liveBlock = bot.blockAt(obstruction.position);
+            if (!liveBlock || liveBlock.name === 'air' || liveBlock.boundingBox === 'empty') continue;
+            if (!canSafelyClearDigDownBlock(bot, breakMovements, liveBlock)) {
                 log(bot, `Stopped before clearing ${obstruction.position}: its surrounding blocks are not safe to mine.`);
                 return false;
             }
+            const expectedType = liveBlock.type;
             const broke = await breakBlockAt(
-                bot, obstruction.position.x, obstruction.position.y, obstruction.position.z
+                bot, obstruction.position.x, obstruction.position.y, obstruction.position.z, true,
+                current => current.type === expectedType &&
+                    canSafelyClearDigDownBlock(bot, breakMovements, current)
             );
             if (!broke) {
                 log(bot, `Could not clear the selected descending route at ${obstruction.position}; stopping safely.`);
@@ -2974,6 +3010,13 @@ export async function digDown(bot, distance = 10) {
         if (bot.interrupt_code) return false;
         if (!reached || !await waitForDigDownLanding(bot, route)) {
             log(bot, `Descended ${descended} blocks; the expected grounded landing was not confirmed, so stopping.`);
+            return false;
+        }
+
+        // Recheck the actual landing support: collision-equivalent sand/gravel is not safe.
+        const landedFloor = bot.blockAt(new Vec3(route.x, route.feetY - 1, route.z));
+        if (!isSafeDigDownFloor(landedFloor)) {
+            log(bot, 'The descent landed on an unstable or changed floor; stopping further descent.');
             return false;
         }
 
