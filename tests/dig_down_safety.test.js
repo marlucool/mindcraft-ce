@@ -130,7 +130,7 @@ test('digDown refuses to descend when no stable diagonal landing exists', async 
 
     assert.equal(await runDigDown(bot, 1), false);
     assert.equal(navigationCalls, 0);
-    assert.match(bot.output, /no safe one-block diagonal step/);
+    assert.match(bot.output, /No safe one-block diagonal descent route found/);
 });
 
 test('digDown rejects lower slabs and falling blocks as return-route floors', async () => {
