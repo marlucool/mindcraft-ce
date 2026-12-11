@@ -157,7 +157,7 @@ function mineFixture(failFirst = false) {
     let calls=0,fail=failFirst;
     bot.inventory={items:()=>items};
     bot.blockAt=pos=>blocks.find(b=>remaining.has(b)&&b.position.equals(pos))||{type:0,name:'air'};
-    bot.pathfinder={goto:()=>Promise.resolve(),setGoal:()=>{}};
+    bot.pathfinder={movements:null,setMovements(value){this.movements=value;},goto:()=>Promise.resolve(),setGoal:()=>{}};
     bot.tool={equipForBlock:()=>Promise.resolve()};
     bot.digTime=()=>10;bot.stopDigging=()=>{};
     bot.dig=block=>{
