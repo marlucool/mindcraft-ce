@@ -6,10 +6,13 @@ import { EventEmitter } from 'node:events';
 import { Vec3 } from 'vec3';
 import minecraftData from 'minecraft-data';
 import { initModes } from '../src/agent/modes.js';
+import rootSettings from '../settings.js';
+import { setSettings } from '../src/agent/settings.js';
 
 // Initialise a concrete supported version; mode tests do not need a Mineflayer connection.
 const VERSION = '1.21.11';
 async function loadGameData() {
+    setSettings({ ...rootSettings, minecraft_version: VERSION });
     const mc = await import('../src/utils/mcdata.js');
     mc.initializeMinecraftData(VERSION);
 }
