@@ -16,6 +16,7 @@ async function loadGameData() {
     setSettings({ ...rootSettings, host: '127.0.0.1', port: 1, auth: 'offline' });
     mc = await import('../src/utils/mcdata.js');
     const bot = mc.initBot('GameData');
+    bot.version = '1.21.11';
     bot.on('error', () => {});
     bot.emit('login');
     bot.end();
