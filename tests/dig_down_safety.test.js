@@ -330,3 +330,13 @@ test('digDown rejects a half-block landing even when its floored Y matches', asy
     assert.equal(await runDigDown(bot, 1), false);
     assert.match(bot.output, /expected grounded landing was not confirmed/);
 });
+
+
+test('digDown disables automatic door activation during its bounded traversal', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+
+    assert.equal(await runDigDown(bot, 1), true);
+    assert.equal(bot.pathfinder.movementsDuringGoto.canOpenDoors, false);
+});
