@@ -2759,6 +2759,7 @@ function hasNormalJumpBack(bot, route, previous) {
         move.x === previous.x &&
         move.y === previous.y &&
         move.z === previous.z &&
+        move.toBreak.length === 0 &&
         move.toPlace.length === 0 &&
         move.parkour === false
     );
