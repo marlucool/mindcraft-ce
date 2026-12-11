@@ -3,19 +3,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Vec3 } from 'vec3';
+import minecraftData from 'minecraft-data';
 import { collectBlocks } from '../src/agent/library/mining.js';
 import { withAction, guardBotActions } from '../src/agent/action_context.js';
 
 function fixture({ goto } = {}) {
     let worldState = 'dirt';
     let collected = 0;
+    const registry = minecraftData('1.21.11');
     const target = {
-        name: 'dirt', type: 1, stateId: 1,
+        name: 'dirt', type: registry.blocksByName.dirt.id, stateId: registry.blocksByName.dirt.minStateId,
         position: new Vec3(1, 64, 0), boundingBox: 'block',
         canHarvest: () => true
     };
     const bot = Object.assign(new EventEmitter(), {
-        registry: { blocksByName: {}, items: {}, blocks: {} },
+        registry, version: '1.21.11', world: {},
         inventory: { items: () => collected ? [{ name: 'dirt', count: collected }] : [] },
         entity: { position: new Vec3(0, 64, 0) },
         game: { gameMode: 'survival' },
