@@ -145,18 +145,26 @@ export class NPCContoller {
             // Return to home
             let building = this.currentBuilding();
             if (this.data.home !== null && (building === null || building != this.data.home)) {
-                let door_pos = this.getBuildingDoor(this.data.home);
-                const returnedHome = await this.agent.actions.runAction('npc:returnHome', async () => {
-                    if (!door_pos) return false;
-                    return await skills.useDoor(this.agent.bot, door_pos);
-                });
-                if (!returnedHome.success) {
-                    if (this.agent.isIdle()) this.agent.bot.emit('idle');
-                    return;
+                const door_pos = this.getBuildingDoor(this.data.home);
+                if (!door_pos) {
+                    // Do not repeatedly retry an impossible return-home action. The
+                    // saved construction/home record remains intact, but its invalid
+                    // home pointer is cleared so the normal no-home bedtime routine can recover.
+                    console.warn(`NPC home "${this.data.home}" has no recoverable doorway; clearing the stale home reference.`);
+                    this.data.home = null;
+                } else {
+                    const returnedHome = await this.agent.actions.runAction('npc:returnHome', async () =>
+                        skills.useDoor(this.agent.bot, door_pos)
+                    );
+                    if (!returnedHome.success) {
+                        if (this.agent.isIdle()) this.agent.bot.emit('idle');
+                        return;
+                    }
                 }
             }
 
-            // Do not attempt to sleep when the return-home action failed.
+            // A valid home return must succeed before bed; an invalid stored home
+            // is cleared above and follows the normal no-home bedtime behavior.
             await this.agent.actions.runAction('npc:bed', async () => {
                 return await skills.goToBed(this.agent.bot);
             });
