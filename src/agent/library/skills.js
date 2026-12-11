@@ -1612,17 +1612,30 @@ export async function searchPath(bot, movements, goal, timeoutMs) {
     return last;
 }
 
-export async function goToGoal(bot, goal) {
+export async function goToGoal(bot, goal, movementOptions = {}) {
     assertActionOwner(bot);
     /**
      * Navigate to the given goal. Use doors and attempt minimally destructive movements.
+     * Optional movementOptions can forbid digging or scaffold placement for tightly bounded moves.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {pf.goals.Goal} goal, the goal to navigate to.
+     * @param {{allowDigging?: boolean, allowScaffolding?: boolean}} movementOptions
      **/
 
     if (bot.interrupt_code) return false;
 
-    const nonDestructiveMovements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
+    const configureMovements = movements => {
+        if (movementOptions.allowDigging === false) movements.canDig = false;
+        if (movementOptions.allowScaffolding === false) {
+            movements.scafoldingBlocks = [];
+            movements.allow1by1towers = false;
+        }
+        return movements;
+    };
+
+    const nonDestructiveMovements = configureMovements(
+        protectUnharvestableBlocks(bot, new pf.Movements(bot))
+    );
     // Parkour handles gaps; ordinary one-block rises use the pathfinder's normal jump-up edge.
     // That edge costs 2, so a higher placement cost makes a valid jump preferable to pillaring.
     const dontBreakBlocks = ['glass', 'glass_pane'];
@@ -1633,7 +1646,7 @@ export async function goToGoal(bot, goal) {
     nonDestructiveMovements.placeCost = 4;
     nonDestructiveMovements.digCost = 10;
 
-    const destructiveMovements = new pf.Movements(bot);
+    const destructiveMovements = configureMovements(new pf.Movements(bot));
     destructiveMovements.allowParkour = true;
     destructiveMovements.placeCost = 4;
 
@@ -2680,10 +2693,14 @@ function stringifyItem(bot, item) {
 const DIG_DOWN_AIR_BLOCKS = new Set(['air', 'cave_air', 'void_air']);
 const DIG_DOWN_LIQUID_BLOCKS = new Set(['water', 'lava', 'bubble_column']);
 const DIG_DOWN_UNSTABLE_FLOORS = new Set([
-    'sand', 'red_sand', 'gravel', 'suspicious_sand', 'suspicious_gravel'
+    'sand', 'red_sand', 'gravel', 'suspicious_sand', 'suspicious_gravel',
+    'anvil', 'chipped_anvil', 'damaged_anvil'
 ]);
+const DIG_DOWN_BREAK_NEIGHBORS = [
+    [0, 1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]
+];
 
-/** A safe return step needs a stable, full-height collision surface under its landing cell. */
+/** Accept only a stable, full-height surface that can support a one-block return jump. */
 export function isSafeDigDownFloor(block) {
     if (!block || block.boundingBox !== 'block' ||
         DIG_DOWN_AIR_BLOCKS.has(block.name) ||
@@ -2694,14 +2711,72 @@ export function isSafeDigDownFloor(block) {
     const properties = typeof block.getProperties === 'function' ? block.getProperties() : null;
     if (properties?.waterlogged === true) return false;
 
-    // Accept a stable upper slab, but reject lower slabs, carpets, stairs' partial
-    // surfaces, fences and other shapes that do not support the centre of the cell.
+    // Full blocks and upper slabs have a full-height top over the cell centre.
+    // Lower slabs, stairs, carpets and narrow collision shapes are not accepted.
     return (block.shapes ?? []).some(shape =>
         shape.length >= 6 &&
-        shape[0] <= 0.5 && shape[3] >= 0.5 &&
-        shape[2] <= 0.5 && shape[5] >= 0.5 &&
+        shape[0] <= 0.25 && shape[3] >= 0.75 &&
+        shape[2] <= 0.25 && shape[5] >= 0.75 &&
         shape[4] >= 0.999 && shape[4] <= 1.001
     );
+}
+
+function hasLiquidNeighbor(bot, block) {
+    for (const [dx, dy, dz] of DIG_DOWN_BREAK_NEIGHBORS) {
+        const neighbor = bot.blockAt(block.position.offset(dx, dy, dz));
+        if (!neighbor || DIG_DOWN_LIQUID_BLOCKS.has(neighbor.name)) return true;
+        const properties = typeof neighbor.getProperties === 'function' ? neighbor.getProperties() : null;
+        if (properties?.waterlogged === true) return true;
+    }
+    return false;
+}
+
+/** Only clear a block when the mining movement profile agrees it is safe to break. */
+function canSafelyClearDigDownBlock(bot, movements, block) {
+    if (!block?.position || !block.diggable ||
+        movements.blocksCantBreak.has(block.type) ||
+        hasLiquidNeighbor(bot, block)) return false;
+    return movements.safeToBreak(block);
+}
+
+/** Pathing for a selected step must not dig or scaffold its way around a failed check. */
+function createDigDownTraversalMovements(bot) {
+    const movements = createMiningMovements(bot);
+    movements.canDig = false;
+    movements.scafoldingBlocks = [];
+    movements.allow1by1towers = false;
+    if (bot.entities) movements.updateCollisionIndex();
+    else movements.allowEntityDetection = false;
+    return movements;
+}
+
+/** Verify that the exact return edge is a jump, not a pillar or a longer parkour. */
+function hasNormalJumpBack(bot, route, previous) {
+    const movements = createDigDownTraversalMovements(bot);
+    const lowerNode = { x: route.x, y: route.feetY, z: route.z, remainingBlocks: 0 };
+    return movements.getNeighbors(lowerNode).some(move =>
+        move.x === previous.x &&
+        move.y === previous.y &&
+        move.z === previous.z &&
+        move.toPlace.length === 0 &&
+        move.parkour === false
+    );
+}
+
+/** Wait for both the expected block cell and the grounded state; goto can resolve while falling. */
+async function waitForDigDownLanding(bot, route, timeoutMs = 3000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        assertActionOwner(bot);
+        if (bot.interrupt_code) return false;
+        const position = bot.entity?.position;
+        if (position && bot.entity.onGround === true &&
+            Math.floor(position.x) === route.x &&
+            Math.floor(position.y) === route.feetY &&
+            Math.floor(position.z) === route.z) return true;
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
 }
 
 /**
@@ -2710,9 +2785,10 @@ export function isSafeDigDownFloor(block) {
 export async function digDown(bot, distance = 10) {
     assertActionOwner(bot);
     /**
-     * Descend forward or sideways one block at a time. The pathfinder performs
-     * any required digging using its liquid/falling-block safeguards. Each
-     * landing must have a stable floor, and each return step is a normal jump.
+     * Descend forward or sideways one block at a time. Only the selected three
+     * route cells may be cleared, using Mineflayer's liquid/falling-block checks.
+     * Before moving, the pathfinder must expose a normal jump edge back to the
+     * preserved foothold. Each landing is confirmed before another step starts.
      * @param {MinecraftBot} bot
      * @param {number} distance
      * @returns {Promise<boolean>} true only when the requested descent is confirmed.
@@ -2726,13 +2802,12 @@ export async function digDown(bot, distance = 10) {
         return false;
     }
 
-    // Pathfinder represents the player's feet as floored position, except when
-    // standing on a non-empty partial block whose collision surface is above it.
+    // Mineflayer yaw 0 faces north (-Z); use its forward vector, then test both sides.
     const yaw = Number.isFinite(bot.entity.yaw) ? bot.entity.yaw : 0;
     const cardinalYaw = Math.round(yaw / (Math.PI / 2)) * (Math.PI / 2);
     const forward = {
         x: Math.round(-Math.sin(cardinalYaw)),
-        z: Math.round(Math.cos(cardinalYaw))
+        z: Math.round(-Math.cos(cardinalYaw))
     };
     const directions = [
         forward,
@@ -2740,6 +2815,12 @@ export async function digDown(bot, distance = 10) {
         { x: forward.z, z: -forward.x },
         { x: -forward.x, z: -forward.z }
     ];
+
+    const breakMovements = protectUnharvestableBlocks(bot, createMiningMovements(bot));
+    breakMovements.blocksCantBreak.add(mc.getBlockId('glass'));
+    breakMovements.blocksCantBreak.add(mc.getBlockId('glass_pane'));
+    if (bot.entities) breakMovements.updateCollisionIndex();
+    else breakMovements.allowEntityDetection = false;
 
     let descended = 0;
     for (let step = 0; step < distance; step++) {
@@ -2760,14 +2841,14 @@ export async function digDown(bot, distance = 10) {
             bot.entity.position.y - feet.y > 0.001 &&
             blockAtFeet.boundingBox !== 'empty' ? 1 : 0
         );
+        const previous = { x: feet.x, y: feetY, z: feet.z };
 
         let route = null;
         for (const direction of directions) {
             const x = feet.x + direction.x;
             const z = feet.z + direction.z;
-            // These are precisely the three cells the pathfinder must clear to
-            // take a one-block drop: head, body and feet. The floor below them
-            // must remain in place, creating a one-block jump back to this ledge.
+            // Pathfinder's one-block drop checks these three cells before it
+            // accepts the solid landing surface two blocks below.
             const approachHead = bot.blockAt(new Vec3(x, feetY + 1, z));
             const headSpace = bot.blockAt(new Vec3(x, feetY, z));
             const feetSpace = bot.blockAt(new Vec3(x, feetY - 1, z));
@@ -2782,48 +2863,80 @@ export async function digDown(bot, distance = 10) {
             if (!isSafeDigDownFloor(lowerFloor)) continue;
 
             const obstructions = [approachHead, headSpace, feetSpace].filter(block =>
-                !DIG_DOWN_AIR_BLOCKS.has(block.name) && block.boundingBox !== 'empty'
+                !DIG_DOWN_AIR_BLOCKS.has(block.name) &&
+                (block.boundingBox !== 'empty' || breakMovements.blocksToAvoid.has(block.type))
             );
-            if (obstructions.some(block => block.diggable === false)) continue;
+            if (obstructions.some(block => !canSafelyClearDigDownBlock(bot, breakMovements, block))) continue;
 
-            route = { x, z, feetY: feetY - 1 };
+            route = { x, z, feetY: feetY - 1, obstructions };
             break;
         }
 
         if (!route) {
-            log(bot, `Descended ${descended} blocks; no safe one-block diagonal step with a stable landing and jump-back route was found.`);
+            log(bot, `Descended ${descended} blocks; no safe one-block diagonal step with a stable landing and a normal jump-back route was found.`);
             return false;
         }
 
-        const start = bot.entity.position.clone();
+        // Clear only the three cells in the selected adjacent column. Break from
+        // top to bottom, rechecking safety immediately before each edit.
+        route.obstructions.sort((left, right) => right.position.y - left.position.y);
+        for (const obstruction of route.obstructions) {
+            assertActionOwner(bot);
+            if (bot.interrupt_code) return false;
+            if (!canSafelyClearDigDownBlock(bot, breakMovements, obstruction)) {
+                log(bot, `Stopped before clearing ${obstruction.position}: its surrounding blocks are not safe to mine.`);
+                return false;
+            }
+            const broke = await breakBlockAt(
+                bot, obstruction.position.x, obstruction.position.y, obstruction.position.z
+            );
+            if (!broke) {
+                log(bot, `Could not clear the selected descending route at ${obstruction.position}; stopping safely.`);
+                return false;
+            }
+            const remaining = bot.blockAt(obstruction.position);
+            if (!remaining || remaining.type === obstruction.type ||
+                (remaining.boundingBox !== 'empty' && !DIG_DOWN_AIR_BLOCKS.has(remaining.name))) {
+                log(bot, `The server did not confirm clearing ${obstruction.position}; stopping safely.`);
+                return false;
+            }
+        }
+
+        // Confirm that the return edge exists in the actual edited world before
+        // taking the step. No digging or scaffold placement is allowed to create it.
+        if (!hasNormalJumpBack(bot, route, previous)) {
+            log(bot, 'Stopped before descending because the preserved foothold is not reachable by a normal jump.');
+            return false;
+        }
+
         let reached = false;
         try {
-            reached = await goToGoal(bot, new pf.goals.GoalNear(route.x, route.feetY, route.z, 0));
+            reached = await goToGoal(
+                bot,
+                new pf.goals.GoalNear(route.x, route.feetY, route.z, 0),
+                { allowDigging: false, allowScaffolding: false }
+            );
         } catch (error) {
             assertActionOwner(bot);
-            log(bot, `Could not traverse the descending step at ${route.x}, ${route.feetY}, ${route.z}: ${error.message}.`);
+            log(bot, `Could not traverse the selected descending step at ${route.x}, ${route.feetY}, ${route.z}: ${error.message}.`);
             return false;
         }
         assertActionOwner(bot);
         if (bot.interrupt_code) return false;
+        if (!reached || !await waitForDigDownLanding(bot, route)) {
+            log(bot, `Descended ${descended} blocks; the expected grounded landing was not confirmed, so stopping.`);
+            return false;
+        }
 
-        const position = bot.entity.position;
-        const landed = position?.floored?.();
-        const movedDown = Number.isFinite(position?.y) && position.y <= start.y - 0.75;
-        const movedSideways = Number.isFinite(position?.x) && Number.isFinite(position?.z) &&
-            Math.abs(position.x - start.x) + Math.abs(position.z - start.z) >= 0.7;
-        const reachedExpectedCell = landed?.x === route.x &&
-            landed?.y === route.feetY && landed?.z === route.z;
-
-        if (!reached || !movedDown || !movedSideways ||
-            !reachedExpectedCell || bot.entity.onGround !== true) {
-            log(bot, `Descended ${descended} blocks; the expected diagonal landing was not confirmed, so stopping.`);
+        // The old foothold must still be a one-jump edge from the bot's actual node.
+        if (!hasNormalJumpBack(bot, route, previous)) {
+            log(bot, 'The descent landed, but the normal jump-back route changed; stopping further descent.');
             return false;
         }
         descended++;
     }
 
-    log(bot, `Descended ${descended} blocks using a supported diagonal route; each return step is a normal one-block jump.`);
+    log(bot, `Descended ${descended} blocks using supported diagonal steps with verified normal jump-back routes.`);
     return true;
 }
 
