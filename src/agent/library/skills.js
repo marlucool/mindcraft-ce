@@ -1685,7 +1685,7 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
     }
 
     const doorCheckInterval = startDoorInterval(bot);
-    const previousMovements = bot.pathfinder.movements;
+    const previousMovements = bot.pathfinder.movements || new pf.Movements(bot);
     const restoreMovements = () => {
         // Do not let an interrupted, stale action overwrite a newer action's profile.
         if (previousMovements && bot.pathfinder.movements === final_movements) {
