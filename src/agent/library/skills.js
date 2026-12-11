@@ -1633,7 +1633,7 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
      * Optional movementOptions can forbid digging or scaffold placement for tightly bounded moves.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {pf.goals.Goal} goal, the goal to navigate to.
-     * @param {{allowDigging?: boolean, allowScaffolding?: boolean}} movementOptions
+     * @param {{allowDigging?: boolean, allowScaffolding?: boolean, allowDoorInteraction?: boolean}} movementOptions
      **/
 
     if (bot.interrupt_code) return false;
@@ -1684,7 +1684,7 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
         }
     }
 
-    const doorCheckInterval = startDoorInterval(bot);
+    const doorCheckInterval = movementOptions.allowDoorInteraction === false ? null : startDoorInterval(bot);
     const previousMovements = bot.pathfinder.movements || new pf.Movements(bot);
     const restoreMovements = () => {
         // Do not let an interrupted, stale action overwrite a newer action's profile.
@@ -3010,7 +3010,7 @@ export async function digDown(bot, distance = 10) {
             reached = await goToGoal(
                 bot,
                 new pf.goals.GoalNear(route.x, route.feetY, route.z, 0),
-                { allowDigging: false, allowScaffolding: false }
+                { allowDigging: false, allowScaffolding: false, allowDoorInteraction: false }
             );
         } catch (error) {
             assertActionOwner(bot);
