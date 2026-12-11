@@ -3035,8 +3035,20 @@ export async function digDown(bot, distance = 10) {
 
         // The old foothold must still be a one-jump edge from the bot's actual node.
         if (!hasNormalJumpBack(bot, route, previous)) {
-            log(bot, 'The descent landed, but the normal jump-back route changed; stopping further descent.');
-            return false;
+            const completedSteps = descended + 1;
+            const position = bot.entity.position.floored();
+            const message = `The descent landed, but the normal jump-back route changed; stopping further descent. The bot is now at ${position}; ${completedSteps} of ${distance} requested steps were physically completed, but the return route is not verified.`;
+            log(bot, message);
+            return {
+                status: 'partial',
+                text: message,
+                data: {
+                    descended: completedSteps,
+                    requested: distance,
+                    position: position.toString(),
+                    returnRouteVerified: false,
+                },
+            };
         }
         descended++;
     }
