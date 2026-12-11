@@ -3098,6 +3098,16 @@ export async function digDown(bot, distance = 10) {
                     distance
                 );
             }
+            assertActionOwner(bot);
+            if (bot.interrupt_code) {
+                return stopDigDown(
+                    bot,
+                    'Descent interrupted while clearing the selected route; stopping at the bot\'s current position.',
+                    descended,
+                    distance,
+                    { returnRouteVerified: descended > 0 }
+                );
+            }
             if (!await waitForDigDownBlockCleared(bot, obstruction.position)) {
                 return stopDigDown(
                     bot,
