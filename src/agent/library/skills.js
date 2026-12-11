@@ -2898,19 +2898,15 @@ async function waitForDigDownLanding(bot, route, timeoutMs = 3000) {
 }
 
 /**
- * Mine a reversible descending route using safe one-block steps.
+ * Mine a reversible descending route using safe one-block steps and a verified
+ * return chain to the starting foothold. Only selected route cells may be cleared.
+ *
+ * @param {MinecraftBot} bot
+ * @param {number} distance
+ * @returns {Promise<boolean | {status: 'partial', text: string, data: object}>}
  */
 export async function digDown(bot, distance = 10) {
     assertActionOwner(bot);
-    /**
-     * Descend forward or sideways one block at a time. Only the selected three
-     * route cells may be cleared, using Mineflayer's liquid/falling-block checks.
-     * Before moving, the pathfinder must expose a normal jump edge back to the
-     * preserved foothold. Each landing is confirmed before another step starts.
-     * @param {MinecraftBot} bot
-     * @param {number} distance
-     * @returns {Promise<boolean | {status: 'partial', text: string, data: object}>}
-     */
     if (!Number.isSafeInteger(distance) || distance < 1) {
         log(bot, 'Dig-down distance must be a positive integer.');
         return false;
