@@ -2735,6 +2735,7 @@ function hasLiquidNeighbor(bot, block) {
 function canSafelyClearDigDownBlock(bot, movements, block) {
     if (!block?.position || !block.diggable ||
         movements.blocksCantBreak.has(block.type) ||
+        movements.blocksToAvoid.has(block.type) ||
         hasLiquidNeighbor(bot, block)) return false;
     return movements.safeToBreak(block);
 }
