@@ -2877,6 +2877,8 @@ function hasNormalReturnChain(bot, nodes) {
 function partialDigDownResult(bot, message, descended, requested, {
     returnRouteVerified = false,
     landingFloorSafe = false,
+    routeEditAttempted = false,
+    positionChanged = false,
 } = {}) {
     const position = bot.entity.position.floored();
     const text = `${message} The bot is at ${position}; ${descended} of ${requested} requested steps were physically completed.`;
@@ -2890,14 +2892,30 @@ function partialDigDownResult(bot, message, descended, requested, {
             position: position.toString(),
             returnRouteVerified,
             landingFloorSafe,
+            routeEditAttempted,
+            positionChanged,
+            progressMade: descended > 0 || routeEditAttempted || positionChanged,
         },
     };
 }
 
+/** Track side effects that happen before a complete one-block descent is confirmed. */
+const digDownProgress = new WeakMap();
+
 /** Preserve verified physical progress when a later step cannot safely continue. */
 function stopDigDown(bot, message, descended, requested, options = {}) {
-    if (descended > 0) {
-        return partialDigDownResult(bot, message, descended, requested, options);
+    const state = digDownProgress.get(bot);
+    const routeEditAttempted = state?.routeEditAttempted === true;
+    const positionChanged = Boolean(
+        state?.startingPosition &&
+        bot.entity?.position?.distanceTo(state.startingPosition) > 0.35
+    );
+    if (descended > 0 || routeEditAttempted || positionChanged) {
+        return partialDigDownResult(bot, message, descended, requested, {
+            ...options,
+            routeEditAttempted,
+            positionChanged,
+        });
     }
     log(bot, message);
     return false;
@@ -2951,6 +2969,12 @@ export async function digDown(bot, distance = 10) {
         { x: forward.z, z: -forward.x },
         { x: -forward.x, z: -forward.z }
     ];
+
+    const progressState = {
+        startingPosition: bot.entity.position.clone(),
+        routeEditAttempted: false,
+    };
+    digDownProgress.set(bot, progressState);
 
     const breakMovements = protectUnharvestableBlocks(bot, createMiningMovements(bot));
     breakMovements.blocksCantBreak.add(mc.getBlockId('glass'));
@@ -3044,6 +3068,7 @@ export async function digDown(bot, distance = 10) {
 
             const obstructions = [approachHead, headSpace, feetSpace].filter(block =>
                 !DIG_DOWN_AIR_BLOCKS.has(block.name) &&
+                !isOpenDigDownDoor(block) &&
                 (block.boundingBox !== 'empty' || breakMovements.blocksToAvoid.has(block.type))
             );
             if (obstructions.some(block => !canSafelyClearDigDownBlock(bot, breakMovements, block))) continue;
@@ -3078,11 +3103,12 @@ export async function digDown(bot, distance = 10) {
                     'Descent interrupted while clearing the selected route; stopping at the bot\'s current position.',
                     descended,
                     distance,
-                    { returnRouteVerified: descended > 0 }
+                    { returnRouteVerified: false }
                 );
             }
             const liveBlock = bot.blockAt(obstruction.position);
-            if (!liveBlock || liveBlock.name === 'air' || liveBlock.boundingBox === 'empty') continue;
+            if (!liveBlock || liveBlock.name === 'air' || liveBlock.boundingBox === 'empty' ||
+                isOpenDigDownDoor(liveBlock)) continue;
             if (!canSafelyClearDigDownBlock(bot, breakMovements, liveBlock)) {
                 return stopDigDown(
                     bot,
@@ -3095,6 +3121,7 @@ export async function digDown(bot, distance = 10) {
             const broke = await breakBlockAt(
                 bot, obstruction.position.x, obstruction.position.y, obstruction.position.z,
                 current => current.type === expectedType &&
+                    !isOpenDigDownDoor(current) &&
                     canSafelyClearDigDownBlock(bot, breakMovements, current)
             );
             if (!broke) {
@@ -3115,6 +3142,7 @@ export async function digDown(bot, distance = 10) {
                     { returnRouteVerified: descended > 0 }
                 );
             }
+            progressState.routeEditAttempted = true;
             if (!await waitForDigDownBlockCleared(bot, obstruction.position)) {
                 return stopDigDown(
                     bot,
