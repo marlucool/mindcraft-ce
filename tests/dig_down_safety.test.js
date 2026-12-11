@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import Vec3 from 'vec3';
 import minecraftData from 'minecraft-data';
-import blockFactory from 'prismarine-block';
 import { withAction } from '../src/agent/action_context.js';
 import { digDown } from '../src/agent/library/skills.js';
 import { createMiningMovements } from '../src/agent/library/mining.js';
@@ -12,7 +11,6 @@ import { initializeMinecraftData } from '../src/utils/mcdata.js';
 
 const VERSION = '1.21.11';
 const registry = minecraftData(VERSION);
-const Block = blockFactory(VERSION);
 
 test.before(() => initializeMinecraftData(VERSION));
 
@@ -28,6 +26,7 @@ function makeBlock(name, position, { shapes, diggable } = {}) {
         shapes: shapes ?? (name === 'air' || name === 'cave_air' || name === 'void_air' ? [] : [[0, 0, 0, 1, 1, 1]]),
         diggable: diggable ?? data.diggable,
         getProperties: () => ({}),
+        digTime: () => 100,
     };
 }
 
@@ -176,6 +175,8 @@ test('the lower mining step has a normal one-block jump back onto the previous l
         ],
     });
     const movements = createMiningMovements(bot);
+    // Make digging through the old platform unavailable; the return route must be a jump.
+    movements.blocksCantBreak.add(registry.blocksByName.stone.id);
     const lowerNode = { x: 0, y: 63, z: 1, remainingBlocks: 0 };
     const returnMoves = movements.getNeighbors(lowerNode).filter(move =>
         move.x === 0 && move.y === 64 && move.z === 0
