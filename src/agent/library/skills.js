@@ -1623,14 +1623,18 @@ export async function goToGoal(bot, goal) {
     if (bot.interrupt_code) return false;
 
     const nonDestructiveMovements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
+    // Keep pathfinding's safe jump transitions available for ordinary one-block rises
+    // and bounded parkour jumps; the pathfinder still validates landing and clearance.
     const dontBreakBlocks = ['glass', 'glass_pane'];
     for (let block of dontBreakBlocks) {
         nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
     }
+    nonDestructiveMovements.allowParkour = true;
     nonDestructiveMovements.placeCost = 2;
     nonDestructiveMovements.digCost = 10;
 
     const destructiveMovements = new pf.Movements(bot);
+    destructiveMovements.allowParkour = true;
 
     let final_movements = destructiveMovements;
 
