@@ -230,7 +230,10 @@ test('digDown never mines an earlier foothold to create a later step', async () 
         ],
     });
 
-    assert.equal(await runDigDown(bot, 2), false);
+    const result = await runDigDown(bot, 2);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 1);
+    assert.equal(result.data.returnRouteVerified, true);
     assert.equal(bot.entity.position.z, -0.5);
     assert.equal(bot.digCalls, 0);
     assert.equal(bot.blockAt(new Vec3(0, 63, 0)).name, 'stone');
@@ -262,8 +265,11 @@ test('digDown revalidates the landing floor after arrival', async () => {
         bot.entity.onGround = true;
     };
 
-    assert.equal(await runDigDown(bot, 1), false);
-    assert.match(bot.output, /unstable or changed floor/);
+    const result = await runDigDown(bot, 1);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 1);
+    assert.equal(result.data.landingFloorSafe, false);
+    assert.match(result.text, /supporting floor is no longer safe/);
 });
 
 test('digDown refuses a step whose return jump has blocked headroom', async () => {
@@ -365,7 +371,7 @@ test('digDown reports partial progress if the return jump is lost after landing'
     assert.equal(result.data.descended, 1);
     assert.equal(result.data.requested, 1);
     assert.equal(result.data.returnRouteVerified, false);
-    assert.match(result.text, /return route is not verified/);
+    assert.match(result.text, /earlier return-jump edge changed/);
 });
 
 
@@ -400,7 +406,7 @@ test('digDown reports partial progress when a closed door blocks the return jump
     const result = await runDigDown(bot, 1);
     assert.equal(result.status, 'partial');
     assert.equal(result.data.returnRouteVerified, false);
-    assert.match(result.text, /return route is not verified/);
+    assert.match(result.text, /earlier return-jump edge changed/);
 });
 
 
