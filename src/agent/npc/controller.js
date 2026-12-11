@@ -125,11 +125,15 @@ export class NPCContoller {
             if (building == this.data.home) {
                 let door_pos = this.getBuildingDoor(building);
                 if (door_pos) {
-                    await this.agent.actions.runAction('npc:exitBuilding', async () => {
+                    const exited = await this.agent.actions.runAction('npc:exitBuilding', async () => {
                         const usedDoor = await skills.useDoor(this.agent.bot, door_pos);
                         if (!usedDoor) return false;
                         return await skills.moveAway(this.agent.bot, 2); // If the bot is too close to the building it will try to enter again
                     });
+                    if (!exited.success) {
+                        if (this.agent.isIdle()) this.agent.bot.emit('idle');
+                        return;
+                    }
                 }
             }
 
@@ -148,7 +152,7 @@ export class NPCContoller {
                     if (!door_pos) return false;
                     return await skills.useDoor(this.agent.bot, door_pos);
                 });
-                if (!returnedHome) {
+                if (!returnedHome.success) {
                     if (this.agent.isIdle()) this.agent.bot.emit('idle');
                     return;
                 }
