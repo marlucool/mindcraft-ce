@@ -274,7 +274,7 @@ test('digDown refuses a step whose return jump has blocked headroom', async () =
 
     assert.equal(await runDigDown(bot, 1), false);
     assert.equal(bot.entity.position.y, 64);
-    assert.match(bot.output, /not reachable by a normal jump/);
+    assert.match(bot.output, /no safe one-block diagonal step/);
 });
 
 test('digDown requires a confirmed grounded starting position', async () => {
