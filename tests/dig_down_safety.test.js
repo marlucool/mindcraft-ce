@@ -155,6 +155,19 @@ test('digDown stops when any part of the descending route is unloaded', async ()
     assert.equal(bot.entity.position.y, 64);
 });
 
+test('digDown rejects an open landing column exposed to adjacent lava', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+        extraBlocks: [[1, 64, -1, 'lava']],
+    });
+    let navigationCalls = 0;
+    bot.pathfinder.goto = async () => { navigationCalls++; };
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.equal(navigationCalls, 0);
+    assert.equal(bot.entity.position.y, 64);
+});
+
 test('digDown does not break a route obstruction beside lava', async () => {
     const bot = makeBot({
         floors: [[0, 62, -1, 'stone']],
