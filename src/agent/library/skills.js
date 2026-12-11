@@ -1685,9 +1685,17 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
     }
 
     const doorCheckInterval = startDoorInterval(bot);
+    const previousMovements = bot.pathfinder.movements;
+    const restoreMovements = () => {
+        // Do not let an interrupted, stale action overwrite a newer action's profile.
+        if (previousMovements && bot.pathfinder.movements === final_movements) {
+            bot.pathfinder.setMovements(previousMovements);
+        }
+    };
     const unregister = onActionCleanup(bot, () => {
         stopDoorInterval(bot, doorCheckInterval);
         bot.pathfinder.stop();
+        restoreMovements();
     });
 
     bot.pathfinder.setMovements(final_movements);
@@ -1700,7 +1708,10 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
         stopDoorInterval(bot, doorCheckInterval);
         // we need to catch so we can clean up the door check interval, then rethrow the error
         throw err;
-    } finally { unregister(); }
+    } finally {
+        unregister();
+        restoreMovements();
+    }
 }
 
 const doorIntervals = new WeakMap();
