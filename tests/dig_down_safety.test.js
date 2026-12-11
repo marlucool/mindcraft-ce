@@ -312,3 +312,58 @@ test('the lower mining step has a normal one-block jump back onto the previous l
     assert.equal(returnMoves[0].parkour, false);
     assert.equal(returnMoves[0].cost, 2);
 });
+
+
+test('digDown rejects a half-block landing even when its floored Y matches', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    bot.pathfinder.goto = async goal => {
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y + 0.5, goal.z + 0.5);
+        const floor = bot.blockAt(new Vec3(0, 62, -1));
+        Object.assign(floor, makeBlock('stone_slab', new Vec3(0, 62, -1), {
+            shapes: [[0, 0, 0, 1, 0.5, 1]],
+        }));
+        bot.entity.onGround = true;
+    };
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.match(bot.output, /expected grounded landing was not confirmed/);
+});
+
+
+test('digDown disables automatic door activation during its bounded traversal', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+
+    assert.equal(await runDigDown(bot, 1), true);
+    assert.equal(bot.pathfinder.movementsDuringGoto.canOpenDoors, false);
+});
+
+
+test('digDown reports partial progress if the return jump is lost after landing', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, -1, 'stone']],
+    });
+    const blockAt = bot.blockAt.bind(bot);
+    let returnHeadBlocked = false;
+    bot.blockAt = position => {
+        if (returnHeadBlocked && key(position) === '0,65,0') {
+            return makeBlock('bedrock', new Vec3(0, 65, 0));
+        }
+        return blockAt(position);
+    };
+    bot.pathfinder.goto = async goal => {
+        bot.entity.position = new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+        bot.entity.onGround = true;
+        returnHeadBlocked = true;
+    };
+
+    const result = await runDigDown(bot, 1);
+    assert.equal(result.status, 'partial');
+    assert.equal(result.data.descended, 1);
+    assert.equal(result.data.requested, 1);
+    assert.equal(result.data.returnRouteVerified, false);
+    assert.match(result.text, /return route is not verified/);
+});
