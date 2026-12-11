@@ -3,42 +3,74 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import Vec3 from 'vec3';
+import minecraftData from 'minecraft-data';
+import blockFactory from 'prismarine-block';
 import { withAction } from '../src/agent/action_context.js';
 import { digDown } from '../src/agent/library/skills.js';
+import { createMiningMovements } from '../src/agent/library/mining.js';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
+
+const VERSION = '1.21.11';
+const registry = minecraftData(VERSION);
+const Block = blockFactory(VERSION);
+
+test.before(() => initializeMinecraftData(VERSION));
 
 const key = position => `${Math.floor(position.x)},${Math.floor(position.y)},${Math.floor(position.z)}`;
 
-function makeBot(solidYs, { startingY = 64 } = {}) {
-    const blocks = new Map(solidYs.map(y => [`0,${y},0`, 'stone']));
-    const bot = new EventEmitter();
-    Object.assign(bot, {
+function makeBlock(name, position, { shapes, diggable } = {}) {
+    const data = registry.blocksByName[name];
+    return {
+        name,
+        type: data.id,
+        position: position.clone(),
+        boundingBox: name === 'air' || name === 'cave_air' || name === 'void_air' ? 'empty' : data.boundingBox,
+        shapes: shapes ?? (name === 'air' || name === 'cave_air' || name === 'void_air' ? [] : [[0, 0, 0, 1, 1, 1]]),
+        diggable: diggable ?? data.diggable,
+        getProperties: () => ({}),
+    };
+}
+
+function makeBot({ floors = [], extraBlocks = [], unloaded = [], gotoPosition } = {}) {
+    const blocks = new Map();
+    for (const [x, y, z, name] of floors) blocks.set(`${x},${y},${z}`, makeBlock(name, new Vec3(x, y, z)));
+    for (const [x, y, z, name, options] of extraBlocks) {
+        blocks.set(`${x},${y},${z}`, makeBlock(name, new Vec3(x, y, z), options));
+    }
+
+    const bot = Object.assign(new EventEmitter(), {
         output: '',
         interrupt_code: false,
+        version: VERSION,
+        registry,
+        game: { gameMode: 'survival', minY: -64 },
         entity: {
-            position: new Vec3(0.5, startingY, 0.5),
+            position: new Vec3(0.5, 64, 0.5),
+            yaw: 0,
             onGround: true,
+            effects: {},
         },
-        game: { gameMode: 'survival' },
         modes: { isOn: () => false },
-        heldItem: { type: 1 },
-        tool: { equipForBlock: async () => {} },
-        blockAt(position) {
-            const pos = position.floored();
-            const name = blocks.get(key(pos)) || 'air';
-            return {
-                name,
-                type: name === 'stone' ? 1 : 0,
-                position: pos,
-                boundingBox: name === 'stone' ? 'block' : 'empty',
-                canHarvest: () => true,
-            };
+        inventory: { items: () => [] },
+        pathfinder: {
+            bestHarvestTool: () => null,
+            setMovements(movements) { this.movements = movements; },
+            getPathFromTo: function* () {
+                yield { result: { status: 'success', path: [] } };
+            },
+            async goto(goal) {
+                const target = gotoPosition
+                    ? gotoPosition(goal)
+                    : new Vec3(goal.x + 0.5, goal.y, goal.z + 0.5);
+                bot.entity.position = target.clone();
+                bot.entity.onGround = true;
+            },
+            stop() {},
         },
-        async dig(block) {
-            blocks.delete(key(block.position));
-            let landingY = block.position.y - 1;
-            while (!blocks.has(`0,${landingY},0`)) landingY--;
-            this.entity.position = new Vec3(0.5, landingY + 1, 0.5);
-            this.entity.onGround = true;
+        blockAt(position) {
+            const k = key(position);
+            if (unloaded.includes(k)) return null;
+            return blocks.get(k) ?? makeBlock('air', position.floored());
         },
     });
     return bot;
@@ -49,32 +81,108 @@ async function runDigDown(bot, distance) {
     return withAction(owner, () => digDown(bot, distance));
 }
 
-test('digDown recalculates the next block from the bot after each confirmed landing', async () => {
-    const bot = makeBot([61, 62, 63]);
+test('digDown descends forward one supported block at a time and recalculates from each landing', async () => {
+    const bot = makeBot({
+        floors: [
+            [0, 62, 1, 'stone'],
+            [0, 61, 2, 'stone'],
+        ],
+    });
+
     assert.equal(await runDigDown(bot, 2), true);
-    assert.equal(bot.entity.position.y, 62);
-    assert.match(bot.output, /Dug down 2 blocks/);
+    assert.deepEqual(bot.entity.position, new Vec3(0.5, 62, 2.5));
+    assert.match(bot.output, /Descended 2 blocks using a supported diagonal route/);
 });
 
-test('digDown refuses a drop deeper than two blocks before breaking the support', async () => {
-    const bot = makeBot([60, 63]);
-    let digCount = 0;
-    const originalDig = bot.dig.bind(bot);
-    bot.dig = async block => { digCount++; return originalDig(block); };
+test('digDown chooses a safe sideways step when the forward landing is liquid', async () => {
+    const bot = makeBot({
+        floors: [
+            [0, 62, 1, 'water'],
+            [-1, 62, 0, 'stone'],
+        ],
+    });
 
-    assert.equal(await runDigDown(bot, 1), false);
-    assert.equal(digCount, 0);
-    assert.match(bot.output, /drop greater than 2 blocks/);
-});
-
-test('digDown refuses to continue when the block beneath the bot is already air', async () => {
-    const bot = makeBot([60, 61]);
-    assert.equal(await runDigDown(bot, 1), false);
-    assert.match(bot.output, /already an opening beneath the bot/);
-});
-
-test('digDown allows at most one extra air cell before a solid landing', async () => {
-    const bot = makeBot([61, 63]);
     assert.equal(await runDigDown(bot, 1), true);
-    assert.equal(bot.entity.position.y, 62);
+    assert.deepEqual(bot.entity.position, new Vec3(-0.5, 63, 0.5));
+});
+
+test('digDown refuses to descend when no stable diagonal landing exists', async () => {
+    const bot = makeBot();
+    let navigationCalls = 0;
+    bot.pathfinder.goto = async () => { navigationCalls++; };
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.equal(navigationCalls, 0);
+    assert.match(bot.output, /no safe one-block diagonal step/);
+});
+
+test('digDown rejects lower slabs and falling blocks as return-route floors', async () => {
+    const lowerSlab = makeBlock('stone_slab', new Vec3(0, 62, 1), {
+        shapes: [[0, 0, 0, 1, 0.5, 1]],
+    });
+    const bot = makeBot({
+        extraBlocks: [
+            [0, 62, 1, 'stone_slab', { shapes: lowerSlab.shapes }],
+            [-1, 62, 0, 'sand'],
+            [1, 62, 0, 'gravel'],
+            [0, 62, -1, 'sand'],
+        ],
+    });
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.match(bot.output, /no safe one-block diagonal step/);
+});
+
+test('digDown stops when any part of the descending route is unloaded', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, 1, 'stone']],
+        unloaded: ['0,65,1'],
+    });
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.equal(bot.entity.position.y, 64);
+});
+
+test('digDown does not report success when pathfinding lands in the wrong cell', async () => {
+    const bot = makeBot({
+        floors: [[0, 62, 1, 'stone']],
+        gotoPosition: () => new Vec3(1.5, 63, 1.5),
+    });
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.match(bot.output, /expected diagonal landing was not confirmed/);
+});
+
+test('digDown requires a confirmed grounded starting position', async () => {
+    const bot = makeBot({ floors: [[0, 62, 1, 'stone']] });
+    bot.entity.onGround = false;
+
+    assert.equal(await runDigDown(bot, 1), false);
+    assert.match(bot.output, /standing on solid ground/);
+});
+
+test('mining movement settings prefer normal jumps to scaffold placement', () => {
+    const bot = makeBot();
+    const movements = createMiningMovements(bot);
+    assert.equal(movements.allowParkour, true);
+    assert.equal(movements.placeCost, 4);
+});
+
+test('the lower mining step has a normal one-block jump back onto the previous ledge', () => {
+    const bot = makeBot({
+        floors: [
+            [0, 63, 0, 'stone'],
+            [0, 62, 1, 'stone'],
+        ],
+    });
+    const movements = createMiningMovements(bot);
+    const lowerNode = { x: 0, y: 63, z: 1, remainingBlocks: 0 };
+    const returnMoves = movements.getNeighbors(lowerNode).filter(move =>
+        move.x === 0 && move.y === 64 && move.z === 0
+    );
+
+    assert.equal(returnMoves.length, 1);
+    assert.equal(returnMoves[0].toPlace.length, 0);
+    assert.equal(returnMoves[0].parkour, false);
+    assert.equal(returnMoves[0].cost, 2);
 });
