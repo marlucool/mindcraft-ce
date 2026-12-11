@@ -5,10 +5,13 @@ import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
 import registryFactory from 'prismarine-registry';
 import { withAction } from '../src/agent/action_context.js';
+import rootSettings from '../settings.js';
+import { setSettings } from '../src/agent/settings.js';
 
 // Initialise a concrete supported version; these tests do not need a networked Mineflayer client.
 const VERSION = '1.21.11';
 async function loadGameData() {
+    setSettings({ ...rootSettings, minecraft_version: VERSION });
     const mc = await import('../src/utils/mcdata.js');
     mc.initializeMinecraftData(VERSION);
     return mc;
