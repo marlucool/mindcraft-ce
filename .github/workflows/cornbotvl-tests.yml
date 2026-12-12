@@ -5,9 +5,11 @@ on:
     branches:
       - ai/cornbotvl-ce-migration
       - integration/cornbotvl-production-customizations
+      - cornbot-production
   pull_request:
     branches:
       - integration/cornbotvl-production-customizations
+      - cornbot-production
   workflow_dispatch:
 
 permissions:
