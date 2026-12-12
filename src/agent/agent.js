@@ -127,50 +127,39 @@ export class Agent {
             log(this.name, msg);
             process.exit(1);
         }, spawnTimeoutDuration * 1000);
-        // Recover only on spawn events, not during ordinary underwater activity.
-        // Await the first recovery before starting tasks; repeat the check after later respawns.
-        let spawnRecovery = Promise.resolve();
+        // Recover underwater only during initial spawn or respawn. Do not interrupt
+        // intentional underwater navigation during ordinary gameplay.
         this.bot.on('spawn', () => {
-            // A previous life may have left the global interrupt flag set.
             this.bot.interrupt_code = false;
-            spawnRecovery = escapeSpawnWater(this.bot).catch(error => {
-                console.warn('Spawn water recovery failed:', error?.message || error);
-                return { recovered: false, error };
+            if (!this._agentInitialized) return;
+            void this.recoverUnsafeSpawn('respawn').catch(error => {
+                console.error('[spawn-safety] ' + this.name + ' could not recover after respawning:', error);
+                this.cleanKill('Unable to recover from unsafe respawn: ' + (error?.message || error), 1);
             });
         });
         this.bot.once('spawn', async () => {
             try {
                 clearTimeout(spawnTimeout);
-                await spawnRecovery;
                 addBrowserViewer(this.bot, count_id);
                 console.log('Initializing vision intepreter...');
                 this.vision_interpreter = new VisionInterpreter(this, settings.allow_vision);
 
-                // wait for a bit so stats are not undefined
                 await new Promise((resolve) => setTimeout(resolve, 1000));
-
-                // Recover only during the spawn lifecycle. The same helper must not interrupt
-                // intentional underwater navigation later in normal gameplay.
-                try {
-                    const recovery = await escapeSpawnWater(this.bot);
-                    if (recovery.recovered) console.warn(`${this.name} surfaced after an underwater spawn.`);
-                } catch (recoveryError) {
-                    console.warn(`${this.name} could not complete underwater spawn recovery:`, recoveryError.message);
-                }
+                await this.recoverUnsafeSpawn('initial spawn');
 
                 console.log(`${this.name} spawned.`);
                 this.clearBotLogs();
-              
+
                 this._setupEventHandlers(save_data, init_message);
                 this.startEvents();
-              
+                this._agentInitialized = true;
+
                 if (!load_mem) {
                     if (settings.task) {
                         this.task.initBotTask();
                         this.task.setAgentGoal();
                     }
                 } else {
-                    // set the goal without initializing the rest of the task
                     if (settings.task) {
                         this.task.setAgentGoal();
                     }
@@ -178,12 +167,39 @@ export class Agent {
 
                 await new Promise((resolve) => setTimeout(resolve, 10000));
                 this.checkAllPlayersPresent();
-
             } catch (error) {
                 console.error('Error in spawn event:', error);
                 process.exit(0);
             }
         });
+    }
+
+    async recoverUnsafeSpawn(context = 'spawn') {
+        // Coalesce a spawn event and any overlapping startup recovery into one operation.
+        if (this._spawnRecoveryPromise) return this._spawnRecoveryPromise;
+
+        const recovery = (async () => {
+            const result = await escapeSpawnWater(this.bot, {
+                timeoutMs: 8000,
+                pollIntervalMs: 100
+            });
+            if (result.recovered) {
+                const pos = this.bot.entity.position;
+                console.warn(
+                    '[spawn-safety] ' + this.name + ' surfaced during ' + context
+                    + ' after ' + result.elapsedMs + 'ms at '
+                    + '(' + pos.x.toFixed(1) + ', ' + pos.y.toFixed(1) + ', ' + pos.z.toFixed(1) + ').'
+                );
+            }
+            return result;
+        })();
+
+        this._spawnRecoveryPromise = recovery;
+        try {
+            return await recovery;
+        } finally {
+            if (this._spawnRecoveryPromise === recovery) this._spawnRecoveryPromise = null;
+        }
     }
 
     async _setupEventHandlers(save_data, init_message) {
