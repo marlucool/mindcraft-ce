@@ -2305,36 +2305,65 @@ export async function useDoor(bot, door_pos=null) {
     return true;
 }
 
+const latestSleeps = new WeakMap();
+
 export async function goToBed(bot) {
     assertActionOwner(bot);
     /**
-     * Sleep in the nearest bed.
+     * Sleep in the nearest available bed. A stopped sleep wakes the bot without allowing
+     * a late server acknowledgement to cancel a newer sleep action.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @returns {Promise<boolean>} true if the bed was found, false otherwise.
-     * @example
-     * await skills.goToBed(bot);
-     **/
-    const beds = bot.findBlocks({
-        matching: (block) => {
-            return block.name.endsWith('_bed'); // not includes('bed'), which also matches bedrock
-        },
-        maxDistance: 32,
-        count: 1
-    });
-    if (beds.length === 0) {
-        log(bot, `Could not find a bed to sleep in.`);
+     * @returns {Promise<boolean>} true if the bot slept until morning, false otherwise.
+     */
+    const freeBed = block => {
+        if (!block?.name?.endsWith('_bed')) return false;
+        const { part, occupied } = block.getProperties?.() ?? {};
+        return part !== 'foot' && occupied !== true;
+    };
+    const [loc] = bot.findBlocks({ matching: freeBed, maxDistance: 32, count: 1 });
+    if (!loc) {
+        log(bot, 'Could not find a bed to sleep in.');
         return false;
     }
-    let loc = beds[0];
-    await goToPosition(bot, loc.x, loc.y, loc.z);
-    const bed = bot.blockAt(loc);
-    await bot.sleep(bed);
-    log(bot, `You are in bed.`);
-    bot.modes.pause('unstuck');
-    while (bot.isSleeping) {
-        await new Promise(resolve => setTimeout(resolve, 500));
+    if (!await goToPosition(bot, loc.x, loc.y, loc.z)) {
+        log(bot, 'Could not reach the bed.');
+        return false;
     }
-    log(bot, `You have woken up.`);
+    assertActionOwner(bot);
+    const bed = bot.blockAt(loc);
+    if (!freeBed(bed)) {
+        log(bot, 'The bed is no longer available.');
+        return false;
+    }
+
+    // Register cleanup before clicking the bed: the server may acknowledge sleep after a stop.
+    // A token ensures an older sleep can never wake a newer sleep that has taken over the bot.
+    const sleep = {};
+    const getUp = () => {
+        if (latestSleeps.get(bot) !== sleep || !bot.isSleeping) return;
+        latestSleeps.delete(bot);
+        bot.wake().catch(err => console.warn('Getting out of bed:', err.message));
+    };
+    latestSleeps.set(bot, sleep);
+    const unregister = onActionCleanup(bot, getUp);
+    try {
+        await bot.sleep(bed);
+        if (!bot.interrupt_code) {
+            log(bot, 'You are in bed.');
+            bot.modes.pause('unstuck');
+        }
+        while (bot.isSleeping && !bot.interrupt_code) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        if (bot.interrupt_code) {
+            getUp();
+            log(bot, 'You got out of bed: the sleep was stopped.');
+            return false;
+        }
+    } finally {
+        unregister();
+    }
+    log(bot, 'You have woken up.');
     return true;
 }
 
