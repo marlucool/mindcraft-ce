@@ -18,7 +18,7 @@ export function selectResponseText(content) {
     if (text.lastIndexOf('<think>') > text.lastIndexOf('</think>')) return '';
 
     // Deliberately ignore the separate thinking field and all content inside <think> tags.
-    return text.replace(/<think>[\\s\\S]*?<\\/think>/g, '').trim();
+    return text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 }
 
 export class Ollama {
