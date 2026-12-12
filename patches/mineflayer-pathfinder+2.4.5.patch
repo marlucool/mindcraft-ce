@@ -299,6 +299,8 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      if (block.safe) return cost
 +    const properties = typeof block.getProperties === 'function' ? block.getProperties() : (block._properties || {})
 +    if (block.openable && block.name.includes('trapdoor') && properties.open !== true) return 100
++    // Already-open doors and gates are passable even when this profile cannot activate them.
++    if (block.openable && properties.open === true) return cost
 +    if (this.canOpenDoors && block.openable) return cost
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
