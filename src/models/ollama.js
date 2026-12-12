@@ -66,7 +66,7 @@ export class Ollama {
                     await new Promise(resolve => setTimeout(resolve, delayMs));
                     continue;
                 }
-                res = 'My brain disconnected, try again.';
+                throw new Error(`Ollama request failed after retry handling: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
             }
 
             const hasOpenTag = res.includes("<think>");
