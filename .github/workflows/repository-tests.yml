@@ -6,6 +6,7 @@ on:
       - develop
       - 'fix/**'
       - 'cornbotvl-latest-*'
+      - 'cornbotvl-server-*'
       - 'cornbot-production*'
       - 'integration/**'
     paths:
