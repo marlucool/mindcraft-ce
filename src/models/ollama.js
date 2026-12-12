@@ -1,18 +1,24 @@
 import { strictFormat } from '../utils/text.js';
 
-export function selectResponseText(content, thinking = '') {
-    const text = typeof content === 'string' ? content : '';
-    const answer = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-    if (answer) return answer;
-    const trace = [];
-    text.replace(/<think>([\s\S]*?)<\/think>/g, (_, inner) => {
-        trace.push(inner.trim());
-        return '';
-    });
-    const fromTrace = trace.filter(Boolean).join('\n').trim();
-    if (fromTrace) return fromTrace;
-    const separate = typeof thinking === 'string' ? thinking.trim() : '';
-    return separate || text.trim();
+const EMPTY_ANSWER_RETRIES = 1;
+const NO_ANSWER = 'I thought too hard, sorry, try again.';
+
+export function selectResponseText(content) {
+    let text = typeof content === 'string' ? content : '';
+
+    // Some Ollama-compatible servers return a closing tag without its opening tag.
+    // Treat the preceding content as reasoning rather than accidentally passing it to the agent.
+    const firstOpen = text.indexOf('<think>');
+    const firstClose = text.indexOf('</think>');
+    if (firstClose !== -1 && (firstOpen === -1 || firstClose < firstOpen)) {
+        text = '<think>' + text;
+    }
+
+    // An unfinished reasoning block has no trustworthy answer outside it.
+    if (text.lastIndexOf('<think>') > text.lastIndexOf('</think>')) return '';
+
+    // Deliberately ignore the separate thinking field and all content inside <think> tags.
+    return text.replace(/<think>[\\s\\S]*?<\\/think>/g, '').trim();
 }
 
 export class Ollama {
@@ -35,12 +41,12 @@ export class Ollama {
         const maxAttempts = 5;
         let attempt = 0;
         let finalRes = null;
+        let emptyAnswers = 0;
 
         while (attempt < maxAttempts) {
             attempt++;
             console.log(`Awaiting ${this.constructor.prefix} response... (model: ${model}, attempt: ${attempt})`);
             let res;
-            let thinking = '';
             try {
                 let apiResponse = await this.send(this.chat_endpoint, {
                     model: model,
@@ -52,7 +58,6 @@ export class Ollama {
                     throw new Error('Ollama returned no chat message.');
                 }
                 res = apiResponse.message.content;
-                thinking = typeof apiResponse.message.thinking === 'string' ? apiResponse.message.thinking : '';
             } catch (err) {
                 if (err.message.toLowerCase().includes('context length') && turns.length > 1) {
                     console.log('Context length exceeded, trying again with shorter context.');
@@ -69,21 +74,35 @@ export class Ollama {
                 res = 'My brain disconnected, try again.';
             }
 
-            const hasOpenTag = res.includes("<think>");
-            const hasCloseTag = res.includes("</think>");
-
-            if ((hasOpenTag && !hasCloseTag)) {
-                console.warn("Partial <think> block detected. Re-generating...");
-                if (attempt < maxAttempts) continue;
+            const firstOpen = res.indexOf('<think>');
+            const firstClose = res.indexOf('</think>');
+            if (firstClose !== -1 && (firstOpen === -1 || firstClose < firstOpen)) {
+                res = '<think>' + res;
             }
-            if (hasCloseTag && !hasOpenTag) res = '<think>' + res;
-            finalRes = selectResponseText(res, thinking);
+
+            if (res.lastIndexOf('<think>') > res.lastIndexOf('</think>')) {
+                console.warn('Partial <think> block detected. Re-generating...');
+                if (attempt < maxAttempts) continue;
+                finalRes = NO_ANSWER;
+                break;
+            }
+
+            finalRes = selectResponseText(res);
+            if (!finalRes) {
+                if (emptyAnswers < EMPTY_ANSWER_RETRIES && attempt < maxAttempts) {
+                    emptyAnswers++;
+                    console.warn('Empty answer outside the reasoning. Re-generating...');
+                    continue;
+                }
+                console.warn('No answer outside the reasoning after retry; refusing to use reasoning as the answer.');
+                finalRes = NO_ANSWER;
+            }
             break;
         }
 
         if (finalRes == null) {
             console.warn("Could not get a valid response after max attempts.");
-            finalRes = 'I thought too hard, sorry, try again.';
+            finalRes = NO_ANSWER;
         }
         return finalRes;
     }
