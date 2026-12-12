@@ -8,10 +8,12 @@ import minecraftData from 'minecraft-data';
 import { initModes } from '../src/agent/modes.js';
 import rootSettings from '../settings.js';
 
+const TEST_VERSION = '1.21.11';
+
 // Initialise the version-specific registry directly; mode tests do not need a Mineflayer connection.
 async function loadGameData() {
     const mc = await import('../src/utils/mcdata.js');
-    mc.initializeMinecraftData(rootSettings.minecraft_version);
+    mc.initializeMinecraftData(TEST_VERSION);
 }
 
 // A bot just killed by a heavy hit, in lava: self_preservation would say "I'm on fire!" or "I'm dying!"
@@ -21,7 +23,7 @@ function killedBot(t) {
     Object.assign(bot, {
         username: 'Bot', isAlive: false, health: 0, food: 20, output: '', interrupt_code: false,
         lastDamageTime: Date.now(), lastDamageTaken: 20,
-        registry: minecraftData('1.21.6'), entity: { position: new Vec3(0, 64, 0) },
+        registry: minecraftData(TEST_VERSION), entity: { position: new Vec3(0, 64, 0) },
         game: { dimension: 'minecraft:overworld', gameMode: 'survival' }, entities: {}, players: {},
         inventory: { items: () => [], findInventoryItem: () => null },
         blockAt: position => ({ name: 'lava', position }),
