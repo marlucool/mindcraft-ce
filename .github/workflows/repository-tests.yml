@@ -6,6 +6,8 @@ on:
       - develop
       - 'fix/**'
       - 'cornbotvl-latest-*'
+      - 'cornbot-production*'
+      - 'integration/**'
     paths:
       - '**.js'
       - '**.json'
@@ -17,6 +19,7 @@ on:
     branches:
       - develop
       - 'cornbotvl-latest-*'
+      - 'cornbot-production*'
       - 'integration/**'
     paths:
       - '**.js'
