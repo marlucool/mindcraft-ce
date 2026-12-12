@@ -29,7 +29,8 @@ async function walkTo(target) {
         setGoal() {},
     };
     const bot = {
-        registry, version: VERSION, game: { gameMode: 'survival' }, inventory: { items: () => [] }, world: {},
+        registry, version: VERSION, game: { gameMode: 'survival' }, inventory: { items: () => [] },
+        entity: { position: new Vec3(0, 64, 0), width: 0.6, height: 1.8 }, world: {},
         on() {}, off() {}, emit() {},
         pathfinder,
         blockAt: () => target,
