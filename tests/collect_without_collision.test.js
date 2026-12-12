@@ -2,6 +2,7 @@
 // Collecting a block with no collision box (a crop, a flower) walks to stand near it. The goal used for solid
 // blocks casts a ray at the block's box; a plant has none, so that goal was never met and the walk timed out.
 import test from 'node:test';
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import minecraftData from 'minecraft-data';
 import blockFactory from 'prismarine-block';
@@ -30,8 +31,10 @@ async function walkTo(target) {
         setGoal() {},
     };
     const bot = {
-        registry, version: VERSION, game: { gameMode: 'survival' }, inventory: { items: () => [] },
-        entity: { position: new Vec3(0, 64, 0), width: 0.6, height: 1.8 }, world: {},
+        registry, version: VERSION,
+        game: { gameMode: 'survival', minY: -64, height: 384 },
+        entity: { position: new Vec3(0, 64, 0), onGround: true, effects: {}, velocity: new Vec3(0, 0, 0) },
+        inventory: { items: () => [] }, world: {}, entities: {},
         on() {}, off() {}, emit() {},
         pathfinder,
         blockAt: () => target,
@@ -66,16 +69,19 @@ test('the drops of a plant are picked up knowing it was a plant, so nothing is d
     const wheat = at('wheat', new Vec3(3, 64, 0), 7);
     let broken = false;
     const picked = [];
-    const bot = {
-        registry, version: VERSION, game: { gameMode: 'survival' }, inventory: { items: () => [] },
-        entity: { position: new Vec3(0, 64, 0), width: 0.6, height: 1.8 }, entities: {}, world: {},
-        on() {}, off() {}, emit() {},
-        pathfinder: { movements: null, setMovements() {}, goto: () => Promise.resolve(), setGoal() {} },
+    const bot = Object.assign(new EventEmitter(), {
+        registry, version: VERSION, game: { gameMode: 'survival' }, inventory: { items: () => [] }, world: {}, entities: {},
+        pathfinder: { movements: null, setMovements(value) { this.movements = value; }, goto: () => Promise.resolve(), setGoal() {} },
         tool: { equipForBlock: async () => {} },
         digTime: () => 0,
         blockAt: () => (broken ? at('air', wheat.position) : wheat),
-        dig: block => { broken = true; bot.emit('blockUpdate', block, at('air', block.position)); return Promise.resolve(); },
-    };
+        dig: block => {
+            broken = true;
+            bot.emit('blockUpdate', block, at('air', block.position));
+            return Promise.resolve();
+        },
+    });
+    guardBotActions(bot);
     await collectBlocks(bot, 'wheat', 1, { find: predicate => (broken ? [] : [wheat]).filter(predicate), pickup: target => { picked.push(target); return Promise.resolve(); } });
     assert.equal(picked.length, 1);
     assert.equal(picked[0].boundingBox, 'empty');
