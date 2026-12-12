@@ -14,11 +14,12 @@ import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
+const TEST_VERSION = '1.21.11';
 
 // moveAway reads block ids from mcdata.js, which loads its game data when a bot logs in. A bot pointed at
 // a closed port never connects; telling it that it logged in loads the data all the same.
 async function loadGameData() {
-    setSettings({ ...rootSettings, host: '127.0.0.1', port: 1, auth: 'offline' });
+    setSettings({ ...rootSettings, minecraft_version: TEST_VERSION, host: '127.0.0.1', port: 1, auth: 'offline' });
     const mc = await import('../src/utils/mcdata.js');
     const bot = mc.initBot('GameData');
     bot.on('error', () => {});
@@ -31,7 +32,7 @@ function setup(t) {
     const bot = new EventEmitter();
     Object.assign(bot, {
         username: 'Bot', health: 20, food: 20, output: '', interrupt_code: false,
-        registry: minecraftData('1.21.6'), entity: { position: new Vec3(0, 64, 0) },
+        registry: minecraftData(TEST_VERSION), entity: { position: new Vec3(0, 64, 0) },
         game: { dimension: 'minecraft:overworld', gameMode: 'survival' }, entities: {}, players: {},
         inventory: { items: () => [] }, world: { getColumn: () => null }, blockAt: () => null,
         clearControlStates() {}, setControlState() {}, chat() {},
