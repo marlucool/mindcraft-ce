@@ -8,6 +8,7 @@ import blockFactory from 'prismarine-block';
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import { collectBlocks } from '../src/agent/library/mining.js';
+import { guardBotActions } from '../src/agent/action_context.js';
 
 const VERSION = '1.21.6';
 const registry = minecraftData(VERSION);
@@ -73,7 +74,7 @@ test('the drops of a plant are picked up knowing it was a plant, so nothing is d
         tool: { equipForBlock: async () => {} },
         digTime: () => 0,
         blockAt: () => (broken ? at('air', wheat.position) : wheat),
-        dig: () => { broken = true; return Promise.resolve(); },
+        dig: block => { broken = true; bot.emit('blockUpdate', block, at('air', block.position)); return Promise.resolve(); },
     };
     await collectBlocks(bot, 'wheat', 1, { find: predicate => (broken ? [] : [wheat]).filter(predicate), pickup: target => { picked.push(target); return Promise.resolve(); } });
     assert.equal(picked.length, 1);
