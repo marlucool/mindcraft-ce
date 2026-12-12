@@ -1,4 +1,5 @@
 import pf from 'mineflayer-pathfinder';
+import Vec3 from 'vec3';
 import * as mc from '../../utils/mcdata.js';
 
 
@@ -32,9 +33,12 @@ export function getNearestFreeSpace(bot, size=1, distance=8) {
         let empty = true;
         for (let x = 0; x < size; x++) {
             for (let z = 0; z < size; z++) {
-                const candidate = empty_pos[i].offset(x, 0, z);
-                let top = bot.blockAt(candidate);
-                let bottom = bot.blockAt(empty_pos[i].offset(x, -1, z));
+                // Keep the candidate origin stable. Some Vec3 implementations mutate on offset().
+                const origin = empty_pos[i];
+                const candidate = new Vec3(origin.x + x, origin.y, origin.z + z);
+                const supportPosition = new Vec3(origin.x + x, origin.y - 1, origin.z + z);
+                const top = bot.blockAt(candidate);
+                const bottom = bot.blockAt(supportPosition);
                 if (!top || top.name !== 'air' || !bottom || bottom.drops.length == 0 || !bottom.diggable
                     || bodyTakes(candidate)) {
                     empty = false;
@@ -44,7 +48,7 @@ export function getNearestFreeSpace(bot, size=1, distance=8) {
             if (!empty) break;
         }
         if (empty) {
-            return empty_pos[i];
+            return new Vec3(empty_pos[i].x, empty_pos[i].y, empty_pos[i].z);
         }
     }
 }
