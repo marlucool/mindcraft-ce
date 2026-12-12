@@ -21,7 +21,8 @@ export class History {
         this.max_messages = settings.max_messages;
 
         // Number of messages to remove from current history and save into memory
-        this.summary_chunk_size = 5; 
+        this.summary_chunk_size = 5;
+        this.compactionPromise = null;
         // chunking reduces expensive calls to promptMemSaving and appendFullHistory
         // and improves the quality of the memory summary
     }
@@ -32,14 +33,57 @@ export class History {
 
     async summarizeMemories(turns) {
         console.log("Storing memories...");
-        this.memory = await this.agent.prompter.promptMemSaving(turns);
+        let summary = await this.agent.prompter.promptMemSaving(turns);
+        if (typeof summary !== 'string' || !summary.trim()) {
+            throw new Error('Memory summarization returned no usable summary.');
+        }
+        summary = summary.trim();
 
-        if (this.memory.length > 500) {
-            this.memory = this.memory.slice(0, 500);
-            this.memory += '...(Memory truncated to 500 chars. Compress it more next time)';
+        if (summary.length > 500) {
+            summary = summary.slice(0, 500);
+            summary += '...(Memory truncated to 500 chars. Compress it more next time)';
         }
 
-        console.log("Memory updated to: ", this.memory);
+        console.log("Memory updated to: ", summary);
+        return summary;
+    }
+
+    async compactHistory() {
+        // Serialize compactions so concurrent messages cannot summarize and remove the same turns twice.
+        if (this.compactionPromise) {
+            const completed = await this.compactionPromise;
+            if (!completed) return;
+            return await this.compactHistory();
+        }
+        if (this.turns.length < this.max_messages) return;
+
+        const chunk = this.turns.slice(0, this.summary_chunk_size);
+        const remaining = this.turns.slice(chunk.length);
+        while (remaining.length > 0 && remaining[0].role === 'assistant') {
+            chunk.push(remaining.shift());
+        }
+
+        const compaction = (async () => {
+            try {
+                const nextMemory = await this.summarizeMemories(chunk);
+                // Commit the new summary and remove source turns only after summarization succeeds.
+                this.memory = nextMemory;
+                this.turns.splice(0, chunk.length);
+                await this.appendFullHistory(chunk);
+                return true;
+            } catch (error) {
+                // Keep both the previous summary and all source turns so a later compaction can retry.
+                console.error('Memory compaction failed; retaining the previous memory and conversation turns:', error);
+                return false;
+            }
+        })();
+
+        this.compactionPromise = compaction;
+        try {
+            return await compaction;
+        } finally {
+            if (this.compactionPromise === compaction) this.compactionPromise = null;
+        }
     }
 
     async appendFullHistory(to_store) {
@@ -70,12 +114,7 @@ export class History {
         this.turns.push({role, content});
 
         if (this.turns.length >= this.max_messages) {
-            let chunk = this.turns.splice(0, this.summary_chunk_size);
-            while (this.turns.length > 0 && this.turns[0].role === 'assistant')
-                chunk.push(this.turns.shift()); // remove until turns starts with system/user message
-
-            await this.summarizeMemories(chunk);
-            await this.appendFullHistory(chunk);
+            await this.compactHistory();
         }
     }
 
