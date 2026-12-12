@@ -66,7 +66,8 @@ test('the drops of a plant are picked up knowing it was a plant, so nothing is d
     let broken = false;
     const picked = [];
     const bot = {
-        registry, version: VERSION, game: { gameMode: 'survival' }, inventory: { items: () => [] }, world: {},
+        registry, version: VERSION, game: { gameMode: 'survival' }, inventory: { items: () => [] },
+        entity: { position: new Vec3(0, 64, 0), width: 0.6, height: 1.8 }, entities: {}, world: {},
         on() {}, off() {}, emit() {},
         pathfinder: { movements: null, setMovements() {}, goto: () => Promise.resolve(), setGoal() {} },
         tool: { equipForBlock: async () => {} },
