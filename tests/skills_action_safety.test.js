@@ -40,6 +40,7 @@ test('door recovery timers are independent between bots', () => {
 test('useDoor returns a clear failure if the selected door disappears before arrival', async () => {
     const bot = {
         output: '',
+        entity: { position: new Vec3(0, 64, 0) },
         pathfinder: { setGoal() {}, isMoving: () => false },
         blockAt: () => null,
         lookAt: async () => assert.fail('must not look at a missing door'),
