@@ -518,25 +518,32 @@ export function ingredientsFromPrismarineRecipe(recipe, registry = mcdata) {
     const requiredIngredients = {};
     const itemName = id => registry?.items?.[id]?.name ?? (registry === mcdata ? getItemName(id) : null);
 
-    if (recipe.inShape) {
-        for (const ingredient of recipe.inShape.flat()) {
-            if (!ingredient || ingredient.id < 0) continue; // -1 represents an empty crafting slot.
-            const name = itemName(ingredient.id);
-            if (!name) continue;
-            requiredIngredients[name] = (requiredIngredients[name] || 0) + ingredient.count;
-        }
-    }
-    if (recipe.ingredients) {
-        for (const ingredient of recipe.ingredients) {
-            if (!ingredient || ingredient.id < 0) continue;
-            const name = itemName(ingredient.id);
-            if (!name) continue;
-            requiredIngredients[name] = (requiredIngredients[name] || 0) - ingredient.count;
-            // Prismarine recipe ingredients are negative for shapeless recipes.
-        }
+    // minecraft-data exposes raw recipes as numeric item IDs, while Mineflayer's
+    // recipesFor/recipesAll return ingredient objects. Accept both shapes: otherwise
+    // raw recipe IDs are silently ignored and inventory checks report false shortages.
+    const addIngredient = (ingredient, sign = 1) => {
+        if (ingredient == null) return;
+        const id = typeof ingredient === 'number' ? ingredient : ingredient.id;
+        if (!Number.isInteger(id) || id < 0) return; // -1 represents an empty crafting slot.
+        const name = itemName(id);
+        if (!name) return;
+        const rawCount = typeof ingredient === 'number' ? 1 : Number(ingredient.count);
+        const count = Number.isFinite(rawCount) && rawCount !== 0 ? Math.abs(rawCount) : 1;
+        requiredIngredients[name] = (requiredIngredients[name] || 0) + count * sign;
+    };
+
+    for (const ingredient of recipe?.inShape?.flat?.() ?? []) addIngredient(ingredient);
+    // Prismarine's shapeless recipe counts may be negative; requirements are always
+    // represented as positive inventory quantities in this helper.
+    for (const ingredient of recipe?.ingredients ?? []) addIngredient(ingredient);
+    for (const [name, count] of Object.entries(requiredIngredients)) {
+        requiredIngredients[name] = Math.abs(count);
     }
     return requiredIngredients;
 }
+
+/**
+ * Calculates the number of times an action
 
 /**
  * Calculates the number of times an action, such as a crafing recipe, can be completed before running out of resources.
