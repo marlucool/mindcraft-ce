@@ -3,8 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Vec3 } from 'vec3';
+import minecraftData from 'minecraft-data';
 import { collectBlocks } from '../src/agent/library/mining.js';
 import { withAction } from '../src/agent/action_context.js';
+
+const TEST_VERSION = '1.21.11';
+const registry = minecraftData(TEST_VERSION);
 
 function fixture({ goto } = {}) {
     let worldState = 'dirt';
@@ -15,9 +19,10 @@ function fixture({ goto } = {}) {
         canHarvest: () => true
     };
     const bot = Object.assign(new EventEmitter(), {
-        registry: { blocksByName: {}, items: {}, blocks: {} },
+        registry, version: TEST_VERSION,
         inventory: { items: () => collected ? [{ name: 'dirt', count: collected }] : [] },
-        entity: { position: new Vec3(0, 64, 0) },
+        entity: { position: new Vec3(0, 64, 0), width: 0.6, height: 1.8 },
+        world: {},
         game: { gameMode: 'survival' },
         heldItem: { type: 1 },
         interrupt_code: false,
