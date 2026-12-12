@@ -165,6 +165,14 @@ export class Agent {
                     }
                 }
 
+                // A profile startup goal is a fallback only; saved self-prompts and
+                // explicit task configuration retain precedence.
+                const startupGoal = this.prompter.profile?.startup_goal;
+                if (!save_data?.self_prompt && !settings.task
+                    && typeof startupGoal === 'string' && startupGoal.trim()) {
+                    await this.self_prompter.start(startupGoal.trim());
+                }
+
                 await new Promise((resolve) => setTimeout(resolve, 10000));
                 this.checkAllPlayersPresent();
             } catch (error) {
