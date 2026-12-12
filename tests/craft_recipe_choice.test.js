@@ -4,12 +4,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
-import rootSettings from '../settings.js';
+const TEST_MINECRAFT_VERSION = '1.21.11';
 
 // Load the version-specific registry directly; these tests do not need a Mineflayer connection.
 async function loadGameData() {
     const mc = await import('../src/utils/mcdata.js');
-    mc.initializeMinecraftData(rootSettings.minecraft_version);
+    mc.initializeMinecraftData(TEST_MINECRAFT_VERSION);
     return mc;
 }
 

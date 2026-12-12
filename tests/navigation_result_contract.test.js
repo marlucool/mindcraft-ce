@@ -7,6 +7,7 @@ import minecraftData from 'minecraft-data';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
 import { withAction } from '../src/agent/action_context.js';
+import * as mc from '../src/utils/mcdata.js';
 import { goToNearestBlock, goToNearestEntity, goToPlayer } from '../src/agent/library/skills.js';
 
 const VERSION = '1.21.11';
@@ -14,6 +15,7 @@ const registry = minecraftData(VERSION);
 
 test.before(() => {
     setSettings({ ...rootSettings, minecraft_version: VERSION });
+    mc.initializeMinecraftData(VERSION);
 });
 
 function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {

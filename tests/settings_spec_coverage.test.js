@@ -11,6 +11,11 @@ test('settings_spec.json covers every key exported by settings.js', () => {
     assert.deepEqual(missing, [], `settings_spec.json omits: ${missing.join(', ')}`);
 });
 
+test('Minecraft defaults to the server-negotiated version', () => {
+    assert.equal(settings.minecraft_version, 'auto');
+    assert.equal(spec.minecraft_version.default, 'auto');
+});
+
 test('every settings.js key has a typed schema entry', () => {
     for (const key of Object.keys(settings)) {
         assert.equal(typeof spec[key], 'object', `${key} needs a schema entry`);

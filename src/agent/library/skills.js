@@ -1,6 +1,6 @@
 import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
-import { blockTypes, collectBlocks } from './mining.js';
+import { blockTypes, collectBlocks, createMiningMovements } from './mining.js';
 import { assertActionOwner, actionContext, onActionCleanup, cancellable } from '../action_context.js';
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
@@ -134,8 +134,8 @@ export function calculateRecipeCraftLimit(inventory, requiredIngredients) {
     return { num, limitingResource };
 }
 
-function recipeFitsInventory(inventory, recipe) {
-    const required = mc.ingredientsFromPrismarineRecipe(recipe);
+function recipeFitsInventory(inventory, recipe, registry) {
+    const required = mc.ingredientsFromPrismarineRecipe(recipe, registry || undefined);
     return Object.entries(required).every(([itemName, count]) =>
         (Number(inventory?.[itemName]) || 0) >= Math.abs(Number(count))
     );
@@ -153,13 +153,13 @@ export async function craftRecipe(bot, itemName, num=1) {
      **/
     let placedTable = false;
 
-    // An item with no crafting recipe, or a name that is no item, gets null here, not an empty list.
-    if (!mc.getItemCraftingRecipes(itemName)?.length) {
+    // Resolve output IDs and recipe data against the same server registry Mineflayer uses.
+    const registry = bot.registry;
+    const itemId = registry?.itemsByName?.[itemName]?.id ?? mc.getItemId(itemName);
+    if (itemId == null || !mc.getItemCraftingRecipes(itemName, registry)?.length) {
         log(bot, `${itemName} is either not an item, or it does not have a crafting recipe!`);
         return false;
     }
-
-    const itemId = mc.getItemId(itemName);
     let craftingTable = world.getNearestBlock(bot, 'crafting_table', 16);
     const craftingTableRange = 16;
     const inventory = world.getInventoryCounts(bot);
@@ -170,14 +170,14 @@ export async function craftRecipe(bot, itemName, num=1) {
         // lets us fall back to the full station recipe list if the filtered list is empty.
         const candidates = available.length > 0
             ? available
-            : (bot.recipesAll?.(itemId, null, station) ?? []).filter(recipe => recipeFitsInventory(inventory, recipe));
+            : (bot.recipesAll?.(itemId, null, station) ?? []).filter(recipe => recipeFitsInventory(inventory, recipe, registry));
 
         // Prefer the first recipe that can meet the requested batch count. If none can,
         // keep the recipe with the greatest number of batches available.
         let selected = null;
         let bestLimit = null;
         for (const candidate of candidates) {
-            const limit = calculateRecipeCraftLimit(inventory, mc.ingredientsFromPrismarineRecipe(candidate));
+            const limit = calculateRecipeCraftLimit(inventory, mc.ingredientsFromPrismarineRecipe(candidate, registry || undefined));
             if (!bestLimit || limit.num > bestLimit.num) {
                 selected = candidate;
                 bestLimit = limit;
@@ -227,7 +227,7 @@ export async function craftRecipe(bot, itemName, num=1) {
         ];
         const diagnosticRecipe = candidates[0] ?? null;
         if (diagnosticRecipe) {
-            const requirements = mc.ingredientsFromPrismarineRecipe(diagnosticRecipe);
+            const requirements = mc.ingredientsFromPrismarineRecipe(diagnosticRecipe, registry || undefined);
             const missing = Object.entries(requirements)
                 .map(([name, amount]) => {
                     const required = Math.abs(Number(amount));
@@ -254,7 +254,7 @@ export async function craftRecipe(bot, itemName, num=1) {
         }
     }
 
-    const requiredIngredients = mc.ingredientsFromPrismarineRecipe(recipe);
+    const requiredIngredients = mc.ingredientsFromPrismarineRecipe(recipe, registry || undefined);
     const craftLimit = calculateRecipeCraftLimit(inventory, requiredIngredients);
     const craftCount = Math.min(craftLimit.num, num);
     if (craftCount <= 0) {
@@ -869,9 +869,8 @@ export async function breakBlockAt(bot, x, y, z) {
 
         if (bot.entity.position.distanceTo(block.position) > 4.5) {
             let pos = block.position;
-            let movements = new pf.Movements(bot);
+            const movements = createMiningMovements(bot);
             movements.canPlaceOn = false;
-            movements.allow1by1towers = false;
             bot.pathfinder.setMovements(movements);
             await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
         }
@@ -2673,61 +2672,128 @@ function stringifyItem(bot, item) {
     return text;
 }
 
+const DIG_DOWN_AIR_BLOCKS = new Set(['air', 'cave_air', 'void_air']);
+const DIG_DOWN_LIQUID_BLOCKS = new Set(['water', 'lava']);
+
+/**
+ * Inspect the landing column before removing the block beneath the bot.
+ * Breaking that support itself accounts for one block of descent, so only
+ * one additional air cell is allowed when maxFallBlocks is two.
+ */
+export function inspectDigDownLanding(bot, targetBlock, maxFallBlocks = 2) {
+    if (!targetBlock?.position) return { safe: false, reason: 'the block beneath the bot is unknown' };
+    if (DIG_DOWN_AIR_BLOCKS.has(targetBlock.name) || targetBlock.boundingBox === 'empty') {
+        return { safe: false, reason: 'there is no solid block directly beneath the bot' };
+    }
+    if (DIG_DOWN_LIQUID_BLOCKS.has(targetBlock.name)) {
+        return { safe: false, reason: `the next block is ${targetBlock.name}` };
+    }
+
+    let position = targetBlock.position.offset(0, -1, 0);
+    let additionalAir = 0;
+    while (true) {
+        const block = bot.blockAt(position);
+        if (!block) return { safe: false, reason: 'the landing area is not loaded' };
+        if (DIG_DOWN_LIQUID_BLOCKS.has(block.name)) {
+            return { safe: false, reason: `the landing column contains ${block.name}` };
+        }
+        if (DIG_DOWN_AIR_BLOCKS.has(block.name)) {
+            additionalAir++;
+            if (additionalAir + 1 > maxFallBlocks) {
+                return { safe: false, reason: `the next block opens onto a drop greater than ${maxFallBlocks} blocks` };
+            }
+            position = position.offset(0, -1, 0);
+            continue;
+        }
+        if (block.boundingBox === 'empty') {
+            return { safe: false, reason: 'the next landing surface has no solid collision' };
+        }
+        return { safe: true, fallBlocks: additionalAir + 1 };
+    }
+}
+
+async function waitForDigDownLanding(bot, startingY, timeoutMs = 3000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        assertActionOwner(bot);
+        if (bot.interrupt_code) return false;
+        const currentY = bot.entity?.position?.y;
+        if (Number.isFinite(currentY) && currentY <= startingY - 0.75 && bot.entity.onGround === true) {
+            return true;
+        }
+        await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
+}
+
 export async function digDown(bot, distance = 10) {
     assertActionOwner(bot);
     /**
-     * Digs down a specified distance. Will stop if it reaches lava, water, or a fall of >=4 blocks below the bot.
-     * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {int} distance, distance to dig down.
-     * @returns {Promise<boolean>} true if successfully dug all the way down.
-     * @example
-     * await skills.digDown(bot, 10);
-     **/
-
-    let start_block_pos = bot.blockAt(bot.entity.position).position;
-    for (let i = 1; i <= distance; i++) {
-        const targetBlock = bot.blockAt(start_block_pos.offset(0, -i, 0));
-        let belowBlock = bot.blockAt(start_block_pos.offset(0, -i-1, 0));
-
-        if (!targetBlock || !belowBlock) {
-            log(bot, `Dug down ${i-1} blocks, but reached the end of the world.`);
-            return true;
-        }
-
-        // Check for lava, water
-        if (targetBlock.name === 'lava' || targetBlock.name === 'water' || 
-            belowBlock.name === 'lava' || belowBlock.name === 'water') {
-            log(bot, `Dug down ${i-1} blocks, but reached ${belowBlock ? belowBlock.name : '(lava/water)'}`)
-            return false;
-        }
-
-        const MAX_FALL_BLOCKS = 2;
-        let num_fall_blocks = 0;
-        for (let j = 0; j <= MAX_FALL_BLOCKS; j++) {
-            if (!belowBlock || (belowBlock.name !== 'air' && belowBlock.name !== 'cave_air')) {
-                break;
-            }
-            num_fall_blocks++;
-            belowBlock = bot.blockAt(belowBlock.position.offset(0, -1, 0));
-        }
-        if (num_fall_blocks > MAX_FALL_BLOCKS) {
-            log(bot, `Dug down ${i-1} blocks, but reached a drop below the next block.`);
-            return false;
-        }
-
-        if (targetBlock.name === 'air' || targetBlock.name === 'cave_air') {
-            log(bot, 'Skipping air block');
-            console.log(targetBlock.position);
-            continue;
-        }
-
-        let dug = await breakBlockAt(bot, targetBlock.position.x, targetBlock.position.y, targetBlock.position.z);
-        if (!dug) {
-            log(bot, 'Failed to dig block at position:' + targetBlock.position);
-            return false;
-        }
+     * Dig down one supported step at a time. Stops before liquids, unloaded
+     * landing space, or drops that would require falling more than two blocks.
+     * The bot must confirm a stable landing after every break before continuing.
+     * @param {MinecraftBot} bot
+     * @param {number} distance
+     * @returns {Promise<boolean>} true only when the requested descent is confirmed.
+     */
+    if (!Number.isSafeInteger(distance) || distance < 1) {
+        log(bot, 'Dig-down distance must be a positive integer.');
+        return false;
     }
-    log(bot, `Dug down ${distance} blocks.`);
+    if (!bot.entity?.position || bot.entity.onGround === false) {
+        log(bot, 'Cannot dig down safely while the bot is airborne or unsupported.');
+        return false;
+    }
+
+    let dug = 0;
+    for (let i = 0; i < distance; i++) {
+        assertActionOwner(bot);
+        if (bot.interrupt_code) return false;
+
+        // Recalculate from the bot's current feet position after each landing;
+        // the starting position is stale as soon as the bot drops one block.
+        const feet = bot.entity.position.floored();
+        const targetPosition = feet.offset(0, -1, 0);
+        const targetBlock = bot.blockAt(targetPosition);
+        if (!targetBlock) {
+            log(bot, `Dug down ${dug} blocks, but the block beneath the bot is not loaded.`);
+            return false;
+        }
+        if (DIG_DOWN_AIR_BLOCKS.has(targetBlock.name)) {
+            log(bot, `Dug down ${dug} blocks, but there is already an opening beneath the bot; stopping rather than entering an unchecked drop.`);
+            return false;
+        }
+        if (DIG_DOWN_LIQUID_BLOCKS.has(targetBlock.name)) {
+            log(bot, `Dug down ${dug} blocks, but reached ${targetBlock.name}.`);
+            return false;
+        }
+
+        const landing = inspectDigDownLanding(bot, targetBlock, 2);
+        if (!landing.safe) {
+            log(bot, `Dug down ${dug} blocks, but stopped: ${landing.reason}.`);
+            return false;
+        }
+
+        const startingY = bot.entity.position.y;
+        const broke = await breakBlockAt(bot, targetPosition.x, targetPosition.y, targetPosition.z);
+        if (!broke) {
+            log(bot, `Failed to dig the block beneath the bot at ${targetPosition}.`);
+            return false;
+        }
+
+        const remaining = bot.blockAt(targetPosition);
+        if (!remaining || remaining.type === targetBlock.type) {
+            log(bot, `Dug down ${dug} blocks, but the server did not confirm the block break.`);
+            return false;
+        }
+        if (!await waitForDigDownLanding(bot, startingY)) {
+            log(bot, `Dug down ${dug + 1} blocks, but could not confirm a stable landing; stopping.`);
+            return false;
+        }
+        dug++;
+    }
+
+    log(bot, `Dug down ${dug} blocks.`);
     return true;
 }
 

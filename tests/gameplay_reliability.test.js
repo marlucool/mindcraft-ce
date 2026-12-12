@@ -14,6 +14,7 @@ import {placeBlock,log} from '../src/agent/library/skills.js';
 
 const require = createRequire(import.meta.url);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const TEST_MINECRAFT_VERSION = '1.21.11';
 
 test('overhead visibility goals measure reach from the bot eye rather than raising the target',()=>{
     const {GoalLookAtBlock}=require('mineflayer-pathfinder').goals;
@@ -151,20 +152,23 @@ test('stationary slow digging is healthy; circling does not extend progress fore
 });
 
 function mineFixture(failFirst = false) {
-    const bot = Object.assign(new EventEmitter(), {interrupt_code:false,game:{gameMode:'survival'},world:{},heldItem:{type:1}});
+    const bot = Object.assign(new EventEmitter(), {username:'test',interrupt_code:false,version:TEST_MINECRAFT_VERSION,registry:minecraftData(TEST_MINECRAFT_VERSION),game:{gameMode:'survival',minY:-64,height:384},entity:{position:new Vec3(0.5,64,0.5),effects:{},onGround:true,velocity:new Vec3(0,0,0),yaw:0,pitch:0,width:0.6,height:1.8,isInWater:false,isInLava:false},entities:{},world:{},heldItem:{type:1}});
     const blocks = [0,1,2].map(x=>({name:'oak_log',type:1,metadata:0,position:new Vec3(x,64,0),canHarvest:()=>true}));
     const remaining=new Set(blocks), items=[];
     let calls=0,fail=failFirst;
     bot.inventory={items:()=>items};
     bot.blockAt=pos=>blocks.find(b=>remaining.has(b)&&b.position.equals(pos))||{type:0,name:'air'};
-    bot.pathfinder={goto:()=>Promise.resolve(),setGoal:()=>{}};
+    bot.pathfinder={movements:null,goto:()=>Promise.resolve(),setGoal:()=>{},setMovements(movements){this.movements=movements;}};
     bot.tool={equipForBlock:()=>Promise.resolve()};
     bot.digTime=()=>10;bot.stopDigging=()=>{};
     bot.dig=block=>{
         calls++;
         if(fail&&block===blocks[0]) return Promise.reject(new Error('out of reach'));
-        remaining.delete(block);items.push({name:'oak_log',count:1});return Promise.resolve();
+        remaining.delete(block);items.push({name:'oak_log',count:1});
+        bot.emit('blockUpdate', block, {type:0,name:'air',position:block.position});
+        return Promise.resolve();
     };
+    guardBotActions(bot);
     return {bot,blocks,setFailure:value=>{fail=value;},options:{find:predicate=>blocks.filter(b=>remaining.has(b)&&predicate(b)),pickup:()=>Promise.resolve()},calls:()=>calls};
 }
 

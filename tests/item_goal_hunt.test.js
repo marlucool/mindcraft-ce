@@ -9,10 +9,11 @@ import Vec3 from 'vec3';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
 
-// The item goal reads recipes and drops from mcdata.js, which loads its game data when a bot logs in. A bot
-// pointed at a closed port never connects; telling it that it logged in loads the data all the same.
+const TEST_VERSION = '1.21.11';
+
+// The item goal reads recipes and drops from an explicitly versioned test registry.
 async function loadGameData() {
-    setSettings({ ...rootSettings, host: '127.0.0.1', port: 1, auth: 'offline' });
+    setSettings({ ...rootSettings, minecraft_version: TEST_VERSION, host: '127.0.0.1', port: 1, auth: 'offline' });
     const { initBot } = await import('../src/utils/mcdata.js');
     const bot = initBot('GameData');
     bot.on('error', () => {});

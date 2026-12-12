@@ -6,6 +6,60 @@ const failures = new WeakMap();
 const counts = bot => Object.fromEntries(bot.inventory.items().map(i => [i.name,
     bot.inventory.items().filter(x => x.name === i.name).reduce((sum, x) => sum + x.count, 0)]));
 
+const SAFE_SCAFFOLDING_NAMES = new Set([
+    'dirt', 'coarse_dirt', 'rooted_dirt', 'grass_block', 'podzol', 'mycelium',
+    'mud', 'clay', 'cobblestone', 'stone', 'cobbled_deepslate', 'deepslate',
+    'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'netherrack',
+    'end_stone', 'blackstone', 'basalt', 'bamboo_block'
+]);
+
+/**
+ * Fresh movement settings for a mining approach. Tower movement is bounded by
+ * the whitelist of full-cube scaffold items actually carried by the bot.
+ */
+export function createMiningMovements(bot) {
+    const movements = new pf.Movements(bot);
+    movements.dontCreateFlow = true;
+    movements.allow1by1towers = true;
+
+    const scaffoldIds = new Set(movements.scafoldingBlocks);
+    for (const item of bot.inventory?.items?.() ?? []) {
+        const name = item?.name;
+        const isCommonWoodBlock = typeof name === 'string' &&
+            (name.endsWith('_planks') || name.endsWith('_log') ||
+             name.endsWith('_stem') || name.endsWith('_hyphae'));
+        if (!SAFE_SCAFFOLDING_NAMES.has(name) && !isCommonWoodBlock) continue;
+
+        const block = bot.registry?.blocksByName?.[name];
+        const itemInfo = bot.registry?.itemsByName?.[name];
+        if (!block || !itemInfo || block.boundingBox !== 'block') continue;
+        scaffoldIds.add(item.type);
+    }
+    movements.scafoldingBlocks = [...scaffoldIds];
+    return movements;
+}
+
+/**
+ * Report real navigation progress to the action watchdog. A timer alone is not
+ * progress: only a measurable change in position refreshes the action deadline.
+ */
+async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
+    let lastPosition = bot.entity?.position?.clone();
+    const progressTimer = setInterval(() => {
+        const position = bot.entity?.position;
+        if (!position || !lastPosition || position.distanceTo(lastPosition) < 0.35) return;
+        lastPosition = position.clone();
+        report(`Moving toward ${label}; current position ${position.floored()}.`);
+    }, 1000);
+
+    try {
+        return await cancellable(bot, () => bot.pathfinder.goto(goal), timeoutMs,
+            () => bot.pathfinder.setGoal(null));
+    } finally {
+        clearInterval(progressTimer);
+    }
+}
+
 export function blockTypes(type, registry = null) {
     const types = new Set([type]);
 
@@ -56,6 +110,32 @@ export function isPlantBase(block, below) {
     return STALKS.has(block?.name) && below?.name !== block.name;
 }
 
+// The sides of a block, in the order Mineflayer numbers the hit faces.
+const DIG_SIDES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+
+/**
+ * Dig a visible block while recovering from Mineflayer's "Block not in view" face-rounding edge case.
+ * Mineflayer's raycast can reject the only face on a block directly in front of the bot. A single ray
+ * from the bot's eyes to the block centre confirms visibility and supplies the exact face to dig.
+ */
+export async function digInView(bot, block) {
+    try {
+        return await bot.dig(block, true, 'raycast');
+    } catch (error) {
+        if (error?.message !== 'Block not in view' || !bot.world?.raycast || !bot.entity?.position ||
+            !block?.position || !Number.isFinite(bot.entity.eyeHeight)) {
+            throw error;
+        }
+        const eye = bot.entity.position.offset(0, bot.entity.eyeHeight, 0);
+        const centre = block.position.offset(0.5, 0.5, 0.5);
+        const hit = bot.world.raycast(eye, centre.minus(eye).normalize(), 5);
+        const side = Number.isInteger(hit?.face) && hit.face >= 0 && hit.face < DIG_SIDES.length &&
+            hit.position?.equals?.(block.position) ? DIG_SIDES[hit.face] : null;
+        if (!side) throw error;
+        return bot.dig(block, true, { x: side[0], y: side[1], z: side[2] });
+    }
+}
+
 export async function collectBlocks(bot, type, requested, {find, pickup, liquid, afterBreak, exclude = [], now = Date.now} = {}) {
     if (!Number.isSafeInteger(requested) || requested < 1) return toolResult('failed', 'Block count must be a positive integer.', 'bad_args');
     const before = counts(bot);
@@ -72,7 +152,9 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
     const attemptedPositions = new Set();
     const perTarget = new Map();
     const interrupt = () => bot.interrupt_code || actionContext(bot)?.signal.aborted;
-    const report = message => bot.emit('mining_progress', {message, broken, requested, type});
+    const report = message => {
+        if (!interrupt()) bot.emit('mining_progress', {message, broken, requested, type});
+    };
     const onBlockUpdate = (oldBlock, newBlock) => {
         if (!oldBlock?.position || !types.has(oldBlock.name) || oldBlock.type === newBlock?.type) return;
         const key = oldBlock.position.toString();
@@ -121,21 +203,29 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                 walking.scafoldingBlocks = [];
                 bot.pathfinder.setMovements(walking);
                 try {
-                    await cancellable(bot, () => bot.pathfinder.goto(new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 2)),
-                        20000, () => bot.pathfinder.setGoal(null));
+                    await gotoMiningGoal(bot,
+                        new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 2),
+                        20000, report, `${type} at ${key}`);
                 } finally { if (previous) bot.pathfinder.setMovements(previous); }
             } else {
-                // Require a visible face in normal reach. Buried ore first needs a route
-                // next to it; retry the visibility goal after tunnelling, never dig blind.
-                const goal = new pf.goals.GoalLookAtBlock(target.position, bot.world, {reach: 4.0});
+                // Do not inherit a previous action's restricted movements. This restores
+                // safe tower approaches for elevated blocks, using only carried, whitelisted blocks.
+                const previousMovements = bot.pathfinder.movements;
+                bot.pathfinder.setMovements(createMiningMovements(bot));
                 try {
-                    await cancellable(bot, () => bot.pathfinder.goto(goal), 20000, () => bot.pathfinder.setGoal(null));
-                } catch (error) {
-                    assertActionOwner(bot);
-                    if (error.name !== 'NoPath') throw error;
-                    await cancellable(bot, () => bot.pathfinder.goto(new pf.goals.GoalGetToBlock(target.position.x, target.position.y, target.position.z)),
-                        20000, () => bot.pathfinder.setGoal(null));
-                    await cancellable(bot, () => bot.pathfinder.goto(goal), 15000, () => bot.pathfinder.setGoal(null));
+                    const goal = new pf.goals.GoalLookAtBlock(target.position, bot.world, {reach: 4.0});
+                    try {
+                        await gotoMiningGoal(bot, goal, 20000, report, `${type} at ${key}`);
+                    } catch (error) {
+                        assertActionOwner(bot);
+                        if (error.name !== 'NoPath') throw error;
+                        await gotoMiningGoal(bot,
+                            new pf.goals.GoalGetToBlock(target.position.x, target.position.y, target.position.z),
+                            20000, report, `${type} at ${key}`);
+                        await gotoMiningGoal(bot, goal, 15000, report, `${type} at ${key}`);
+                    }
+                } finally {
+                    bot.pathfinder.setMovements(previousMovements || new pf.Movements(bot));
                 }
             }
             if (type !== 'water' && type !== 'lava') {
@@ -149,7 +239,7 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                     break;
                 }
                 report(`Mining ${block.name}; collected ${broken} of ${requested}.`);
-                await cancellable(bot, () => bot.dig(block, true, 'raycast'), Math.min(bot.digTime(block), 300000) + 8000,
+                await cancellable(bot, () => digInView(bot, block), Math.min(bot.digTime(block), 300000) + 8000,
                     () => bot.stopDigging());
                 assertActionOwner(bot);
                 // The digging dependency waits for a server update, rather than predicting air.

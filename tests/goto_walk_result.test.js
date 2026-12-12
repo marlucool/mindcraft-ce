@@ -7,10 +7,12 @@ import registryFactory from 'prismarine-registry';
 import rootSettings from '../settings.js';
 import { withAction } from '../src/agent/action_context.js';
 
+const TEST_VERSION = '1.21.11';
+
 // Initialise the registry directly; these tests do not need a networked Mineflayer client.
 async function loadGameData() {
     const mc = await import('../src/utils/mcdata.js');
-    mc.initializeMinecraftData(rootSettings.minecraft_version);
+    mc.initializeMinecraftData(TEST_VERSION);
     return mc;
 }
 
@@ -24,8 +26,8 @@ function botWithNoWay(mc, walkError = noPath) {
     const log = { name: 'oak_log', type: mc.getBlockId('oak_log'), position: new Vec3(-10, 64, 0) };
     const me = { id: 1, type: 'player', username: 'Andy', position: new Vec3(0.5, 64, 0.5) };
     const bot = {
-        username: 'Andy', output: '', interrupt_code: false, version: rootSettings.minecraft_version,
-        registry: registryFactory(rootSettings.minecraft_version),
+        username: 'Andy', output: '', interrupt_code: false, version: TEST_VERSION,
+        registry: registryFactory(TEST_VERSION),
         entity: me, entities: { 1: me, 2: steve, 3: cow }, players: { Steve: { username: 'Steve', entity: steve } },
         modes: { isOn: () => false, pause: () => {}, unpause: () => {} },
         findBlocks: ({ matching }) => ([].concat(matching).includes(log.type) ? [log.position] : []),
