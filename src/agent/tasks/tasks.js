@@ -3,6 +3,7 @@ import { executeCommand } from '../commands/index.js';
 import { getPosition } from '../library/world.js';
 import { ConstructionTaskValidator, Blueprint } from './construction_tasks.js';
 import { CookingTaskInitiator } from './cooking_tasks.js';
+import { isValidTaskDefinition } from '../../utils/task_validation.js';
 
 const PROGRESS_FILE = './hells_kitchen_progress.json';
 
@@ -242,6 +243,12 @@ export class Task {
         this.validator = null;
         this.reset_function = null;
         this.blocked_actions = [];
+
+        if (task_data != null && !isValidTaskDefinition(task_data)) {
+            console.warn('Ignoring invalid task definition: task_id and type are required.');
+            task_data = null;
+        }
+
         this.task_data = task_data;
         if (task_data) {
             console.log('Starting task', task_data.task_id);
