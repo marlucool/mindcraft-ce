@@ -110,6 +110,32 @@ export function isPlantBase(block, below) {
     return STALKS.has(block?.name) && below?.name !== block.name;
 }
 
+// The sides of a block, in the order Mineflayer numbers the hit faces.
+const DIG_SIDES = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+
+/**
+ * Dig a visible block while recovering from Mineflayer's "Block not in view" face-rounding edge case.
+ * Mineflayer's raycast can reject the only face on a block directly in front of the bot. A single ray
+ * from the bot's eyes to the block centre confirms visibility and supplies the exact face to dig.
+ */
+export async function digInView(bot, block) {
+    try {
+        return await bot.dig(block, true, 'raycast');
+    } catch (error) {
+        if (error?.message !== 'Block not in view' || !bot.world?.raycast || !bot.entity?.position ||
+            !block?.position || !Number.isFinite(bot.entity.eyeHeight)) {
+            throw error;
+        }
+        const eye = bot.entity.position.offset(0, bot.entity.eyeHeight, 0);
+        const centre = block.position.offset(0.5, 0.5, 0.5);
+        const hit = bot.world.raycast(eye, centre.minus(eye).normalize(), 5);
+        const side = Number.isInteger(hit?.face) && hit.face >= 0 && hit.face < DIG_SIDES.length &&
+            hit.position?.equals?.(block.position) ? DIG_SIDES[hit.face] : null;
+        if (!side) throw error;
+        return bot.dig(block, true, { x: side[0], y: side[1], z: side[2] });
+    }
+}
+
 export async function collectBlocks(bot, type, requested, {find, pickup, liquid, afterBreak, exclude = [], now = Date.now} = {}) {
     if (!Number.isSafeInteger(requested) || requested < 1) return toolResult('failed', 'Block count must be a positive integer.', 'bad_args');
     const before = counts(bot);
@@ -213,7 +239,7 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                     break;
                 }
                 report(`Mining ${block.name}; collected ${broken} of ${requested}.`);
-                await cancellable(bot, () => bot.dig(block, true, 'raycast'), Math.min(bot.digTime(block), 300000) + 8000,
+                await cancellable(bot, () => digInView(bot, block), Math.min(bot.digTime(block), 300000) + 8000,
                     () => bot.stopDigging());
                 assertActionOwner(bot);
                 // The digging dependency waits for a server update, rather than predicting air.
