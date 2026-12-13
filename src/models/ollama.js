@@ -31,7 +31,7 @@ export class Ollama {
         this.embedding_endpoint = '/api/embed';
     }
 
-    async sendRequest(turns, systemMessage, imageBuffer = null) {
+    async sendRequest(turns, systemMessage, imageBuffer = null, { throwOnEmpty = false } = {}) {
         let model = this.model_name || 'sweaterdog/andy-4:micro-q8_0';
         let messages = strictFormat(turns.map(turn => ({ ...turn })));
         messages.unshift({ role: 'system', content: systemMessage });
@@ -61,17 +61,19 @@ export class Ollama {
             } catch (err) {
                 if (err.message.toLowerCase().includes('context length') && turns.length > 1) {
                     console.log('Context length exceeded, trying again with shorter context.');
-                    return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer);
+                    return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer, { throwOnEmpty });
                 }
                 console.log(err);
                 const retryable = err.status === 429 || (err.status >= 500 && err.status < 600) || !err.status;
                 if (retryable && attempt < maxAttempts) {
                     const delayMs = Math.min(1000 * 2 ** (attempt - 1), 10000);
                     console.log(`Ollama request failed (${err.status ?? 'network error'}), retrying in ${delayMs}ms...`);
-                    await new Promise(resolve => setTimeout(resolve, delayMs));
+                    await this.wait(delayMs);
                     continue;
                 }
-                res = 'My brain disconnected, try again.';
+                // A provider failure is not a completed model response. Let callers decide
+                // whether to retry (conversation) or preserve stored data (memory compaction).
+                throw err;
             }
 
             const firstOpen = res.indexOf('<think>');
@@ -83,6 +85,7 @@ export class Ollama {
             if (res.lastIndexOf('<think>') > res.lastIndexOf('</think>')) {
                 console.warn('Partial <think> block detected. Re-generating...');
                 if (attempt < maxAttempts) continue;
+                if (throwOnEmpty) throw new Error('Ollama returned no usable answer for a required response.');
                 finalRes = NO_ANSWER;
                 break;
             }
@@ -95,6 +98,7 @@ export class Ollama {
                     continue;
                 }
                 console.warn('No answer outside the reasoning after retry; refusing to use reasoning as the answer.');
+                if (throwOnEmpty) throw new Error('Ollama returned no usable answer for a required response.');
                 finalRes = NO_ANSWER;
             }
             break;
@@ -102,9 +106,14 @@ export class Ollama {
 
         if (finalRes == null) {
             console.warn("Could not get a valid response after max attempts.");
+            if (throwOnEmpty) throw new Error('Ollama returned no usable answer for a required response.');
             finalRes = NO_ANSWER;
         }
         return finalRes;
+    }
+
+    async wait(delayMs) {
+        return await new Promise(resolve => setTimeout(resolve, delayMs));
     }
 
     async embed(text) {
