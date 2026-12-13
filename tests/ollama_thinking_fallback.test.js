@@ -4,35 +4,70 @@ import { Ollama, selectResponseText } from '../src/models/ollama.js';
 
 const open = '<think>';
 const close = '</think>';
+const NO_ANSWER = 'I thought too hard, sorry, try again.';
+
+function ollamaWithReplies(...replies) {
+    const ollama = new Ollama('test-model', 'http://127.0.0.1:1');
+    const sent = [];
+    ollama.send = async (endpoint, body) => {
+        sent.push(body);
+        return { message: replies[Math.min(sent.length - 1, replies.length - 1)] };
+    };
+    return { ollama, sent };
+}
 
 test('keeps the answer outside the reasoning trace', () => {
-    assert.equal(selectResponseText(open + 'thinking out loud' + close + 'Hello there'), 'Hello there');
+    assert.equal(selectResponseText(open + 'considered command' + close + 'Hello there'), 'Hello there');
 });
 
-test('uses a response contained only inside a reasoning trace as a fallback', () => {
-    assert.equal(selectResponseText(open + 'Hello from the bot' + close), 'Hello from the bot');
+test('never returns a response contained only inside a reasoning trace', () => {
+    assert.equal(selectResponseText(open + 'Hello from the bot' + close), '');
 });
 
-test('joins multiple reasoning traces when no outside answer exists', () => {
-    assert.equal(selectResponseText(open + 'first' + close + open + 'second' + close), 'first\nsecond');
+test('never joins multiple reasoning traces into an answer', () => {
+    assert.equal(selectResponseText(open + 'first' + close + open + 'second' + close), '');
 });
 
-test('uses the separate thinking field when message content is empty', () => {
-    assert.equal(selectResponseText('', 'I should greet the player.'), 'I should greet the player.');
+test('ignores the separate thinking field when message content is empty', () => {
+    assert.equal(selectResponseText('', 'I should greet the player.'), '');
+});
+
+test('ignores reasoning even when it contains a command-like string', () => {
+    assert.equal(selectResponseText(open + '!attack("zombie")?' + close), '');
 });
 
 test('does not change a plain response', () => {
     assert.equal(selectResponseText('Hello there'), 'Hello there');
 });
 
-test('sendRequest returns a response contained inside the reasoning trace', async () => {
-    const ollama = new Ollama('test-model', 'http://127.0.0.1:1');
-    ollama.send = async () => ({message: {content: open + 'Hello there' + close}});
-    assert.equal(await ollama.sendRequest([{role: 'user', content: 'hi'}], 'system'), 'Hello there');
+test('does not leak content when the reasoning block is unfinished', () => {
+    assert.equal(selectResponseText(open + 'unfinished internal reasoning'), '');
 });
 
-test('sendRequest uses the separate thinking field when content is empty', async () => {
-    const ollama = new Ollama('test-model', 'http://127.0.0.1:1');
-    ollama.send = async () => ({message: {content: '', thinking: 'I should greet the player.'}});
-    assert.equal(await ollama.sendRequest([{role: 'user', content: 'hi'}], 'system'), 'I should greet the player.');
+test('treats a closing tag without an opening tag as reasoning', () => {
+    assert.equal(selectResponseText('untrusted trace</think>'), '');
+});
+
+test('sendRequest retries once when the answer exists only inside reasoning', async () => {
+    const { ollama, sent } = ollamaWithReplies(
+        { content: open + 'I considered !attack("zombie") but rejected it.' + close },
+        { content: open + 'reasoning' + close + 'Hello there' }
+    );
+    assert.equal(await ollama.sendRequest([{ role: 'user', content: 'hi' }], 'system'), 'Hello there');
+    assert.equal(sent.length, 2);
+});
+
+test('sendRequest returns a safe fallback after an empty answer and never returns the reasoning', async () => {
+    const { ollama, sent } = ollamaWithReplies(
+        { content: open + '!attack("zombie") is only a thought.' + close },
+        { content: '', thinking: '!goToPlayer("steve", 3)' }
+    );
+    assert.equal(await ollama.sendRequest([{ role: 'user', content: 'hi' }], 'system'), NO_ANSWER);
+    assert.equal(sent.length, 2);
+});
+
+test('sendRequest preserves a normal answer without retrying', async () => {
+    const { ollama, sent } = ollamaWithReplies({ content: 'Hello there' });
+    assert.equal(await ollama.sendRequest([{ role: 'user', content: 'hi' }], 'system'), 'Hello there');
+    assert.equal(sent.length, 1);
 });
