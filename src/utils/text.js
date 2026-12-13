@@ -1,3 +1,15 @@
+/**
+ * Remove model-internal <think> traces. An unclosed trace is discarded to end-of-response
+ * rather than being exposed as assistant output.
+ */
+export function stripThinking(content) {
+    const text = typeof content === 'string' ? content : '';
+    return text
+        .replace(/<think>[\\s\\S]*?(?:<\\/think>|$)/gi, '')
+        .replace(/<\\/think>/gi, '')
+        .trim();
+}
+
 export function stringifyTurns(turns) {
     let res = '';
     for (let turn of turns) {
