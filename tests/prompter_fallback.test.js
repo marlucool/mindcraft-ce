@@ -119,3 +119,56 @@ test('model fallback respects adapter-specific outer retry limits', async () => 
     assert.equal(primaryCalls, 1);
     assert.equal(backupCalls, 1);
 });
+
+test('fallback preserves adapter default third arguments and passes options fourth', async () => {
+    let received;
+    const primary = {
+        async sendRequest(...args) {
+            received = args;
+            return 'valid response';
+        }
+    };
+    const prompter = makePrompter(primary);
+    const options = { signal: new AbortController().signal };
+    const result = await prompter._sendWithFallback([], 'prompt', primary, 'chat', null, options);
+
+    assert.equal(result, 'valid response');
+    assert.equal(received[2], undefined);
+    assert.equal(received[3], options);
+});
+
+test('provider failure sentinel triggers backup instead of being accepted as a response', async () => {
+    let primaryCalls = 0;
+    let backupCalls = 0;
+    const primary = {
+        async sendRequest() {
+            primaryCalls++;
+            return 'My brain disconnected, try again.';
+        }
+    };
+    const backup = {
+        async sendRequest() {
+            backupCalls++;
+            return 'backup response';
+        }
+    };
+
+    const result = await makePrompter(primary, backup)._sendWithFallback([], 'prompt');
+
+    assert.equal(result, 'backup response');
+    assert.equal(primaryCalls, 3);
+    assert.equal(backupCalls, 1);
+});
+
+test('provider failure sentinel is rejected when no backup is configured', async () => {
+    const primary = {
+        async sendRequest() {
+            return 'An unexpected error occurred, please try again.';
+        }
+    };
+
+    await assert.rejects(
+        makePrompter(primary)._sendWithFallback([], 'prompt'),
+        error => error instanceof AggregateError && error.errors.length === 3
+    );
+});
