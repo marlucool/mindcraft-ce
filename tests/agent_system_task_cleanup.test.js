@@ -15,10 +15,11 @@ test('task completion catches a failed history save without rejecting its detach
             async save() { throw new Error('disk full'); }
         }
     };
+    let finishTask;
     system.task = {
         cancelJob: false,
         lastResults: [],
-        async performTask() { return {work_done:true}; }
+        performTask() { return new Promise(resolve => { finishTask = resolve; }); }
     };
     system.brain = {recordTaskOutcome() {}};
     system.activeTask = null;
@@ -33,6 +34,8 @@ test('task completion catches a failed history save without rejecting its detach
 
     assert.equal(await system.startDirective({objective:'test objective'}, 'Player'), 'Task assigned.');
     const taskPromise = system.activeTask;
+    assert.equal(typeof finishTask, 'function');
+    finishTask({work_done:true});
     await assert.doesNotReject(taskPromise);
     assert.equal(system.activeTask, null);
     assert.equal(errors.mock.calls.length, 1);
