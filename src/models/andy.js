@@ -1,5 +1,5 @@
 import { hasKey, getKey } from '../utils/keys.js';
-import { strictFormat } from '../utils/text.js';
+import { strictFormat, stripThinking } from '../utils/text.js';
 
 export const ANDY_API_URL = 'https://andy.mindcraft-ce.com';
 export const ANDY_KEYS_URL = `${ANDY_API_URL}/keys`;
@@ -136,18 +136,11 @@ export class Andy {
                 res = 'My brain disconnected, try again.';
             }
 
-            const hasOpenTag = res.includes('<think>');
-            const hasCloseTag = res.includes('</think>');
-
-            if (hasOpenTag && !hasCloseTag) {
-                console.warn('Partial <think> block detected. Re-generating...');
+            res = stripThinking(res);
+            if (!res) {
+                console.warn('Andy response contained no usable answer outside its reasoning trace.');
                 if (attempt < maxAttempts) continue;
-            }
-            if (hasCloseTag && !hasOpenTag) {
-                res = '<think>' + res;
-            }
-            if (hasOpenTag && hasCloseTag) {
-                res = res.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+                throw new Error('Andy returned no usable answer outside its reasoning trace.');
             }
             finalRes = res;
             break;
@@ -191,7 +184,9 @@ export class Andy {
             throw new Error('Andy vision API returned no text');
         }
 
-        return content.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+        const answer = stripThinking(content);
+        if (!answer) throw new Error('Andy vision response contained no usable answer outside its reasoning trace.');
+        return answer;
     }
 
     async embed(text) {
