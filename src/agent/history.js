@@ -24,6 +24,8 @@ export class History {
         this.summary_chunk_size = 5;
         this.compactionPromise = null;
         this.clearEpoch = 0;
+        this.compactionFailures = 0;
+        this.compactionRetryAt = 0;
         // chunking reduces expensive calls to promptMemSaving and appendFullHistory
         // and improves the quality of the memory summary
     }
@@ -57,6 +59,9 @@ export class History {
             return await this.compactHistory();
         }
         if (this.turns.length < this.max_messages) return;
+        // A persistent disk/provider fault must not trigger a paid summarization
+        // request for every incoming message while the archive remains unavailable.
+        if (Date.now() < this.compactionRetryAt) return false;
 
         const sourceTurns = this.turns;
         const clearEpoch = this.clearEpoch;
@@ -84,10 +89,19 @@ export class History {
                 }
                 this.memory = nextMemory;
                 this.turns.splice(0, chunk.length);
+                this.compactionFailures = 0;
+                this.compactionRetryAt = 0;
                 return true;
             } catch (error) {
-                // Keep both the previous summary and all source turns so a later compaction can retry.
-                console.error('Memory compaction failed; retaining the previous memory and conversation turns:', error);
+                // Keep both the previous summary and all source turns. Back off before
+                // retrying so a persistent disk/provider fault cannot cause a request storm.
+                this.compactionFailures = (this.compactionFailures || 0) + 1;
+                const retryDelay = Math.min(60000, 1000 * (2 ** Math.min(this.compactionFailures - 1, 6)));
+                this.compactionRetryAt = Date.now() + retryDelay;
+                console.error(
+                    'Memory compaction failed; retaining the previous memory and conversation turns. Retry in ' + retryDelay + 'ms:',
+                    error
+                );
                 return false;
             }
         })();
@@ -166,6 +180,8 @@ export class History {
             const data = JSON.parse(readFileSync(this.memory_fp, 'utf8'));
             if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Memory file must contain an object');
             this.clearEpoch++;
+            this.compactionFailures = 0;
+            this.compactionRetryAt = 0;
             this.memory = typeof data.memory === 'string' ? data.memory : '';
             this.turns = Array.isArray(data.turns) ? data.turns.filter(t => t && ['system','user','assistant'].includes(t.role) && typeof t.content === 'string') : [];
             this.agent.agentSystem?.restore(data.agent_system, this.getHistory());
@@ -184,6 +200,8 @@ export class History {
     clear() {
         // Invalidate a summary request that may still be awaiting a model response.
         this.clearEpoch++;
+        this.compactionFailures = 0;
+        this.compactionRetryAt = 0;
         this.turns = [];
         this.memory = '';
     }

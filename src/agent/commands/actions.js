@@ -88,6 +88,7 @@ export const actionsList = [
         description: 'Clear the chat history.',
         perform: async function (agent) {
             agent.history.clear();
+            await agent.history.save();
             return agent.name + "'s chat history was cleared, starting new conversation from scratch.";
         }
     },

@@ -237,8 +237,10 @@ export class Agent {
                     console.warn('received whisper from other bot??')
                 }
                 else {
-                    let translation = await handleEnglishTranslation(message);
-                    this.handleMessage(username, translation);
+                    // handleMessage owns translation and the full async response pipeline.
+                    // Await it so this boundary catches rejected work instead of leaking an
+                    // unhandled rejection from the event callback.
+                    await this.handleMessage(username, message);
                 }
             } catch (error) {
                 console.error('Error handling message:', error);
@@ -326,6 +328,7 @@ export class Agent {
 
     async handleMessage(source, message, max_responses=null) {
         const legacyStopGeneration = this.legacyStopGeneration;
+        const historyClearEpoch = this.history?.clearEpoch;
         await this.checkTaskDone();
         if (!source || !message) {
             console.warn('Received empty message from', source);
@@ -373,6 +376,7 @@ export class Agent {
         console.log('received message from', source, ':', message);
 
         const checkInterrupt = () => legacyStopGeneration !== this.legacyStopGeneration ||
+            this.history?.clearEpoch !== historyClearEpoch ||
             this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up || convoManager.responseScheduledFor(source);
         
         let behavior_log = this.bot.modes.flushBehaviorLog().trim();
@@ -387,7 +391,7 @@ export class Agent {
 
         // Handle other user messages
         await this.history.add(source, message);
-        this.history.save();
+        await this.history.save();
 
         if (!self_prompt && this.self_prompter.isActive()) // message is from user during self-prompting
             max_responses = 1; // force only respond to this message, then let self-prompting take over
