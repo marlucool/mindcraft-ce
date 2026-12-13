@@ -374,8 +374,7 @@ export class Prompter {
 
         const message = `No configured model could complete the ${purpose} request.`;
         console.error(message);
-        if (errors.length === 1) throw errors[0];
-        if (errors.length > 1) throw new AggregateError(errors, message);
+        if (errors.length) throw new AggregateError(errors, message);
         throw new Error(message);
     }
 
@@ -482,6 +481,10 @@ export class Prompter {
 
             } catch (error) {
                 console.error('Error during message generation or file writing:', error);
+                if (error instanceof AggregateError) {
+                    if (superseded()) return '';
+                    return 'My brain disconnected, please try again.';
+                }
                 continue;
             }
 
