@@ -70,7 +70,7 @@ export class SelfPrompter {
                     no_command_count++;
                     if (no_command_count >= MAX_NO_COMMAND) {
                         const out = `Agent did not use command in the last ${MAX_NO_COMMAND} auto-prompts. Stopping auto-prompting.`;
-                        this.agent.openChat(out);
+                        await this.agent.openChat(out);
                         console.warn(out);
                         this.state = STOPPED;
                         break;

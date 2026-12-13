@@ -200,7 +200,13 @@ export class AgentSystem {
                 if(this.ready) this.wake(source,`Task error: ${error.message}`);
             }).finally(async()=>{
                 if(this.activeTask===active) this.activeTask=null;
-                await this.agent.history?.save();
+                try {
+                    await this.agent.history?.save();
+                } catch (error) {
+                    // A persistence failure must be visible, but must not turn the detached
+                    // task-completion promise into an unhandled rejection.
+                    console.error('Failed to save state after task completion:', error?.stack || error);
+                }
             });
         this.activeTask=active;
         return 'Task assigned.';
