@@ -345,7 +345,8 @@ export class Prompter {
 
         const errors = [];
         for (const candidate of models) {
-            for (let attempt = 1; attempt <= 3; attempt++) {
+            const maxAttempts = candidate.model.maxPrompterAttempts ?? 3;
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
                 if (shouldContinue && !shouldContinue()) return '';
                 try {
                     const request = () => candidate.model.sendRequest(messages, prompt, null, requestOptions);
@@ -360,14 +361,14 @@ export class Prompter {
                 } catch (error) {
                     errors.push(error);
                     console.error(
-                        `Model request failed (${candidate.name}, ${purpose}, attempt ${attempt}/3):`,
+                        `Model request failed (${candidate.name}, ${purpose}, attempt ${attempt}/${maxAttempts}):`,
                         error?.message || error
                     );
                 }
             }
 
             if (candidate.model === primaryModel && this.backup_model && this.backup_model !== primaryModel) {
-                console.warn(`Primary model failed three times; switching to backup model ${this.profile.backup_model?.model || ''}.`);
+                console.warn(`Primary model exhausted its retries; switching to backup model ${this.profile.backup_model?.model || ''}.`);
             }
         }
 
@@ -503,7 +504,7 @@ export class Prompter {
             return generation;
         }
 
-        return '';
+        return 'My brain disconnected, please try again.';
     }
 
     async promptCoding(messages) {
