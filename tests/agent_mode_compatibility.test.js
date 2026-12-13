@@ -16,7 +16,9 @@ function setup() {
     agent.bot = {modes: {flushBehaviorLog: () => ''}};
     const messages = [], responses = [];
     agent.history = {
+        clearEpoch: 0,
         add: (source, content) => { messages.push({role: source === agent.name ? 'assistant' : 'user', content}); return Promise.resolve(); },
+        clear() { this.clearEpoch++; messages.length = 0; },
         save: () => Promise.resolve(), getHistory: () => structuredClone(messages),
     };
     agent.routeResponse = (source, content) => {responses.push(content); return Promise.resolve();};
@@ -77,4 +79,30 @@ test('Agent.handleMessage executes a native query and follows up using its tool 
     assert.equal(await agent.handleMessage('Player', 'Where are you?'), true);
     assert.equal(requests, 2);
     assert.deepEqual(responses, ['I am at 1,64,2']);
+});
+
+
+test('!clearChat persists the clear and invalidates a pending legacy reply', async () => {
+    const {agent, messages, responses} = setup();
+    agent.checkTaskDone = async () => {};
+    agent.legacyStopGeneration = 0;
+    let finishPrompt;
+    let announcePromptStarted;
+    const promptStarted = new Promise(resolve => { announcePromptStarted = resolve; });
+    agent.prompter = {
+        promptConvo() {
+            announcePromptStarted();
+            return new Promise(resolve => { finishPrompt = resolve; });
+        }
+    };
+
+    const pending = agent.handleMessage('Player', 'old conversation request', 1);
+    await promptStarted;
+    await agent.handleMessage('Player', '!clearChat');
+    finishPrompt('stale reply from the previous conversation');
+    await pending;
+
+    assert.deepEqual(messages, []);
+    assert.equal(responses.includes('stale reply from the previous conversation'), false);
+    assert.ok(responses.some(message => message.includes('chat history was cleared')));
 });

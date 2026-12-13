@@ -7,6 +7,8 @@ function makePrompter(primary, backup = null) {
     prompter.chat_model = primary;
     prompter.code_model = primary;
     prompter.backup_model = backup;
+    // Unit tests opt into every purpose unless a test narrows this trust boundary.
+    prompter.backup_model_purposes = new Set(['chat', 'conversation', 'memory summary']);
     prompter.profile = {
         model: { model: 'primary-model' },
         backup_model: backup ? { model: 'backup-model' } : null
@@ -233,4 +235,71 @@ test('fallback discards reasoning-only output and returns only the external answ
     assert.equal(result, 'visible backup answer');
     assert.equal(primaryCalls, 3);
     assert.equal(backupCalls, 1);
+});
+
+
+test('conversation abstention tab is preserved and does not trigger backup', async () => {
+    let primaryCalls = 0;
+    let backupCalls = 0;
+    const primary = { async sendRequest() { primaryCalls++; return '\t'; } };
+    const backup = { async sendRequest() { backupCalls++; return 'backup response'; } };
+    const prompter = makePrompter(primary, backup);
+
+    const result = await prompter._sendWithFallback([], 'prompt', primary, 'conversation');
+
+    assert.equal(result, '\t');
+    assert.equal(primaryCalls, 1);
+    assert.equal(backupCalls, 0);
+});
+
+test('a scoped backup does not receive coding or memory-summary prompts by default', async () => {
+    let backupCalls = 0;
+    const primary = { async sendRequest() { throw new Error('primary unavailable'); } };
+    const backup = { async sendRequest() { backupCalls++; return 'backup response'; } };
+    const prompter = makePrompter(primary, backup);
+    prompter.backup_model_purposes = new Set(['conversation', 'bot responder']);
+
+    await assert.rejects(
+        prompter._sendWithFallback([], 'private code prompt', primary, 'coding'),
+        AggregateError
+    );
+    await assert.rejects(
+        prompter._sendWithFallback([], 'private memory prompt', primary, 'memory summary'),
+        AggregateError
+    );
+    assert.equal(backupCalls, 0);
+});
+
+test('exhausted conversation requests return no assistant text to store or route', async () => {
+    const prompter = makePrompter({ async sendRequest() { throw new Error('provider unavailable'); } });
+    prompter.profile.conversing = 'chat prompt';
+    prompter.checkCooldown = async () => {};
+    prompter.replaceStrings = async () => 'prepared prompt';
+    prompter._saveLog = async () => {};
+    prompter.agent = { name: 'Bot' };
+    prompter._sendWithFallback = async () => { throw new AggregateError([new Error('provider unavailable')]); };
+
+    assert.equal(await prompter.promptConvo([{role:'user',content:'hello'}], true), '');
+});
+
+test('coding lock is released when preparation fails before the model request', async () => {
+    const prompter = makePrompter({ async sendRequest() { return 'unused'; } });
+    prompter.profile.coding = 'coding prompt';
+    prompter.checkCooldown = async () => {};
+    prompter.replaceStrings = async () => { throw new Error('prompt preparation failed'); };
+
+    await assert.rejects(prompter.promptCoding([]), /prompt preparation failed/);
+    assert.equal(prompter.awaiting_coding, false);
+});
+
+test('vision provider failure sentinels are raised as errors, not returned as analysis', async () => {
+    const prompter = makePrompter({});
+    prompter.vision_model = {
+        async sendVisionRequest() { return 'My brain disconnected, try again.'; }
+    };
+    prompter.checkCooldown = async () => {};
+    prompter.replaceStrings = async () => 'vision prompt';
+    prompter.usage = { run: async (_role, request) => request() };
+
+    await assert.rejects(prompter.promptVision([], Buffer.from('image')), /no usable response/);
 });

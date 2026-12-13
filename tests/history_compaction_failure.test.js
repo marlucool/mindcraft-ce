@@ -17,6 +17,8 @@ function makeHistory(promptMemSaving, turns = []) {
     history.summary_chunk_size = 2;
     history.compactionPromise = null;
     history.clearEpoch = 0;
+    history.compactionFailures = 0;
+    history.compactionRetryAt = 0;
     history.appendFullHistory = async () => {};
     return history;
 }
@@ -111,4 +113,26 @@ test('clearing history invalidates an in-flight memory compaction', async () => 
     assert.equal(history.memory, '');
     assert.deepEqual(history.turns, [afterClear]);
     assert.equal(archived, false);
+});
+
+
+test('repeated archive failures back off instead of summarizing on every message', async () => {
+    let summaries = 0;
+    const history = makeHistory(async () => {
+        summaries++;
+        return 'new summary';
+    }, [
+        { role: 'user', content: 'first message' },
+        { role: 'assistant', content: 'first reply' }
+    ]);
+    history.appendFullHistory = async () => { throw new Error('archive disk unavailable'); };
+
+    await history.add('Player', 'second message');
+    assert.equal(summaries, 1);
+    assert.ok(history.compactionRetryAt > Date.now());
+
+    await history.add('Player', 'third message');
+    assert.equal(summaries, 1);
+    assert.equal(history.memory, 'last good summary');
+    assert.equal(history.turns.length, 4);
 });
