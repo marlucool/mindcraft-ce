@@ -82,3 +82,35 @@ test('OpenAI embedding usage is instrumented and counted exactly once', async ()
     assert.equal(meter.snapshot().roles.embedding.input, 7);
     assert.equal(meter.snapshot().unmetered_calls, 0);
 });
+
+test('nested instrumented vision methods count one underlying provider request once', async () => {
+    const meter = new UsageMeter();
+    const client = {
+        chat: {
+            completions: {
+                async create() {
+                    return { usage: { prompt_tokens: 11, completion_tokens: 5 } };
+                }
+            }
+        }
+    };
+    const model = {
+        client,
+        async sendVisionRequest(turns, prompt) {
+            return this.sendRequest(turns, prompt);
+        },
+        async sendRequest() {
+            await this.client.chat.completions.create({});
+            return 'vision answer';
+        }
+    };
+
+    meter.instrument(model);
+    const result = await model.sendVisionRequest([], 'describe image');
+
+    assert.equal(result, 'vision answer');
+    assert.equal(meter.calls, 1);
+    assert.equal(meter.snapshot().roles.text.input, 11);
+    assert.equal(meter.snapshot().roles.text.output, 5);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});
