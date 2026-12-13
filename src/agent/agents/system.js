@@ -198,6 +198,11 @@ export class AgentSystem {
                 console.warn('Task failed:',error.stack||error);
                 await this.say(source,responseProblem(error));
                 if(this.ready) this.wake(source,`Task error: ${error.message}`);
+            }).catch(error => {
+                // The task error reporter itself may fail (for example chat transport).
+                // Contain that second-order failure because this task promise is detached
+                // from the request that assigned it.
+                console.error('Task lifecycle error handler failed:', error?.stack || error);
             }).finally(async()=>{
                 if(this.activeTask===active) this.activeTask=null;
                 try {
