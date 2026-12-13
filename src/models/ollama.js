@@ -6,8 +6,8 @@ export function selectResponseText(content) {
     const text = typeof content === 'string' ? content : '';
     // Never promote internal reasoning (including incomplete traces) into agent output.
     return text
-        .replace(/<think>[\\s\\S]*?(?:<\\/think>|$)/gi, '')
-        .replace(/<\\/think>/gi, '')
+        .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
+        .replace(/<\/think>/gi, '')
         .trim();
 }
 
