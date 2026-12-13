@@ -19,6 +19,14 @@ import { fetchPerception, pushPosition, isOverworld } from '../agent/topography/
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const PROVIDER_FAILURE_RESPONSES = new Set([
+    'my brain disconnected, try again.',
+    'my brain disconnected, please try again.',
+    'an unexpected error occurred, please try again.',
+    'no response received.',
+    'no response from claude.'
+]);
+
 export class Prompter {
     constructor(agent, profile) {
         this.agent = agent;
@@ -349,11 +357,12 @@ export class Prompter {
             for (let attempt = 1; attempt <= maxAttempts; attempt++) {
                 if (shouldContinue && !shouldContinue()) return '';
                 try {
-                    const request = () => candidate.model.sendRequest(messages, prompt, null, requestOptions);
+                    const request = () => candidate.model.sendRequest(messages, prompt, undefined, requestOptions);
                     const generation = this.usage?.run
                         ? await this.usage.run(purpose, request)
                         : await request();
-                    if (typeof generation !== 'string' || !generation.trim()) {
+                    const normalizedGeneration = typeof generation === 'string' ? generation.trim().toLowerCase() : '';
+                    if (!normalizedGeneration || PROVIDER_FAILURE_RESPONSES.has(normalizedGeneration)) {
                         throw new Error(`Model returned no usable ${purpose} response`);
                     }
                     console.log(`Generated ${purpose} response (${candidate.name}):`, generation);
