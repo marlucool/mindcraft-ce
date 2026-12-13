@@ -67,3 +67,20 @@ test('successful memory compaction commits the summary and archives removed turn
     ]);
     assert.deepEqual(history.turns, [{ role: 'user', content: 'Player: second message' }]);
 });
+
+test('history archive failure preserves the previous summary and all source turns', async () => {
+    const startingTurns = [
+        { role: 'user', content: 'first message' },
+        { role: 'assistant', content: 'first reply' }
+    ];
+    const history = makeHistory(async () => 'new summary', startingTurns);
+    history.appendFullHistory = async () => { throw new Error('disk full'); };
+
+    await history.add('Player', 'second message');
+
+    assert.equal(history.memory, 'last good summary');
+    assert.deepEqual(history.turns, [
+        ...startingTurns,
+        { role: 'user', content: 'Player: second message' }
+    ]);
+});
