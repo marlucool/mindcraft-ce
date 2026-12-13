@@ -22,7 +22,7 @@ export class Claude {
         const messages = strictFormat(turns);
         // Claude 4.6 and later reject a request that ends on an assistant turn (a prefill), so close it with
         // a user turn. Ported from r77tchan/mindcraft (MIT), as are the retry and refusal handling below.
-        if (messages[messages.length - 1].role === 'assistant')
+        if (messages.length > 0 && messages[messages.length - 1].role === 'assistant')
             messages.push({role: 'user', content: '_'});
         // The default goes in a copy: the native tool path reads this.params as well, and a default written
         // into it here used to become that path's limit too.
