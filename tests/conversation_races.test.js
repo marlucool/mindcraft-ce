@@ -103,3 +103,46 @@ test('ending during an outbound start pause cannot restart the conversation', as
     assert.equal(manager.inConversation('OtherBot'), false);
     assert.equal(manager.activeConversation, null);
 });
+
+
+test('ending a bot conversation saves the complete queued transcript', async t => {
+    const saved = [];
+    setup(t, {
+        history: {
+            async add(name, message) { saved.push({name, message}); },
+            async save() { saved.push('saved'); }
+        }
+    });
+    const convo = manager._getConvo('OtherBot');
+    convo.queue({message:'first queued message'});
+    convo.queue({message:'second queued message'});
+    convo.active = true;
+    manager.activeConversation = convo;
+
+    manager.endConversation('OtherBot');
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.deepEqual(saved, [
+        {name:'OtherBot', message:'first queued message\\nsecond queued message'},
+        'saved'
+    ]);
+});
+
+test('ending after a queued reply is dispatched invalidates its response generation', async t => {
+    let shouldContinue;
+    setup(t, {
+        isIdle: () => true,
+        handleMessage: (...args) => {
+            shouldContinue = args[3];
+            return Promise.resolve();
+        }
+    });
+
+    await manager.receiveFromBot('OtherBot', {message:'hello', start:true});
+    await new Promise(resolve => setTimeout(resolve, 250));
+
+    assert.equal(typeof shouldContinue, 'function');
+    assert.equal(shouldContinue(), true);
+    manager.endConversation('OtherBot');
+    assert.equal(shouldContinue(), false);
+});

@@ -330,13 +330,14 @@ export class Agent {
         convoManager.endAllConversations();
     }
 
-    async handleMessage(source, message, max_responses=null) {
+    async handleMessage(source, message, max_responses=null, externalInterrupt=null) {
         const legacyStopGeneration = this.legacyStopGeneration;
         const historyClearEpoch = this.history?.clearEpoch;
         await this.checkTaskDone();
         // Forced commands also belong to the captured chat generation. A clear
-        // while task checks are pending must discard them before execution.
-        if (this.history?.clearEpoch !== historyClearEpoch) return false;
+        // or conversation end while task checks are pending must discard them.
+        if (this.history?.clearEpoch !== historyClearEpoch ||
+            (externalInterrupt && !externalInterrupt())) return false;
         if (!source || !message) {
             console.warn('Received empty message from', source);
             return false;
@@ -385,6 +386,7 @@ export class Agent {
 
         const checkInterrupt = () => legacyStopGeneration !== this.legacyStopGeneration ||
             this.history?.clearEpoch !== historyClearEpoch ||
+            (externalInterrupt && !externalInterrupt()) ||
             this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up || convoManager.responseScheduledFor(source);
         // A clear can occur while task checks or translation are awaited. Do not
         // append the old incoming message after the clear has committed.

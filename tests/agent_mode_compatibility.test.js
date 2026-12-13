@@ -292,3 +292,14 @@ test('stfu stops the agent and awaits its confirmation delivery', async () => {
     await pending;
     assert.deepEqual(events, ['stopped','send-start','send-finished']);
 });
+
+
+test('conversation interruption during task checks prevents history insertion', async () => {
+    const {agent, messages, responses} = setup();
+    agent.checkTaskDone = async () => {};
+    const result = await agent.handleMessage('OtherBot', 'queued bot message', null, () => false);
+
+    assert.equal(result, false);
+    assert.deepEqual(messages, []);
+    assert.deepEqual(responses, []);
+});

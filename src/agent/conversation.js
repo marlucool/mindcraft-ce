@@ -46,7 +46,10 @@ export class Conversation {
         const full_message = compileInMessages(this);
         if (full_message.message.trim().length > 0) {
             runDetached(
-                agent.history.add(this.name, full_message.message),
+                (async () => {
+                    await agent.history.add(this.name, full_message.message);
+                    await agent.history.save();
+                })(),
                 `Failed to archive queued conversation with ${this.name}`
             );
         }
@@ -378,7 +381,11 @@ function _handleFullInMessage(sender, received) {
     else if (received.start)
         agent.shut_up = false;
     convo.inMessageTimer = null;
-    runDetached(agent.handleMessage(sender, message), `Failed to handle queued conversation message from ${sender}`);
+    const responseGeneration = convo.responseGeneration;
+    runDetached(
+        agent.handleMessage(sender, message, null, () => convo.responseGeneration === responseGeneration),
+        `Failed to handle queued conversation message from ${sender}`
+    );
 }
 
 function _tagMessage(message) {
