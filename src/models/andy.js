@@ -70,6 +70,8 @@ export class Andy {
         this.embedding_queue = Promise.resolve();
         this.rateLimitNotified = false;
         this.rateLimitNotice = null;
+        // Andy already retries transport/rate-limit failures internally.
+        this.maxPrompterAttempts = 1;
     }
 
     /** Give this model a way to say one line in game when the anonymous limit is hit. */
