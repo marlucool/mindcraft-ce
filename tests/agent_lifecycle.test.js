@@ -169,3 +169,20 @@ test('cleanKill still sends the normal exit message when chat is available', t =
         ['exit', 0]
     ]);
 });
+
+
+test('periodic update loop recovers after a transient update failure', async t => {
+    const agent = new Agent();
+    let attempts = 0;
+    const errors = t.mock.method(console, 'error', () => {});
+    agent.update = async () => {
+        attempts++;
+        if (attempts === 1) throw new Error('temporary mode update failure');
+    };
+
+    assert.equal(await agent.updateSafely(300), false);
+    assert.equal(await agent.updateSafely(300), true);
+    assert.equal(attempts, 2);
+    assert.equal(agent._consecutiveUpdateFailures, 0);
+    assert.equal(errors.mock.calls.length, 1);
+});

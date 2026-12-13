@@ -613,7 +613,7 @@ export class Agent {
         setTimeout(async () => {
             while (true) {
                 let start = Date.now();
-                await this.update(start - last);
+                await this.updateSafely(start - last);
                 let remaining = INTERVAL - (Date.now() - start);
                 if (remaining > 0) {
                     await new Promise((resolve) => setTimeout(resolve, remaining));
@@ -631,6 +631,24 @@ export class Agent {
         this.self_prompter.update(delta);
         pushPositionIfMoved(this);
         await this.checkTaskDone();
+    }
+
+    async updateSafely(delta) {
+        try {
+            await this.update(delta);
+            this._consecutiveUpdateFailures = 0;
+            return true;
+        } catch (error) {
+            this._consecutiveUpdateFailures = (this._consecutiveUpdateFailures || 0) + 1;
+            // Avoid flooding logs if a mode remains unavailable across several ticks.
+            if (this._consecutiveUpdateFailures === 1 || this._consecutiveUpdateFailures % 10 === 0) {
+                console.error(
+                    `Agent ${this.name} update failed; the periodic loop will continue (failure ${this._consecutiveUpdateFailures}):`,
+                    error?.stack || error
+                );
+            }
+            return false;
+        }
     }
 
     isIdle() {
