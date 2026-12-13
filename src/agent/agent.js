@@ -415,10 +415,12 @@ export class Agent {
 
             if (command_name) { // contains query or command
                 res = truncCommandMessage(res); // everything after the command is ignored
-                this.history.add(this.name, res);
+                await this.history.add(this.name, res);
+                await this.history.save();
                 
                 if (!commandExists(command_name)) {
-                    this.history.add('system', `Command ${command_name} does not exist.`);
+                    await this.history.add('system', `Command ${command_name} does not exist.`);
+                    await this.history.save();
                     console.warn('Agent hallucinated command:', command_name)
                     continue;
                 }
@@ -452,17 +454,20 @@ export class Agent {
                 used_command = true;
 
                 if (execute_res)
-                    this.history.add('system', execute_res);
-                else
+                    await this.history.add('system', execute_res);
+                else {
+                    await this.history.save();
                     break;
+                }
             }
             else { // conversation response
-                this.history.add(this.name, res);
+                await this.history.add(this.name, res);
+                await this.history.save();
                 this.routeResponse(source, res);
                 break;
             }
-            
-            this.history.save();
+
+            await this.history.save();
         }
 
         return used_command;
