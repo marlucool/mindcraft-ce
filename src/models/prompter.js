@@ -548,13 +548,20 @@ export class Prompter {
     }
 
     async promptShouldRespondToBot(new_message) {
-        await this.checkCooldown();
-        let prompt = this.profile.bot_responder;
-        let messages = this.agent.history.getHistory();
-        messages.push({role: 'user', content: new_message});
-        prompt = await this.replaceStrings(prompt, null, null, messages);
-        let res = await this._sendWithFallback([], prompt, this.chat_model, 'bot responder');
-        return res.trim().toLowerCase() === 'respond';
+        try {
+            await this.checkCooldown();
+            let prompt = this.profile.bot_responder;
+            let messages = this.agent.history.getHistory();
+            messages.push({role: 'user', content: new_message});
+            prompt = await this.replaceStrings(prompt, null, null, messages);
+            let res = await this._sendWithFallback([], prompt, this.chat_model, 'bot responder');
+            return res.trim().toLowerCase() === 'respond';
+        } catch (error) {
+            // A failed classification must not escape an event/socket callback as an
+            // unhandled rejection. Fail closed and leave the incoming bot message queued.
+            console.warn('Bot-response classification failed; defaulting to not responding:', error?.message || error);
+            return false;
+        }
     }
 
     async promptVision(messages, imageBuffer) {

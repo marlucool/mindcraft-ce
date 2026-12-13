@@ -3,11 +3,30 @@
  * rather than being exposed as assistant output.
  */
 export function stripThinking(content) {
-    const text = typeof content === 'string' ? content : '';
-    return text
-        .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
-        .replace(/<\/think>/gi, '')
-        .trim();
+    const source = typeof content === 'string' ? content : '';
+    const markers = /<think>|<\/think>/gi;
+    let result = '';
+    let cursor = 0;
+    let insideThinking = false;
+    let match;
+
+    while ((match = markers.exec(source)) !== null) {
+        const isOpening = match[0].toLowerCase() === '<think>';
+        if (isOpening) {
+            if (!insideThinking) result += source.slice(cursor, match.index);
+            insideThinking = true;
+        } else if (insideThinking) {
+            insideThinking = false;
+        }
+        // A closing-only trace is malformed but still marks the preceding
+        // segment as reasoning (for example: "private thought</think>answer").
+        // Discard that segment instead of joining it to the visible answer.
+        cursor = markers.lastIndex;
+    }
+
+    // An unfinished reasoning block is discarded through end-of-response.
+    if (!insideThinking) result += source.slice(cursor);
+    return result.trim();
 }
 
 export function stringifyTurns(turns) {

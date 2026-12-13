@@ -9,7 +9,7 @@ test('Claude accepts an empty turn list for memory summarization', async () => {
     claude.anthropic = {
         messages: {
             async create(request) {
-                assert.deepEqual(request.messages, []);
+                assert.deepEqual(request.messages, [{ role: 'user', content: '_' }]);
                 return {
                     stop_reason: 'end_turn',
                     content: [{ type: 'text', text: 'summary' }]

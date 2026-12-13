@@ -59,3 +59,11 @@ test('sendRequest rejects when every response contains reasoning but no answer',
     );
     assert.equal(calls, 2);
 });
+
+test('drops the reasoning prefix when a closing-only think tag is returned', () => {
+    assert.equal(selectResponseText('private reasoning</think>Hello there'), 'Hello there');
+});
+
+test('handles closing-only reasoning tags case-insensitively', () => {
+    assert.equal(selectResponseText('private reasoning</THINK>Hello there'), 'Hello there');
+});
