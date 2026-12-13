@@ -71,3 +71,39 @@ test('sendRequest preserves a normal answer without retrying', async () => {
     assert.equal(await ollama.sendRequest([{ role: 'user', content: 'hi' }], 'system'), 'Hello there');
     assert.equal(sent.length, 1);
 });
+
+
+test('sendRequest propagates non-retryable provider errors instead of returning chat text', async () => {
+    const { ollama } = ollamaWithReplies();
+    const failure = Object.assign(new Error('Unauthorized'), { status: 401 });
+    ollama.send = async () => { throw failure; };
+    await assert.rejects(
+        ollama.sendRequest([{ role: 'user', content: 'hi' }], 'system'),
+        error => error === failure
+    );
+});
+
+test('sendRequest propagates exhausted retryable provider errors', async () => {
+    const { ollama } = ollamaWithReplies();
+    const failure = Object.assign(new Error('Service unavailable'), { status: 503 });
+    let attempts = 0;
+    ollama.send = async () => { attempts++; throw failure; };
+    ollama.wait = async () => {};
+    await assert.rejects(
+        ollama.sendRequest([{ role: 'user', content: 'hi' }], 'system'),
+        error => error === failure
+    );
+    assert.equal(attempts, 5);
+});
+
+test('required memory summaries reject reasoning-only and empty answers', async () => {
+    const { ollama, sent } = ollamaWithReplies(
+        { content: open + 'considered a command' + close },
+        { content: '', thinking: 'internal reasoning only' }
+    );
+    await assert.rejects(
+        ollama.sendRequest([], 'summarize', null, { throwOnEmpty: true }),
+        /no usable answer/
+    );
+    assert.equal(sent.length, 2);
+});
