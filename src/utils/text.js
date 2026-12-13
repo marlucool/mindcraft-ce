@@ -5,11 +5,10 @@
 export function stripThinking(content) {
     const text = typeof content === 'string' ? content : '';
     return text
-        .replace(/<think>[\\s\\S]*?(?:<\\/think>|$)/gi, '')
-        .replace(/<\\/think>/gi, '')
+        .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
+        .replace(/<\/think>/gi, '')
         .trim();
 }
-
 export function stringifyTurns(turns) {
     let res = '';
     for (let turn of turns) {
