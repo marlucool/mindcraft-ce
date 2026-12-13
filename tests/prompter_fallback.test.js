@@ -41,15 +41,16 @@ test('model fallback switches to backup after three primary failures', async () 
     assert.equal(backupCalls, 1);
 });
 
-test('model fallback returns an empty response after both models exhaust retries', async () => {
+test('model fallback propagates failure after both models exhaust retries', async () => {
     let primaryCalls = 0;
     let backupCalls = 0;
     const primary = { async sendRequest() { primaryCalls++; throw new Error('primary unavailable'); } };
     const backup = { async sendRequest() { backupCalls++; throw new Error('backup unavailable'); } };
 
-    const result = await makePrompter(primary, backup)._sendWithFallback([], 'prompt');
-
-    assert.equal(result, '');
+    await assert.rejects(
+        makePrompter(primary, backup)._sendWithFallback([], 'prompt'),
+        error => error instanceof AggregateError && error.errors.length === 6
+    );
     assert.equal(primaryCalls, 3);
     assert.equal(backupCalls, 3);
 });
@@ -94,5 +95,8 @@ test('empty required memory summaries are not accepted as successful responses',
     prompter.replaceStrings = async () => 'summary prompt';
     prompter._saveLog = async () => {};
 
-    assert.equal(await prompter.promptMemSaving([{ role: 'user', content: 'old turn' }]), '');
+    await assert.rejects(
+        prompter.promptMemSaving([{ role: 'user', content: 'old turn' }]),
+        AggregateError
+    );
 });
