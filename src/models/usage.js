@@ -97,7 +97,7 @@ export class UsageMeter {
                 });
             };
         }
-        const targets=[[model,'send'],[model,'sendToolRequest'],[model.openai?.chat?.completions,'create'],[model.groq?.chat?.completions,'create'],
+        const targets=[[model,'send'],[model,'sendToolRequest'],[model.openai?.chat?.completions,'create'],[model.openai?.responses,'create'],[model.groq?.chat?.completions,'create'],
             [model.client?.chat?.completions,'create'],[model.vllm?.chat?.completions,'create'],
             [model.anthropic?.messages,'create'],[model.genAI?.models,'generateContent'],[model.huggingface,'chatCompletion']];
         for(const [target,key] of targets) {
