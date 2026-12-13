@@ -114,3 +114,30 @@ test('nested instrumented vision methods count one underlying provider request o
     assert.equal(meter.snapshot().roles.text.output, 5);
     assert.equal(meter.snapshot().unmetered_calls, 0);
 });
+
+test('Gemini embedding usage is instrumented and counted once', async () => {
+    const meter = new UsageMeter();
+    const models = {
+        async embedContent() {
+            return {
+                embeddings: [{ values: [0.1, 0.2] }],
+                usageMetadata: { promptTokenCount: 9 }
+            };
+        }
+    };
+    const model = {
+        genAI: { models },
+        async embed() {
+            const response = await this.genAI.models.embedContent({ contents: 'text' });
+            return response.embeddings[0].values;
+        }
+    };
+
+    meter.instrument(model);
+    const result = await meter.run('embedding', () => model.embed('text'));
+
+    assert.deepEqual(result, [0.1, 0.2]);
+    assert.equal(meter.calls, 1);
+    assert.equal(meter.snapshot().roles.embedding.input, 9);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});
