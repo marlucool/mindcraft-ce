@@ -55,3 +55,30 @@ test('OpenAI Responses API usage is instrumented and counted exactly once', asyn
     assert.equal(meter.snapshot().roles.chat.output, 4);
     assert.equal(meter.snapshot().unmetered_calls, 0);
 });
+
+test('OpenAI embedding usage is instrumented and counted exactly once', async () => {
+    const meter = new UsageMeter();
+    const embeddings = {
+        async create() {
+            return {
+                data: [{ embedding: [0.1, 0.2] }],
+                usage: { prompt_tokens: 7, total_tokens: 7 }
+            };
+        }
+    };
+    const model = {
+        openai: { embeddings },
+        async embed() {
+            const response = await this.openai.embeddings.create({ input: 'test' });
+            return response.data[0].embedding;
+        }
+    };
+
+    meter.instrument(model);
+    const result = await meter.run('embedding', () => model.embed('test'));
+
+    assert.deepEqual(result, [0.1, 0.2]);
+    assert.equal(meter.calls, 1);
+    assert.equal(meter.snapshot().roles.embedding.input, 7);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});
