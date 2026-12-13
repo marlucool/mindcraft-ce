@@ -16,6 +16,7 @@ function makeHistory(promptMemSaving, turns = []) {
     history.max_messages = 3;
     history.summary_chunk_size = 2;
     history.compactionPromise = null;
+    history.clearEpoch = 0;
     history.appendFullHistory = async () => {};
     return history;
 }
@@ -83,4 +84,31 @@ test('history archive failure preserves the previous summary and all source turn
         ...startingTurns,
         { role: 'user', content: 'Player: second message' }
     ]);
+});
+
+test('clearing history invalidates an in-flight memory compaction', async () => {
+    const startingTurns = [
+        { role: 'user', content: 'before clear' },
+        { role: 'assistant', content: 'old reply' }
+    ];
+    let resolveSummary;
+    const history = makeHistory(
+        () => new Promise(resolve => { resolveSummary = resolve; }),
+        startingTurns
+    );
+    let archived = false;
+    history.appendFullHistory = async () => { archived = true; };
+
+    const pendingAdd = history.add('Player', 'message that triggers compaction');
+    assert.equal(typeof resolveSummary, 'function');
+
+    history.clear();
+    const afterClear = { role: 'user', content: 'message after clear' };
+    history.turns.push(afterClear);
+    resolveSummary('stale summary');
+    await pendingAdd;
+
+    assert.equal(history.memory, '');
+    assert.deepEqual(history.turns, [afterClear]);
+    assert.equal(archived, false);
 });
