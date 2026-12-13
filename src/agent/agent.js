@@ -267,7 +267,7 @@ export class Agent {
 
         if (save_data?.self_prompt) {
             if (init_message) {
-                this.history.add('system', init_message);
+                await this.history.add('system', init_message);
             }
             await this.self_prompter.handleLoad(save_data.self_prompt, save_data.self_prompting_state);
         }
@@ -357,9 +357,10 @@ export class Agent {
                 if (user_command_name === '!stop' && !this.agentSystem) this.legacyStopGeneration++;
                 this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
                 if (user_command_name === '!newAction') {
-                    // all user-initiated commands are ignored by the bot except for this one
-                    // add the preceding message to the history to give context for newAction
-                    this.history.add(source, message);
+                    // All user-initiated commands are ignored except this one; persist the
+                    // preceding request before code generation reads the conversation.
+                    await this.history.add(source, message);
+                    await this.history.save();
                 }
                 let execute_res = await executeCommand(this, message);
                 if (execute_res) 
@@ -401,7 +402,11 @@ export class Agent {
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
             let history = this.history.getHistory();
-            let res = await this.prompter.promptConvo(history, !self_prompt && !from_other_bot);
+            let res = await this.prompter.promptConvo(
+                history,
+                !self_prompt && !from_other_bot,
+                () => !checkInterrupt()
+            );
             if (checkInterrupt()) break;
 
             console.log(`${this.name} full response to ${source}: ""${res}""`);

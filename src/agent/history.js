@@ -31,6 +31,22 @@ export class History {
     }
 
     getHistory() { // expects an Examples object
+        // If compaction is over the configured limit (including during a persistent
+        // archive failure), keep the model prompt bounded without deleting any stored
+        // turns. The full transcript remains in this.turns and memory.json.
+        const maxMessages = Number.isInteger(this.max_messages) && this.max_messages > 0
+            ? this.max_messages : this.turns.length;
+        if (maxMessages > 0 && this.turns.length >= maxMessages) {
+            const keep = Math.max(0, maxMessages - 1);
+            const recent = keep > 0 ? this.turns.slice(-keep) : [];
+            return JSON.parse(JSON.stringify([
+                {
+                    role: 'system',
+                    content: 'Earlier conversation turns are retained in history storage but temporarily omitted from this prompt because memory compaction has not completed.'
+                },
+                ...recent
+            ]));
+        }
         return JSON.parse(JSON.stringify(this.turns));
     }
 

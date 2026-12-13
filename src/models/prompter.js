@@ -493,10 +493,11 @@ export class Prompter {
         }
     }
 
-    async promptConvo(messages, from_player = false) {
+    async promptConvo(messages, from_player = false, shouldContinue = null) {
         this.most_recent_msg_time = Date.now();
         let current_msg_time = this.most_recent_msg_time;
-        const superseded = () => !from_player && current_msg_time !== this.most_recent_msg_time;
+        const superseded = () => (shouldContinue && !shouldContinue()) ||
+            (!from_player && current_msg_time !== this.most_recent_msg_time);
 
         for (let i = 0; i < 3; i++) { // try 3 times to avoid hallucinations
             await this.checkCooldown();

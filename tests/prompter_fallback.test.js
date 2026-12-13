@@ -303,3 +303,39 @@ test('vision provider failure sentinels are raised as errors, not returned as an
 
     await assert.rejects(prompter.promptVision([], Buffer.from('image')), /no usable response/);
 });
+
+
+test('conversation fallback does not start another provider after the caller invalidates the turn', async () => {
+    let allowed = true;
+    let primaryCalls = 0;
+    let backupCalls = 0;
+    const primary = {
+        async sendRequest() {
+            primaryCalls++;
+            allowed = false;
+            throw new Error('primary unavailable');
+        }
+    };
+    const backup = {
+        async sendRequest() {
+            backupCalls++;
+            return 'stale backup answer';
+        }
+    };
+    const prompter = makePrompter(primary, backup);
+    prompter.profile.conversing = 'conversation prompt';
+    prompter.checkCooldown = async () => {};
+    prompter.replaceStrings = async () => 'prepared prompt';
+    prompter._saveLog = async () => {};
+    prompter.agent = {name: 'Bot'};
+
+    const result = await prompter.promptConvo(
+        [{role:'user',content:'old message'}],
+        true,
+        () => allowed
+    );
+
+    assert.equal(result, '');
+    assert.equal(primaryCalls, 1);
+    assert.equal(backupCalls, 0);
+});

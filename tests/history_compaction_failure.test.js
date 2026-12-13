@@ -136,3 +136,21 @@ test('repeated archive failures back off instead of summarizing on every message
     assert.equal(history.memory, 'last good summary');
     assert.equal(history.turns.length, 4);
 });
+
+
+test('history prompt view stays bounded while preserving every stored turn', () => {
+    const turns = Array.from({length: 6}, (_, index) => ({
+        role: index % 2 === 0 ? 'user' : 'assistant',
+        content: 'turn ' + index
+    }));
+    const history = makeHistory(async () => 'unused', turns);
+    history.max_messages = 3;
+
+    const view = history.getHistory();
+
+    assert.equal(view.length, 3);
+    assert.equal(view[0].role, 'system');
+    assert.match(view[0].content, /temporarily omitted/);
+    assert.deepEqual(view.slice(1), turns.slice(-2));
+    assert.deepEqual(history.turns, turns);
+});
