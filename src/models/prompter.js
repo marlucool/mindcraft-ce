@@ -352,7 +352,7 @@ export class Prompter {
                     const generation = this.usage?.run
                         ? await this.usage.run(purpose, request)
                         : await request();
-                    if (typeof generation !== 'string' || (requestOptions.throwOnEmpty && !generation.trim())) {
+                    if (typeof generation !== 'string' || !generation.trim()) {
                         throw new Error(`Model returned no usable ${purpose} response`);
                     }
                     console.log(`Generated ${purpose} response (${candidate.name}):`, generation);
