@@ -172,3 +172,21 @@ test('provider failure sentinel is rejected when no backup is configured', async
         error => error instanceof AggregateError && error.errors.length === 3
     );
 });
+
+test('additional provider exhaustion messages trigger backup fallback', async () => {
+    for (const failure of ['No response data.', 'I thought too hard, sorry, try again.']) {
+        let backupCalls = 0;
+        const primary = { async sendRequest() { return failure; } };
+        const backup = {
+            async sendRequest() {
+                backupCalls++;
+                return 'backup response';
+            }
+        };
+
+        const result = await makePrompter(primary, backup)._sendWithFallback([], 'prompt');
+
+        assert.equal(result, 'backup response');
+        assert.equal(backupCalls, 1);
+    }
+});
