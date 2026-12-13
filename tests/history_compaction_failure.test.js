@@ -154,3 +154,23 @@ test('history prompt view stays bounded while preserving every stored turn', () 
     assert.deepEqual(view.slice(1), turns.slice(-2));
     assert.deepEqual(history.turns, turns);
 });
+
+
+test('a one-message limit never compacts away the newest inbound request', async () => {
+    let summaries = 0;
+    const history = makeHistory(async () => {
+        summaries++;
+        return 'summary';
+    }, []);
+    history.max_messages = 1;
+    history.summary_chunk_size = 5;
+
+    await history.add('Player', 'please answer this');
+
+    assert.equal(summaries, 0);
+    assert.deepEqual(history.getHistory().at(-1), {
+        role: 'user',
+        content: 'Player: please answer this'
+    });
+    assert.equal(history.turns.length, 1);
+});

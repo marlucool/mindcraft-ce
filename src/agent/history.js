@@ -37,7 +37,7 @@ export class History {
         const maxMessages = Number.isInteger(this.max_messages) && this.max_messages > 0
             ? this.max_messages : this.turns.length;
         if (maxMessages > 0 && this.turns.length >= maxMessages) {
-            const keep = Math.max(0, maxMessages - 1);
+            const keep = Math.max(1, maxMessages - 1);
             const recent = keep > 0 ? this.turns.slice(-keep) : [];
             return JSON.parse(JSON.stringify([
                 {
@@ -75,13 +75,17 @@ export class History {
             return await this.compactHistory();
         }
         if (this.turns.length < this.max_messages) return;
+        // Never summarize the sole/latest turn: it may be the new player request
+        // that the agent still needs to answer, especially with max_messages=1.
+        if (this.turns.length <= 1) return false;
         // A persistent disk/provider fault must not trigger a paid summarization
         // request for every incoming message while the archive remains unavailable.
         if (Date.now() < this.compactionRetryAt) return false;
 
         const sourceTurns = this.turns;
         const clearEpoch = this.clearEpoch;
-        const chunk = sourceTurns.slice(0, this.summary_chunk_size);
+        const chunkSize = Math.min(this.summary_chunk_size, sourceTurns.length - 1);
+        const chunk = sourceTurns.slice(0, chunkSize);
         const remaining = this.turns.slice(chunk.length);
         while (remaining.length > 0 && remaining[0].role === 'assistant') {
             chunk.push(remaining.shift());
