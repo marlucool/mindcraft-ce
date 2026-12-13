@@ -4,21 +4,12 @@ const EMPTY_ANSWER_RETRIES = 1;
 const NO_ANSWER = 'I thought too hard, sorry, try again.';
 
 export function selectResponseText(content) {
-    let text = typeof content === 'string' ? content : '';
-
-    // Some Ollama-compatible servers return a closing tag without its opening tag.
-    // Treat the preceding content as reasoning rather than accidentally passing it to the agent.
-    const firstOpen = text.indexOf('<think>');
-    const firstClose = text.indexOf('</think>');
-    if (firstClose !== -1 && (firstOpen === -1 || firstClose < firstOpen)) {
-        text = '<think>' + text;
-    }
-
-    // An unfinished reasoning block has no trustworthy answer outside it.
-    if (text.lastIndexOf('<think>') > text.lastIndexOf('</think>')) return '';
-
-    // Deliberately ignore the separate thinking field and all content inside <think> tags.
-    return text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    const text = typeof content === 'string' ? content : '';
+    // Never promote internal reasoning (including incomplete traces) into agent output.
+    return text
+        .replace(/<think>[\\s\\S]*?(?:<\\/think>|$)/gi, '')
+        .replace(/<\\/think>/gi, '')
+        .trim();
 }
 
 export class Ollama {
@@ -29,6 +20,7 @@ export class Ollama {
         this.url = url || 'http://127.0.0.1:11434';
         this.chat_endpoint = '/api/chat';
         this.embedding_endpoint = '/api/embed';
+        this.maxAttempts = 5;
     }
 
     async sendRequest(turns, systemMessage, imageBuffer = null, { throwOnEmpty = false } = {}) {
@@ -38,7 +30,7 @@ export class Ollama {
         if (imageBuffer) {
             messages.push({ role: 'user', content: systemMessage, images: [imageBuffer.toString('base64')] });
         }
-        const maxAttempts = 5;
+        const maxAttempts = this.maxAttempts;
         let attempt = 0;
         let finalRes = null;
         let emptyAnswers = 0;
@@ -53,7 +45,7 @@ export class Ollama {
                     messages: messages,
                     stream: false,
                     ...(this.params || {})
-                });
+                }, { signal: requestOptions.signal });
                 if (typeof apiResponse?.message?.content !== 'string') {
                     throw new Error('Ollama returned no chat message.');
                 }
@@ -141,7 +133,7 @@ export class Ollama {
         return await res.json();
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
-        return await this.sendRequest(messages, systemMessage, imageBuffer);
+    async sendVisionRequest(messages, systemMessage, imageBuffer, requestOptions = {}) {
+        return await this.sendRequest(messages, systemMessage, imageBuffer, requestOptions);
     }
 }
