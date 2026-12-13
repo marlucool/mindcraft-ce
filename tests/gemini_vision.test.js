@@ -32,3 +32,23 @@ test('Gemini vision passes its instructions and generation options in the SDK co
     assert.equal(request.contents.at(-1).parts[0].text, 'Extract only visible labels.');
     assert.equal(request.contents.at(-1).parts[1].inlineData.mimeType, 'image/jpeg');
 });
+
+test('Gemini vision uses the same default model as text requests', async () => {
+    const gemini = Object.create(Gemini.prototype);
+    gemini.model_name = null;
+    gemini.params = {};
+    gemini.safetySettings = [];
+    let request;
+    gemini.genAI = {
+        models: {
+            async generateContent(value) {
+                request = value;
+                return { text: 'vision answer' };
+            }
+        }
+    };
+
+    await gemini.sendVisionRequest([], 'Describe the image.', Buffer.from('image'));
+
+    assert.equal(request.model, 'gemini-2.5-flash');
+});
