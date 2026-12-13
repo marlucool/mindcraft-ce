@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { UsageMeter } from '../src/models/usage.js';
+
+test('empty provider usage objects are not converted into zero-cost priced calls', () => {
+    const meter = new UsageMeter({usd_per_session: 1});
+    const usage = meter.record({usage:{}}, 'task', {
+        input_per_million: 1,
+        output_per_million: 2
+    });
+
+    assert.equal(usage.cost, null);
+    assert.equal(meter.unpricedCalls, 1);
+    assert.throws(() => meter.assertAvailable(), /USD budget cannot be enforced/);
+});
+
+test('embedding pricing accepts input-only token counts as complete', () => {
+    const meter = new UsageMeter({usd_per_session: 1});
+    const usage = meter.record({usageMetadata:{promptTokenCount:10}}, 'embedding', {
+        input_per_million: 2,
+        output_per_million: 1
+    });
+
+    assert.equal(usage.cost, 0.00002);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+    assert.doesNotThrow(() => meter.assertAvailable());
+});
+
+test('corrupt persisted usage state fails closed for daily and hourly caps', () => {
+    const dir = mkdtempSync(path.join(tmpdir(),'ce-usage-integrity-'));
+    const file = path.join(dir,'usage.json');
+    const original = '{ invalid usage history';
+    writeFileSync(file, original);
+    try {
+        const daily = new UsageMeter({usd_per_day: 10}, {file});
+        assert.throws(() => daily.assertAvailable(), error => error.code === 'budget_state_unavailable');
+        daily.record({usage:{input_tokens:1,output_tokens:1,cost:0.001}}, 'task');
+        assert.equal(readFileSync(file,'utf8'), original, 'the corrupt history must not be overwritten');
+
+        const hourly = new UsageMeter({tokens_per_hour: 100}, {file});
+        assert.throws(() => hourly.assertAvailable(), error => error.code === 'budget_state_unavailable');
+    } finally {
+        rmSync(dir,{recursive:true,force:true});
+    }
+});
+
+test('persisted events without token-integrity flags are treated as unknown', () => {
+    const dir = mkdtempSync(path.join(tmpdir(),'ce-usage-legacy-'));
+    const file = path.join(dir,'usage.json');
+    writeFileSync(file, JSON.stringify({
+        day: new Date().toLocaleDateString('en-CA'),
+        dayCost: 0,
+        dayUnpriced: 0,
+        events: [{at:Date.now(),tokens:20}]
+    }));
+    try {
+        const meter = new UsageMeter({tokens_per_hour: 100}, {file});
+        assert.throws(() => meter.assertAvailable(), error => error.code === 'budget_unmetered');
+    } finally {
+        rmSync(dir,{recursive:true,force:true});
+    }
+});

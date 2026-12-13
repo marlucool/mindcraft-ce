@@ -19,12 +19,32 @@ export function normalizeUsage(response={}) {
 export class UsageMeter {
     constructor(config={}, {now=Date.now,file=null}={}) {
         this.config=config||{};this.now=now;this.file=file;this.sessionCost=0;this.calls=0;this.events=[];this.byRole={};this.instrumented=new WeakSet();
-        this.day=this.dayKey();this.dayCost=0;this.dayUnpriced=0;this.unpricedCalls=0;
+        this.day=this.dayKey();this.dayCost=0;this.dayUnpriced=0;this.unpricedCalls=0;this.restoreError=null;
         for(const key of ['usd_per_session','usd_per_day','tokens_per_hour'])
             if(this.config[key]!=null&&(!Number.isFinite(this.config[key])||this.config[key]<0)) throw new Error(`Invalid usage_budget.${key}`);
         if(file&&existsSync(file)) {
-            try {const saved=JSON.parse(readFileSync(file,'utf8'));if(saved.day===this.day) {this.dayCost=saved.dayCost||0;this.dayUnpriced=saved.dayUnpriced||0;}this.events=(saved.events||[]).filter(e=>now()-e.at<3600000);}
-            catch(error) {console.warn('Usage state could not be restored:',error.message);}
+            try {
+                const saved=JSON.parse(readFileSync(file,'utf8'));
+                if(!saved||typeof saved!=='object'||Array.isArray(saved)||typeof saved.day!=='string'||
+                    !Number.isFinite(saved.dayCost)||saved.dayCost<0||!Array.isArray(saved.events))
+                    throw new Error('Saved usage state has an invalid shape.');
+                if(saved.day===this.day) {
+                    this.dayCost=saved.dayCost;
+                    // Older files without this field may have omitted unpriced events.
+                    this.dayUnpriced=saved.dayUnpriced===undefined?1:saved.dayUnpriced;
+                    if(!Number.isFinite(this.dayUnpriced)||this.dayUnpriced<0)
+                        throw new Error('Saved daily unpriced-call count is invalid.');
+                }
+                this.events=saved.events.map(event=>{
+                    if(!event||!Number.isFinite(event.at)||!Number.isFinite(event.tokens)||event.tokens<0)
+                        throw new Error('Saved hourly usage event is invalid.');
+                    // Older records without this flag are treated as unknown, never as zero usage.
+                    return {...event,unknownTokens:typeof event.unknownTokens==='boolean'?event.unknownTokens:true};
+                }).filter(event=>now()-event.at<3600000);
+            } catch(error) {
+                this.restoreError=error;
+                console.warn('Usage state could not be restored:',error.message);
+            }
         }
     }
     dayKey() {return new Date(this.now()).toLocaleDateString('en-CA');}
@@ -35,6 +55,8 @@ export class UsageMeter {
     assertAvailable() {
         this.refresh();
         const c=this.config;
+        if(this.restoreError&&(c.usd_per_day!=null||c.tokens_per_hour!=null))
+            throw Object.assign(new Error('Saved usage state could not be restored; refusing daily/hourly-budgeted requests until the usage file is repaired or deliberately reset.'),{code:'budget_state_unavailable'});
         if((this.unpricedCalls&&c.usd_per_session!=null)||(this.dayUnpriced&&c.usd_per_day!=null))
             throw Object.assign(new Error('USD budget cannot be enforced: configure model pricing or use a token budget.'),{code:'budget_unpriced'});
         if(c.tokens_per_hour!=null&&this.events.some(e=>e.unknownTokens))
@@ -48,8 +70,12 @@ export class UsageMeter {
         const request=requests.getStore();if(request) request.recorded=true;
         this.refresh();
         const usage=normalizeUsage(response);
+        const u=response.usage||response.usageMetadata||{};
+        const inputKnown=[u.input_tokens,u.prompt_tokens,u.promptTokenCount,response.prompt_eval_count].some(Number.isFinite);
+        const outputKnown=[u.output_tokens,u.completion_tokens,u.candidatesTokenCount,response.eval_count].some(Number.isFinite);
+        const tokenCountsKnown=role==='embedding'?inputKnown:(inputKnown&&outputKnown);
         const reported=Boolean(response.usage||response.usageMetadata||response.prompt_eval_count!==undefined||response.eval_count!==undefined);
-        if(usage.cost==null&&pricing&&reported) {
+        if(usage.cost==null&&pricing&&reported&&tokenCountsKnown) {
             // Cache writes are priced as plain input unless cache_write_per_million says otherwise.
             const input=pricing.input_per_million,output=pricing.output_per_million,cached=pricing.cached_input_per_million??input;
             const written=pricing.cache_write_per_million??input;
@@ -58,13 +84,14 @@ export class UsageMeter {
         }
         if(usage.cost==null) {this.unpricedCalls++;this.dayUnpriced++;}
         this.calls++;this.sessionCost+=usage.cost||0;this.dayCost+=usage.cost||0;
-        const u=response.usage||response.usageMetadata||{};
-        const unknownTokens=![u.input_tokens,u.prompt_tokens,u.promptTokenCount,response.prompt_eval_count,u.output_tokens,u.completion_tokens,u.candidatesTokenCount,response.eval_count].some(Number.isFinite);
+        const unknownTokens=!tokenCountsKnown;
         this.events.push({at:this.now(),tokens:usage.input+usage.output,unknownTokens});
         const totals=this.byRole[role]||={calls:0,input:0,output:0,cached:0,written:0,cost:0,latencyMs:0,pricedCalls:0};
         totals.calls++;for(const key of ['input','output','cached','written']) totals[key]+=usage[key];
         totals.cost+=usage.cost||0;totals.pricedCalls+=Number(usage.cost!=null);totals.latencyMs+=latencyMs;
-        if(this.file) {
+        // Do not overwrite a damaged ledger: its missing historical spend cannot be
+        // reconstructed from the calls made since this process started.
+        if(this.file&&!this.restoreError) {
             mkdirSync(path.dirname(this.file),{recursive:true});
             const tmp=`${this.file}.${process.pid}.tmp`;
             writeFileSync(tmp,JSON.stringify({day:this.day,dayCost:this.dayCost,dayUnpriced:this.dayUnpriced,events:this.events}));renameSync(tmp,this.file);
