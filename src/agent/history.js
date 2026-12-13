@@ -66,10 +66,11 @@ export class History {
         const compaction = (async () => {
             try {
                 const nextMemory = await this.summarizeMemories(chunk);
-                // Commit the new summary and remove source turns only after summarization succeeds.
+                // Archive source turns before committing the summary/removal. An archive
+                // failure must leave the old memory and active turns intact.
+                await this.appendFullHistory(chunk);
                 this.memory = nextMemory;
                 this.turns.splice(0, chunk.length);
-                await this.appendFullHistory(chunk);
                 return true;
             } catch (error) {
                 // Keep both the previous summary and all source turns so a later compaction can retry.
@@ -87,19 +88,23 @@ export class History {
     }
 
     async appendFullHistory(to_store) {
-        if (this.full_history_fp === undefined) {
+        let historyPath = this.full_history_fp;
+        if (historyPath === undefined) {
             const string_timestamp = new Date().toLocaleString().replace(/[/:]/g, '-').replace(/ /g, '').replace(/,/g, '_');
-            this.full_history_fp = `./bots/${this.name}/histories/${string_timestamp}.json`;
-            writeFileSync(this.full_history_fp, '[]', 'utf8');
+            historyPath = `./bots/${this.name}/histories/${string_timestamp}.json`;
+            writeFileSync(historyPath, '[]', 'utf8');
         }
-        try {
-            const data = readFileSync(this.full_history_fp, 'utf8');
-            let full_history = JSON.parse(data);
-            full_history.push(...to_store);
-            writeFileSync(this.full_history_fp, JSON.stringify(full_history, null, 4), 'utf8');
-        } catch (err) {
-            console.error(`Error reading ${this.name}'s full history file: ${err.message}`);
-        }
+
+        const data = readFileSync(historyPath, 'utf8');
+        const full_history = JSON.parse(data);
+        full_history.push(...to_store);
+
+        // Write a complete replacement, then atomically swap it into place. Propagate
+        // failures so compactHistory can retain its source turns for a later retry.
+        const temporary = `${historyPath}.${process.pid}.tmp`;
+        writeFileSync(temporary, JSON.stringify(full_history, null, 4), 'utf8');
+        renameSync(temporary, historyPath);
+        this.full_history_fp = historyPath;
     }
 
     async add(name, content) {
