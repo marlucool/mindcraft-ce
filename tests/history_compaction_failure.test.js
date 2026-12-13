@@ -174,3 +174,26 @@ test('a one-message limit never compacts away the newest inbound request', async
     });
     assert.equal(history.turns.length, 1);
 });
+
+
+test('compaction preserves the newest assistant turn when the remaining tail is assistant-only', async () => {
+    let summarized;
+    const history = makeHistory(async turns => {
+        summarized = turns;
+        return 'summary of earlier turns';
+    }, [
+        { role: 'user', content: 'first request' },
+        { role: 'assistant', content: 'first reply' }
+    ]);
+    history.summary_chunk_size = 2;
+
+    await history.add('Bot', 'latest assistant reply');
+
+    assert.deepEqual(summarized, [
+        { role: 'user', content: 'first request' },
+        { role: 'assistant', content: 'first reply' }
+    ]);
+    assert.deepEqual(history.turns, [
+        { role: 'assistant', content: 'latest assistant reply' }
+    ]);
+});

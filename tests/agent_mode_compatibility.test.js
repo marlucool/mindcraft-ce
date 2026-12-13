@@ -4,6 +4,7 @@ import { Agent } from '../src/agent/agent.js';
 import { AgentSystem } from '../src/agent/agents/system.js';
 import { setSettings } from '../src/agent/settings.js';
 import { getCommand } from '../src/agent/commands/index.js';
+import convoManager from '../src/agent/conversation.js';
 
 function setup() {
     setSettings({language: 'en', max_commands: 3, agent_max_steps: 3});
@@ -105,4 +106,110 @@ test('!clearChat persists the clear and invalidates a pending legacy reply', asy
     assert.deepEqual(messages, []);
     assert.equal(responses.includes('stale reply from the previous conversation'), false);
     assert.ok(responses.some(message => message.includes('chat history was cleared')));
+});
+
+
+test('a chat turn waiting on task checks is not reinserted after the history is cleared', async () => {
+    const {agent, messages, responses} = setup();
+    let release;
+    let announceStarted;
+    const started = new Promise(resolve => { announceStarted = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    agent.checkTaskDone = async () => {
+        announceStarted();
+        await gate;
+    };
+
+    const pending = agent.handleMessage('Player', 'message from the old chat');
+    await started;
+    agent.history.clear();
+    release();
+
+    assert.equal(await pending, false);
+    assert.deepEqual(messages, []);
+    assert.deepEqual(responses, []);
+});
+
+test('startConversation waits for its history note and does not restart an active conversation', async t => {
+    const command = getCommand('!startConversation');
+    const oldIsOtherAgent = convoManager.isOtherAgent;
+    const oldInConversation = convoManager.inConversation;
+    const oldStartConversation = convoManager.startConversation;
+    const events = [];
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    t.after(() => {
+        convoManager.isOtherAgent = oldIsOtherAgent;
+        convoManager.inConversation = oldInConversation;
+        convoManager.startConversation = oldStartConversation;
+    });
+    convoManager.isOtherAgent = () => true;
+    convoManager.inConversation = player => player === 'OtherBot';
+    convoManager.startConversation = async () => { events.push('started'); };
+    const agent = {
+        history: {
+            async add() {
+                events.push('history-start');
+                await gate;
+                events.push('history-finished');
+            }
+        }
+    };
+
+    const pending = command.perform(agent, 'OtherBot', 'hello');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ['history-start']);
+    release();
+    await pending;
+
+    assert.deepEqual(events, ['history-start', 'history-finished']);
+});
+
+test('startConversation awaits the actual conversation start', async t => {
+    const command = getCommand('!startConversation');
+    const oldIsOtherAgent = convoManager.isOtherAgent;
+    const oldInConversation = convoManager.inConversation;
+    const oldStartConversation = convoManager.startConversation;
+    const events = [];
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    t.after(() => {
+        convoManager.isOtherAgent = oldIsOtherAgent;
+        convoManager.inConversation = oldInConversation;
+        convoManager.startConversation = oldStartConversation;
+    });
+    convoManager.isOtherAgent = () => true;
+    convoManager.inConversation = () => false;
+    convoManager.startConversation = async () => {
+        events.push('start');
+        await gate;
+        events.push('finished');
+    };
+
+    const pending = command.perform({history:{add:async()=>{}}}, 'OtherBot', 'hello');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ['start']);
+    release();
+    await pending;
+    assert.deepEqual(events, ['start','finished']);
+});
+
+test('endGoal awaits self-prompt shutdown', async t => {
+    const command = getCommand('!endGoal');
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    let finished = false;
+    const pending = command.perform({
+        self_prompter: {
+            async stop() {
+                await gate;
+                finished = true;
+            }
+        }
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(finished, false);
+    release();
+    assert.equal(await pending, 'Self-prompting stopped.');
+    assert.equal(finished, true);
 });

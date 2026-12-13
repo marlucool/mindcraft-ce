@@ -379,7 +379,10 @@ export class Agent {
         const checkInterrupt = () => legacyStopGeneration !== this.legacyStopGeneration ||
             this.history?.clearEpoch !== historyClearEpoch ||
             this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up || convoManager.responseScheduledFor(source);
-        
+        // A clear can occur while task checks or translation are awaited. Do not
+        // append the old incoming message after the clear has committed.
+        if (checkInterrupt()) return false;
+
         let behavior_log = this.bot.modes.flushBehaviorLog().trim();
         if (behavior_log.length > 0) {
             const MAX_LOG = 500;

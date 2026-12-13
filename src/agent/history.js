@@ -87,7 +87,7 @@ export class History {
         const chunkSize = Math.min(this.summary_chunk_size, sourceTurns.length - 1);
         const chunk = sourceTurns.slice(0, chunkSize);
         const remaining = this.turns.slice(chunk.length);
-        while (remaining.length > 0 && remaining[0].role === 'assistant') {
+        while (remaining.length > 1 && remaining[0].role === 'assistant') {
             chunk.push(remaining.shift());
         }
 

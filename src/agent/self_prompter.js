@@ -58,32 +58,36 @@ export class SelfPrompter {
             console.warn('Self-prompt loop is already active. Ignoring request.');
             return;
         }
-        console.log('starting self-prompt loop')
+        console.log('starting self-prompt loop');
         this.loop_active = true;
         let no_command_count = 0;
         const MAX_NO_COMMAND = 3;
-        while (!this.interrupt) {
-            const msg = `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST contain a command with this syntax: !commandName. Respond:`;
-            
-            let used_command = await this.agent.handleMessage('system', msg, -1);
-            if (!used_command) {
-                no_command_count++;
-                if (no_command_count >= MAX_NO_COMMAND) {
-                    let out = `Agent did not use command in the last ${MAX_NO_COMMAND} auto-prompts. Stopping auto-prompting.`;
-                    this.agent.openChat(out);
-                    console.warn(out);
-                    this.state = STOPPED;
-                    break;
+        try {
+            while (!this.interrupt) {
+                const msg = `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST contain a command with this syntax: !commandName. Respond:`;
+                const used_command = await this.agent.handleMessage('system', msg, -1);
+                if (!used_command) {
+                    no_command_count++;
+                    if (no_command_count >= MAX_NO_COMMAND) {
+                        const out = `Agent did not use command in the last ${MAX_NO_COMMAND} auto-prompts. Stopping auto-prompting.`;
+                        this.agent.openChat(out);
+                        console.warn(out);
+                        this.state = STOPPED;
+                        break;
+                    }
+                } else {
+                    no_command_count = 0;
+                    await new Promise(resolve => setTimeout(resolve, this.cooldown));
                 }
             }
-            else {
-                no_command_count = 0;
-                await new Promise(r => setTimeout(r, this.cooldown));
-            }
+        } catch (error) {
+            console.error('Self-prompt loop failed; stopping self-prompting:', error?.stack || error);
+            this.state = STOPPED;
+        } finally {
+            console.log('self prompt loop stopped');
+            this.loop_active = false;
+            this.interrupt = false;
         }
-        console.log('self prompt loop stopped')
-        this.loop_active = false;
-        this.interrupt = false;
     }
 
     update(delta) {

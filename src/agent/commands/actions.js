@@ -385,7 +385,7 @@ export const actionsList = [
         name: '!endGoal',
         description: 'Call when you have accomplished your goal. It will stop self-prompting and the current action. ',
         perform: async function (agent) {
-            agent.self_prompter.stop();
+            await agent.self_prompter.stop();
             return 'Self-prompting stopped.';
         }
     },
@@ -419,11 +419,13 @@ export const actionsList = [
         perform: async function (agent, player_name, message) {
             if (!convoManager.isOtherAgent(player_name))
                 return player_name + ' is not a bot, cannot start conversation.';
-            if (convoManager.inConversation() && !convoManager.inConversation(player_name)) 
+            if (convoManager.inConversation(player_name)) {
+                await agent.history.add('system', 'You are already in conversation with ' + player_name + '. Don\\'t use this command to talk to them.');
+                return;
+            }
+            if (convoManager.inConversation())
                 convoManager.forceEndCurrentConversation();
-            else if (convoManager.inConversation(player_name))
-                agent.history.add('system', 'You are already in conversation with ' + player_name + '. Don\'t use this command to talk to them.');
-            convoManager.startConversation(player_name, message);
+            await convoManager.startConversation(player_name, message);
         }
     },
     {
