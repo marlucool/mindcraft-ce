@@ -18,3 +18,8 @@ test('stripThinking handles non-string and plain model output', () => {
     assert.equal(stripThinking(null), '');
     assert.equal(stripThinking('plain answer'), 'plain answer');
 });
+
+
+test('stripThinking preserves the legacy tab abstention sentinel', () => {
+    assert.equal(stripThinking('\t'), '\t');
+});
