@@ -23,6 +23,7 @@ export class History {
         // Number of messages to remove from current history and save into memory
         this.summary_chunk_size = 5;
         this.compactionPromise = null;
+        this.clearEpoch = 0;
         // chunking reduces expensive calls to promptMemSaving and appendFullHistory
         // and improves the quality of the memory summary
     }
@@ -57,7 +58,9 @@ export class History {
         }
         if (this.turns.length < this.max_messages) return;
 
-        const chunk = this.turns.slice(0, this.summary_chunk_size);
+        const sourceTurns = this.turns;
+        const clearEpoch = this.clearEpoch;
+        const chunk = sourceTurns.slice(0, this.summary_chunk_size);
         const remaining = this.turns.slice(chunk.length);
         while (remaining.length > 0 && remaining[0].role === 'assistant') {
             chunk.push(remaining.shift());
@@ -66,9 +69,19 @@ export class History {
         const compaction = (async () => {
             try {
                 const nextMemory = await this.summarizeMemories(chunk);
+                // A clear or replacement while the model was running invalidates this
+                // snapshot. Never let a stale summary repopulate cleared conversation state.
+                if (this.clearEpoch !== clearEpoch || this.turns !== sourceTurns) {
+                    console.warn('Discarding stale history compaction after history was cleared or replaced.');
+                    return false;
+                }
                 // Archive source turns before committing the summary/removal. An archive
                 // failure must leave the old memory and active turns intact.
                 await this.appendFullHistory(chunk);
+                if (this.clearEpoch !== clearEpoch || this.turns !== sourceTurns) {
+                    console.warn('Discarding stale history compaction after history changed during archiving.');
+                    return false;
+                }
                 this.memory = nextMemory;
                 this.turns.splice(0, chunk.length);
                 return true;
@@ -152,6 +165,7 @@ export class History {
             }
             const data = JSON.parse(readFileSync(this.memory_fp, 'utf8'));
             if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Memory file must contain an object');
+            this.clearEpoch++;
             this.memory = typeof data.memory === 'string' ? data.memory : '';
             this.turns = Array.isArray(data.turns) ? data.turns.filter(t => t && ['system','user','assistant'].includes(t.role) && typeof t.content === 'string') : [];
             this.agent.agentSystem?.restore(data.agent_system, this.getHistory());
@@ -168,6 +182,8 @@ export class History {
     }
 
     clear() {
+        // Invalidate a summary request that may still be awaiting a model response.
+        this.clearEpoch++;
         this.turns = [];
         this.memory = '';
     }
