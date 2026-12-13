@@ -6,7 +6,7 @@ export function stripThinking(content) {
     const source = typeof content === 'string' ? content : '';
     // The default conversation template uses a literal tab as a quiet-turn sentinel.
     // Preserve it across providers that call this shared filter inside their adapter.
-    if (source === '\\t') return '\\t';
+    if (source === '\t') return '\t';
     const markers = /<think>|<\/think>/gi;
     let result = '';
     let cursor = 0;
