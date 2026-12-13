@@ -271,3 +271,24 @@ test('routeResponse propagates open-chat failures to its async caller', async t 
 
     await assert.rejects(agent.routeResponse('Player','hello'), /chat delivery failed/);
 });
+
+
+test('stfu stops the agent and awaits its confirmation delivery', async () => {
+    const command = getCommand('!stfu');
+    const events = [];
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const pending = command.perform({
+        shutUp() { events.push('stopped'); },
+        async openChat() {
+            events.push('send-start');
+            await gate;
+            events.push('send-finished');
+        }
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ['stopped','send-start']);
+    release();
+    await pending;
+    assert.deepEqual(events, ['stopped','send-start','send-finished']);
+});

@@ -7,7 +7,10 @@ import convoManager from './conversation.js';
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
     if (agent.shut_up || !settings.narrate_behavior) return;
-    agent.openChat(message);
+    // Mode narration must not create an unhandled rejection in the periodic mode runner.
+    void agent.openChat(message).catch(error => {
+        console.warn('Mode narration failed:', error?.message || error);
+    });
 }
 
 // a mode is a function that is called every tick to respond immediately to the world
