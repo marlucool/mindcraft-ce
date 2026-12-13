@@ -278,7 +278,9 @@ export class Agent {
                     message: `You have restarted and this message is auto-generated. Continue the conversation with me.`,
                     start: true
                 };
-                convoManager.receiveFromBot(this.last_sender, msg_package);
+                void convoManager.receiveFromBot(this.last_sender, msg_package).catch(error => {
+                    console.warn('Failed to resume the previous bot conversation:', error?.message || error);
+                });
             }
         }
         else if (init_message) {

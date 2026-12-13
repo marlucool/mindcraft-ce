@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { Agent } from '../src/agent/agent.js';
 import { AgentSystem } from '../src/agent/agents/system.js';
+import convoManager from '../src/agent/conversation.js';
 
 test('a native agent records its death without starting a new action loop', async t => {
     const agent = new Agent();
@@ -185,4 +186,34 @@ test('periodic update loop recovers after a transient update failure', async t =
     assert.equal(attempts, 2);
     assert.equal(agent._consecutiveUpdateFailures, 0);
     assert.equal(errors.mock.calls.length, 1);
+});
+
+
+test('restart conversation rejection is logged instead of becoming unhandled', async t => {
+    const agent = new Agent();
+    agent.name = 'TestBot';
+    agent.bot = Object.assign(new EventEmitter(), {
+        autoEat: {
+            setOpts() {},
+            enableAuto() {}
+        }
+    });
+    const oldOtherAgentInGame = convoManager.otherAgentInGame;
+    const oldReceiveFromBot = convoManager.receiveFromBot;
+    t.after(() => {
+        convoManager.otherAgentInGame = oldOtherAgentInGame;
+        convoManager.receiveFromBot = oldReceiveFromBot;
+    });
+    convoManager.otherAgentInGame = () => true;
+    convoManager.receiveFromBot = async () => {
+        throw new Error('conversation resume failed');
+    };
+    const warnings = t.mock.method(console, 'warn', () => {});
+
+    await agent._setupEventHandlers({last_sender:'OtherBot'}, null);
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.ok(warnings.mock.calls.some(call =>
+        String(call.arguments[0]).includes('Failed to resume the previous bot conversation')
+    ));
 });
