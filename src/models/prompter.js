@@ -29,6 +29,10 @@ const PROVIDER_FAILURE_RESPONSES = new Set([
     'i thought too hard, sorry, try again.'
 ]);
 
+function isProviderFailureResponse(value) {
+    return typeof value === 'string' && PROVIDER_FAILURE_RESPONSES.has(value.trim().toLowerCase());
+}
+
 export class Prompter {
     constructor(agent, profile) {
         this.agent = agent;
@@ -105,6 +109,14 @@ export class Prompter {
                 console.warn('Could not load configured backup model:', error?.message || error);
             }
         }
+        // A backup endpoint is a separate trust boundary. By default it may receive
+        // ordinary conversation/classification prompts only; explicitly allow other
+        // purposes in the profile before sending coding or memory content to it.
+        const backupPurposes = this.profile.backup_model_purposes ?? ['conversation', 'bot responder'];
+        if (!Array.isArray(backupPurposes) || backupPurposes.some(p => typeof p !== 'string' || !p.trim())) {
+            throw new Error('backup_model_purposes must be an array of non-empty purpose names');
+        }
+        this.backup_model_purposes = new Set(backupPurposes);
         for (const role of ['brain','task','rp']) {
             const configured = this.profile[`${role}_model`] ?? settings[`${role}_model`];
             this[`${role}_model`] = configured ? createModel(selectAPI(structuredClone(configured))) : this.chat_model;
@@ -130,8 +142,21 @@ export class Prompter {
         this.roleEpochs = new Map();
         this.usage = new UsageMeter(this.profile.usage_budget ?? settings.usage_budget,
             {file:`./bots/${this.profile.name}/usage.json`});
-        for (const model of [this.chat_model,this.brain_model,this.task_model,this.rp_model,this.backup_model].filter(Boolean)) {
-            this.usage.instrument(model, this.profile.model_pricing ?? settings.model_pricing);
+        const pricingFor = (role, modelConfig) => {
+            const nested = modelConfig && typeof modelConfig === 'object' && !Array.isArray(modelConfig)
+                ? modelConfig.pricing : null;
+            return nested ?? this.profile[`${role}_pricing`] ??
+                this.profile[`${role}_model_pricing`] ??
+                this.profile.model_pricing ?? settings.model_pricing;
+        };
+        for (const [role, model, modelConfig] of [
+            ['model', this.chat_model, this.profile.model],
+            ['brain', this.brain_model, this.profile.brain_model ?? settings.brain_model],
+            ['task', this.task_model, this.profile.task_model ?? settings.task_model],
+            ['rp', this.rp_model, this.profile.rp_model ?? settings.rp_model],
+            ['backup', this.backup_model, this.profile.backup_model]
+        ]) {
+            if (model) this.usage.instrument(model, pricingFor(role, modelConfig));
         }
         if (this.use_tools && !supportsNativeTools(this.chat_model))
             throw new Error(`Provider '${this.chat_model.constructor.prefix}' does not support native tools; select a tool-capable provider or set use_function_calling=false.`);
@@ -153,8 +178,8 @@ export class Prompter {
         else {
             this.vision_model = this.chat_model;
         }
-        this.usage.instrument(this.code_model, this.profile.model_pricing ?? settings.model_pricing);
-        this.usage.instrument(this.vision_model, this.profile.model_pricing ?? settings.model_pricing);
+        this.usage.instrument(this.code_model, pricingFor('code', this.profile.code_model));
+        this.usage.instrument(this.vision_model, pricingFor('vision', this.profile.vision_model));
 
         
         let embedding_model_profile = null;
@@ -174,7 +199,7 @@ export class Prompter {
         else {
             this.embedding_model = createModel({api: chat_model_profile.api});
         }
-        this.usage.instrument(this.embedding_model, this.profile.model_pricing ?? settings.model_pricing);
+        this.usage.instrument(this.embedding_model, pricingFor('embedding', this.profile.embedding));
 
         // One chat line per bot session, whichever Andy model hits the anonymous limit.
         let andyLimitAnnounced = false;
@@ -343,7 +368,8 @@ export class Prompter {
             : this.profile.model?.model;
         const models = [{ model: primaryModel, name: primaryName || 'primary model' }];
 
-        if (this.backup_model && this.backup_model !== primaryModel) {
+        if (this.backup_model && this.backup_model !== primaryModel &&
+            this.backup_model_purposes?.has(purpose)) {
             models.push({
                 model: this.backup_model,
                 name: this.profile.backup_model?.model || 'backup model'
@@ -360,9 +386,12 @@ export class Prompter {
                     const rawGeneration = this.usage?.run
                         ? await this.usage.run(purpose, request)
                         : await request();
+                    // The default conversation template defines a literal tab as a
+                    // deliberate quiet turn. Preserve it; it is not a failed completion.
+                    if (purpose === 'conversation' && rawGeneration === '\t') return '\t';
                     const generation = stripThinking(rawGeneration);
                     const normalizedGeneration = generation.toLowerCase();
-                    if (!normalizedGeneration || PROVIDER_FAILURE_RESPONSES.has(normalizedGeneration)) {
+                    if (!normalizedGeneration || isProviderFailureResponse(normalizedGeneration)) {
                         throw new Error(`Model returned no usable ${purpose} response`);
                     }
                     console.log(`Generated ${purpose} response (${candidate.name}):`, generation);
@@ -514,7 +543,9 @@ export class Prompter {
             return generation;
         }
 
-        return 'My brain disconnected, please try again.';
+        // Failure is not assistant output: the caller should end this turn quietly
+        // rather than persisting/routing an application-generated error as model text.
+        return '';
     }
 
     async promptCoding(messages) {
@@ -523,15 +554,17 @@ export class Prompter {
             return '```//no response```';
         }
         this.awaiting_coding = true;
-        await this.checkCooldown();
-        let prompt = this.profile.coding;
-        prompt = await this.replaceStrings(prompt, messages, this.coding_examples);
-
-        let resp;
-        try { resp = await this._sendWithFallback(messages, prompt, this.code_model, 'coding'); }
-        finally { this.awaiting_coding = false; }
-        await this._saveLog(prompt, messages, resp, 'coding');
-        return resp;
+        try {
+            await this.checkCooldown();
+            let prompt = this.profile.coding;
+            prompt = await this.replaceStrings(prompt, messages, this.coding_examples);
+            const resp = await this._sendWithFallback(messages, prompt, this.code_model, 'coding');
+            await this._saveLog(prompt, messages, resp, 'coding');
+            return resp;
+        } finally {
+            // Prompt preparation, quota checks, provider calls and logging can all fail.
+            this.awaiting_coding = false;
+        }
     }
 
     async promptMemSaving(to_summarize) {
@@ -568,7 +601,11 @@ export class Prompter {
         await this.checkCooldown();
         let prompt = this.profile.image_analysis;
         prompt = await this.replaceStrings(prompt, messages, null, null, null);
-        return stripThinking(await this.usage.run('vision', () => this.vision_model.sendVisionRequest(messages, prompt, imageBuffer)));
+        const response = stripThinking(await this.usage.run('vision', () => this.vision_model.sendVisionRequest(messages, prompt, imageBuffer)));
+        if (!response || isProviderFailureResponse(response)) {
+            throw new Error('Vision provider returned no usable response.');
+        }
+        return response;
     }
 
     async promptGoalSetting(messages, last_goals) {
