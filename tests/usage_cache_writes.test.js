@@ -27,3 +27,31 @@ test('each role counts the tokens it wrote to the cache', () => {
     assert.equal(meter.snapshot().roles.task.written, 200);
     assert.equal(meter.snapshot().roles.task.cached, 1600);
 });
+
+test('OpenAI Responses API usage is instrumented and counted exactly once', async () => {
+    const meter = new UsageMeter();
+    const responses = {
+        async create() {
+            return {
+                output_text: 'hello',
+                usage: { input_tokens: 8, output_tokens: 4 }
+            };
+        }
+    };
+    const model = {
+        openai: { responses },
+        async sendRequest() {
+            const response = await this.openai.responses.create();
+            return response.output_text;
+        }
+    };
+
+    meter.instrument(model);
+    const result = await meter.run('chat', () => model.sendRequest());
+
+    assert.equal(result, 'hello');
+    assert.equal(meter.calls, 1);
+    assert.equal(meter.snapshot().roles.chat.input, 8);
+    assert.equal(meter.snapshot().roles.chat.output, 4);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});
