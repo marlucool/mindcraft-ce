@@ -110,13 +110,13 @@ export class SelfPrompter {
     }
 
     async stopLoop() {
-        // you can call this without await if you don't need to wait for it to finish
-        if (this.interrupt)
-            return;
-        console.log('stopping self-prompt loop')
+        // A caller may already have raised the interrupt flag. Still wait for the
+        // active turn to unwind before allowing the caller to change the state.
+        if (!this.interrupt)
+            console.log('stopping self-prompt loop');
         this.interrupt = true;
         while (this.loop_active) {
-            await new Promise(r => setTimeout(r, 500));
+            await new Promise(resolve => setTimeout(resolve, 50));
         }
         this.interrupt = false;
     }
@@ -125,14 +125,14 @@ export class SelfPrompter {
         this.interrupt = true;
         if (stop_action)
             await this.agent.actions.stop();
-        this.stopLoop();
+        await this.stopLoop();
         this.state = STOPPED;
     }
 
     async pause() {
         this.interrupt = true;
         await this.agent.actions.stop();
-        this.stopLoop();
+        await this.stopLoop();
         this.state = PAUSED;
     }
 

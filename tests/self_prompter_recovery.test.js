@@ -39,3 +39,68 @@ test('a failed self-prompt stop notification also resets loop state', async t =>
     assert.equal(prompter.interrupt, false);
     assert.equal(errors.mock.calls.length, 1);
 });
+
+
+test('stop waits for an in-flight self-prompt response before marking the loop stopped', async () => {
+    let finishTurn;
+    let announceStarted;
+    const started = new Promise(resolve => { announceStarted = resolve; });
+    const prompter = new SelfPrompter({
+        handleMessage() {
+            announceStarted();
+            return new Promise(resolve => { finishTurn = resolve; });
+        },
+        openChat() {}
+    });
+    prompter.state = 1;
+    prompter.prompt = 'continue the task';
+
+    const loop = prompter.startLoop();
+    await started;
+    const stopping = prompter.stop(false);
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(prompter.loop_active, true);
+    assert.equal(prompter.state, 1);
+    assert.equal(prompter.shouldInterrupt(true), true);
+
+    finishTurn(false);
+    await Promise.all([loop, stopping]);
+
+    assert.equal(prompter.state, 0);
+    assert.equal(prompter.loop_active, false);
+    assert.equal(prompter.interrupt, false);
+});
+
+test('pause waits for an in-flight self-prompt response before marking the loop paused', async () => {
+    let finishTurn;
+    let announceStarted;
+    const started = new Promise(resolve => { announceStarted = resolve; });
+    const prompter = new SelfPrompter({
+        handleMessage() {
+            announceStarted();
+            return new Promise(resolve => { finishTurn = resolve; });
+        },
+        openChat() {},
+        actions: {async stop() {}}
+    });
+    prompter.agent.actions = {async stop() {}};
+    prompter.state = 1;
+    prompter.prompt = 'continue the task';
+
+    const loop = prompter.startLoop();
+    await started;
+    const pausing = prompter.pause();
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(prompter.loop_active, true);
+    assert.equal(prompter.state, 1);
+    assert.equal(prompter.shouldInterrupt(true), true);
+
+    finishTurn(false);
+    await Promise.all([loop, pausing]);
+
+    assert.equal(prompter.state, 2);
+    assert.equal(prompter.loop_active, false);
+    assert.equal(prompter.interrupt, false);
+});
