@@ -1,7 +1,6 @@
 import { strictFormat } from '../utils/text.js';
 
 const EMPTY_ANSWER_RETRIES = 1;
-const NO_ANSWER = 'I thought too hard, sorry, try again.';
 
 export function selectResponseText(content) {
     const text = typeof content === 'string' ? content : '';
@@ -23,7 +22,7 @@ export class Ollama {
         this.maxAttempts = 5;
     }
 
-    async sendRequest(turns, systemMessage, imageBuffer = null, { throwOnEmpty = false } = {}) {
+    async sendRequest(turns, systemMessage, imageBuffer = null, { throwOnEmpty = false, signal } = {}) {
         let model = this.model_name || 'sweaterdog/andy-4:micro-q8_0';
         let messages = strictFormat(turns.map(turn => ({ ...turn })));
         messages.unshift({ role: 'system', content: systemMessage });
@@ -45,7 +44,7 @@ export class Ollama {
                     messages: messages,
                     stream: false,
                     ...(this.params || {})
-                }, { signal: requestOptions.signal });
+                }, { signal });
                 if (typeof apiResponse?.message?.content !== 'string') {
                     throw new Error('Ollama returned no chat message.');
                 }
@@ -53,7 +52,7 @@ export class Ollama {
             } catch (err) {
                 if (err.message.toLowerCase().includes('context length') && turns.length > 1) {
                     console.log('Context length exceeded, trying again with shorter context.');
-                    return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer, { throwOnEmpty });
+                    return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer, { throwOnEmpty, signal });
                 }
                 console.log(err);
                 const retryable = err.status === 429 || (err.status >= 500 && err.status < 600) || !err.status;
@@ -77,9 +76,7 @@ export class Ollama {
             if (res.lastIndexOf('<think>') > res.lastIndexOf('</think>')) {
                 console.warn('Partial <think> block detected. Re-generating...');
                 if (attempt < maxAttempts) continue;
-                if (throwOnEmpty) throw new Error('Ollama returned no usable answer for a required response.');
-                finalRes = NO_ANSWER;
-                break;
+                throw new Error('Ollama returned no usable answer outside its reasoning trace.');
             }
 
             finalRes = selectResponseText(res);
@@ -90,16 +87,14 @@ export class Ollama {
                     continue;
                 }
                 console.warn('No answer outside the reasoning after retry; refusing to use reasoning as the answer.');
-                if (throwOnEmpty) throw new Error('Ollama returned no usable answer for a required response.');
-                finalRes = NO_ANSWER;
+                throw new Error('Ollama returned no usable answer outside its reasoning trace.');
             }
             break;
         }
 
         if (finalRes == null) {
             console.warn("Could not get a valid response after max attempts.");
-            if (throwOnEmpty) throw new Error('Ollama returned no usable answer for a required response.');
-            finalRes = NO_ANSWER;
+            throw new Error('Ollama did not return a usable answer after maximum attempts.');
         }
         return finalRes;
     }
