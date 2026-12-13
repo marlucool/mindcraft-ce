@@ -211,3 +211,26 @@ test('conversation retries after fallback exhaustion before returning a disconne
     assert.equal(result, 'recovered response');
     assert.equal(requests, 3);
 });
+
+test('fallback discards reasoning-only output and returns only the external answer', async () => {
+    let primaryCalls = 0;
+    let backupCalls = 0;
+    const primary = {
+        async sendRequest() {
+            primaryCalls++;
+            return '<think>private reasoning only';
+        }
+    };
+    const backup = {
+        async sendRequest() {
+            backupCalls++;
+            return '<think>private backup reasoning</think>visible backup answer';
+        }
+    };
+
+    const result = await makePrompter(primary, backup)._sendWithFallback([], 'prompt');
+
+    assert.equal(result, 'visible backup answer');
+    assert.equal(primaryCalls, 3);
+    assert.equal(backupCalls, 1);
+});
