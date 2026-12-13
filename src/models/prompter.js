@@ -174,6 +174,7 @@ export class Prompter {
         else {
             this.embedding_model = createModel({api: chat_model_profile.api});
         }
+        this.usage.instrument(this.embedding_model, this.profile.model_pricing ?? settings.model_pricing);
 
         // One chat line per bot session, whichever Andy model hits the anonymous limit.
         let andyLimitAnnounced = false;
@@ -185,7 +186,7 @@ export class Prompter {
             andyLimitAnnounced = true;
             return true;
         };
-        for (const model of [this.chat_model, this.brain_model, this.task_model, this.rp_model, this.code_model, this.vision_model, this.embedding_model]) {
+        for (const model of [this.chat_model, this.brain_model, this.task_model, this.rp_model, this.backup_model, this.code_model, this.vision_model, this.embedding_model]) {
             if (typeof model?.setRateLimitNotice === 'function') model.setRateLimitNotice(announceAndyLimit);
         }
 
