@@ -9,6 +9,7 @@ export function stripThinking(content) {
         .replace(/<\/think>/gi, '')
         .trim();
 }
+
 export function stringifyTurns(turns) {
     let res = '';
     for (let turn of turns) {
