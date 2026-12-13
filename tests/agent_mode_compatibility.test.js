@@ -213,3 +213,27 @@ test('endGoal awaits self-prompt shutdown', async t => {
     assert.equal(await pending, 'Self-prompting stopped.');
     assert.equal(finished, true);
 });
+
+
+test('a forced command waiting on task checks is discarded after chat is cleared', async () => {
+    const {agent, messages} = setup();
+    let release;
+    let announceStarted;
+    const started = new Promise(resolve => { announceStarted = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    let goalStarts = 0;
+    agent.self_prompter.start = () => { goalStarts++; };
+    agent.checkTaskDone = async () => {
+        announceStarted();
+        await gate;
+    };
+
+    const pending = agent.handleMessage('Player', '!goal("old goal")');
+    await started;
+    agent.history.clear();
+    release();
+
+    assert.equal(await pending, false);
+    assert.equal(goalStarts, 0);
+    assert.deepEqual(messages, []);
+});

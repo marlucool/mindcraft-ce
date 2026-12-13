@@ -330,6 +330,9 @@ export class Agent {
         const legacyStopGeneration = this.legacyStopGeneration;
         const historyClearEpoch = this.history?.clearEpoch;
         await this.checkTaskDone();
+        // Forced commands also belong to the captured chat generation. A clear
+        // while task checks are pending must discard them before execution.
+        if (this.history?.clearEpoch !== historyClearEpoch) return false;
         if (!source || !message) {
             console.warn('Received empty message from', source);
             return false;
