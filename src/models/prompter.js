@@ -371,8 +371,11 @@ export class Prompter {
             }
         }
 
-        console.error(`No configured model could complete the ${purpose} request.`);
-        return '';
+        const message = `No configured model could complete the ${purpose} request.`;
+        console.error(message);
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1) throw new AggregateError(errors, message);
+        throw new Error(message);
     }
 
     // Only experimental callers use the structured contract. Text/vision/memory callers
