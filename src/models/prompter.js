@@ -85,6 +85,16 @@ export class Prompter {
 
         let chat_model_profile = selectAPI(this.profile.model);
         this.chat_model = createModel(chat_model_profile);
+
+        // Optional production backup model. Keep the configured primary model untouched.
+        this.backup_model = null;
+        if (this.profile.backup_model) {
+            try {
+                this.backup_model = createModel(selectAPI(structuredClone(this.profile.backup_model)));
+            } catch (error) {
+                console.warn('Could not load configured backup model:', error?.message || error);
+            }
+        }
         for (const role of ['brain','task','rp']) {
             const configured = this.profile[`${role}_model`] ?? settings[`${role}_model`];
             this[`${role}_model`] = configured ? createModel(selectAPI(structuredClone(configured))) : this.chat_model;
@@ -110,7 +120,7 @@ export class Prompter {
         this.roleEpochs = new Map();
         this.usage = new UsageMeter(this.profile.usage_budget ?? settings.usage_budget,
             {file:`./bots/${this.profile.name}/usage.json`});
-        for (const model of [this.chat_model,this.brain_model,this.task_model,this.rp_model]) {
+        for (const model of [this.chat_model,this.brain_model,this.task_model,this.rp_model,this.backup_model].filter(Boolean)) {
             this.usage.instrument(model, this.profile.model_pricing ?? settings.model_pricing);
         }
         if (this.use_tools && !supportsNativeTools(this.chat_model))
@@ -319,6 +329,51 @@ export class Prompter {
         }
         this.last_prompt_time = Date.now();
     }
+    
+    async _sendWithFallback(messages, prompt, primaryModel = this.chat_model, purpose = 'chat', shouldContinue = null, requestOptions = {}) {
+        const primaryName = primaryModel === this.code_model
+            ? (this.profile.code_model?.model || this.profile.model?.model)
+            : this.profile.model?.model;
+        const models = [{ model: primaryModel, name: primaryName || 'primary model' }];
+
+        if (this.backup_model && this.backup_model !== primaryModel) {
+            models.push({
+                model: this.backup_model,
+                name: this.profile.backup_model?.model || 'backup model'
+            });
+        }
+
+        const errors = [];
+        for (const candidate of models) {
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                if (shouldContinue && !shouldContinue()) return '';
+                try {
+                    const request = () => candidate.model.sendRequest(messages, prompt, null, requestOptions);
+                    const generation = this.usage?.run
+                        ? await this.usage.run(purpose, request)
+                        : await request();
+                    if (typeof generation !== 'string' || (requestOptions.throwOnEmpty && !generation.trim())) {
+                        throw new Error(`Model returned no usable ${purpose} response`);
+                    }
+                    console.log(`Generated ${purpose} response (${candidate.name}):`, generation);
+                    return generation;
+                } catch (error) {
+                    errors.push(error);
+                    console.error(
+                        `Model request failed (${candidate.name}, ${purpose}, attempt ${attempt}/3):`,
+                        error?.message || error
+                    );
+                }
+            }
+
+            if (candidate.model === primaryModel && this.backup_model && this.backup_model !== primaryModel) {
+                console.warn(`Primary model failed three times; switching to backup model ${this.profile.backup_model?.model || ''}.`);
+            }
+        }
+
+        console.error(`No configured model could complete the ${purpose} request.`);
+        return '';
+    }
 
     // Only experimental callers use the structured contract. Text/vision/memory callers
     // retain develop's string return value and provider behavior.
@@ -413,7 +468,7 @@ export class Prompter {
             let generation;
 
             try {
-                generation = await this.usage.run('conversation', () => this.chat_model.sendRequest(messages, prompt));
+                generation = await this._sendWithFallback(messages, prompt, this.chat_model, 'conversation', () => !superseded());
                 if (typeof generation !== 'string') {
                     console.error('Error: Generated response is not a string', generation);
                     throw new Error('Generated response is not a string');
@@ -459,7 +514,7 @@ export class Prompter {
         prompt = await this.replaceStrings(prompt, messages, this.coding_examples);
 
         let resp;
-        try { resp = await this.usage.run('coding', () => this.code_model.sendRequest(messages, prompt)); }
+        try { resp = await this._sendWithFallback(messages, prompt, this.code_model, 'coding'); }
         finally { this.awaiting_coding = false; }
         await this._saveLog(prompt, messages, resp, 'coding');
         return resp;
@@ -469,7 +524,7 @@ export class Prompter {
         await this.checkCooldown();
         let prompt = this.profile.saving_memory;
         prompt = await this.replaceStrings(prompt, null, null, to_summarize);
-        let resp = await this.usage.run('summary', () => this.chat_model.sendRequest([], prompt, null, { throwOnEmpty: true }));
+        let resp = await this._sendWithFallback([], prompt, this.chat_model, 'memory summary', null, { throwOnEmpty: true });
         await this._saveLog(prompt, to_summarize, resp, 'memSaving');
         if (resp?.includes('</think>')) {
             const [_, afterThink] = resp.split('</think>');
@@ -484,7 +539,7 @@ export class Prompter {
         let messages = this.agent.history.getHistory();
         messages.push({role: 'user', content: new_message});
         prompt = await this.replaceStrings(prompt, null, null, messages);
-        let res = await this.usage.run('classifier', () => this.chat_model.sendRequest([], prompt));
+        let res = await this._sendWithFallback([], prompt, this.chat_model, 'bot responder');
         return res.trim().toLowerCase() === 'respond';
     }
 
@@ -505,7 +560,7 @@ export class Prompter {
         user_message = await this.replaceStrings(user_message, messages, null, null, last_goals);
         let user_messages = [{role: 'user', content: user_message}];
 
-        let res = await this.chat_model.sendRequest(user_messages, system_message);
+        let res = await this._sendWithFallback(user_messages, system_message, this.chat_model, 'goal setting');
 
         let goal = null;
         try {
