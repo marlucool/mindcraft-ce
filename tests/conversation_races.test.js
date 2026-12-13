@@ -123,7 +123,7 @@ test('ending a bot conversation saves the complete queued transcript', async t =
     await new Promise(resolve => setImmediate(resolve));
 
     assert.deepEqual(saved, [
-        {name:'OtherBot', message:'first queued message\\nsecond queued message'},
+        {name:'OtherBot', message:'first queued message\nsecond queued message'},
         'saved'
     ]);
 });
