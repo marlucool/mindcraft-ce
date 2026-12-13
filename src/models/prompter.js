@@ -2,7 +2,7 @@ import { readFileSync, mkdirSync, writeFileSync} from 'fs';
 import { Examples } from '../utils/examples.js';
 import { getCommandDocs } from '../agent/commands/index.js';
 import { SkillLibrary } from "../agent/library/skill_library.js";
-import { stringifyTurns } from '../utils/text.js';
+import { stringifyTurns, stripThinking } from '../utils/text.js';
 import { getCommand } from '../agent/commands/index.js';
 import settings from '../agent/settings.js';
 import { promises as fs } from 'fs';
@@ -357,10 +357,11 @@ export class Prompter {
                 if (shouldContinue && !shouldContinue()) return '';
                 try {
                     const request = () => candidate.model.sendRequest(messages, prompt, undefined, requestOptions);
-                    const generation = this.usage?.run
+                    const rawGeneration = this.usage?.run
                         ? await this.usage.run(purpose, request)
                         : await request();
-                    const normalizedGeneration = typeof generation === 'string' ? generation.trim().toLowerCase() : '';
+                    const generation = stripThinking(rawGeneration);
+                    const normalizedGeneration = generation.toLowerCase();
                     if (!normalizedGeneration || PROVIDER_FAILURE_RESPONSES.has(normalizedGeneration)) {
                         throw new Error(`Model returned no usable ${purpose} response`);
                     }
@@ -446,7 +447,7 @@ export class Prompter {
             this.pendingControllers.delete(controller);
         }
         await this._saveLog(prompt, messages, JSON.stringify({ text, calls }), 'tools');
-        return [text.includes('</think>') ? text.split('</think>').pop() : text, calls];
+        return [stripThinking(text), calls];
     }
 
     async promptTools(messages, tools) {
@@ -560,7 +561,7 @@ export class Prompter {
         await this.checkCooldown();
         let prompt = this.profile.image_analysis;
         prompt = await this.replaceStrings(prompt, messages, null, null, null);
-        return await this.usage.run('vision', () => this.vision_model.sendVisionRequest(messages, prompt, imageBuffer));
+        return stripThinking(await this.usage.run('vision', () => this.vision_model.sendVisionRequest(messages, prompt, imageBuffer)));
     }
 
     async promptGoalSetting(messages, last_goals) {
