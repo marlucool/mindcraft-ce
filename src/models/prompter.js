@@ -489,10 +489,8 @@ export class Prompter {
 
             } catch (error) {
                 console.error('Error during message generation or file writing:', error);
-                if (error instanceof AggregateError) {
-                    if (superseded()) return '';
-                    return 'My brain disconnected, please try again.';
-                }
+                if (superseded()) return '';
+                // Preserve the caller-level retry loop for terminal adapter/fallback failures.
                 continue;
             }
 
