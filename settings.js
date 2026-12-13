@@ -26,6 +26,9 @@ const settings = {
         // individual profiles override values from the base profile
     ],
 
+    // Share official Andy requests for training. Keyless requests are kept regardless of this setting.
+    "andy_data_sharing": false,
+
     // Individual bot profiles override these defaults. Restart the app after changing settings.
     // Native tools let the model mine, craft and build through predefined actions.
     // Set false for the legacy !command response format; player-entered !commands still work.
@@ -102,6 +105,11 @@ const settings = {
     // the input price, 2x for a one-hour cache); writes cost plain input without it.
     // Use your model's actual rates; roster entries and decisions can have separate pricing.
     "model_pricing": null,
+    // Claude reads the part of a request that repeats (tools, instructions, the conversation so far) from
+    // its prompt cache, at a tenth of the input price or less. "5m" keeps a cached start 5 minutes from its
+    // last use, "1h" an hour (twice the price to write, for a bot spoken to with long pauses), "off" sends no
+    // cache markers. Other providers cache a repeated start by themselves. See docs/prompt-caching.md.
+    "prompt_caching": "5m",
 
     // Bounds for one native conversation/task loop, preventing endless attempts.
     "agent_max_steps": 50, // model turns
@@ -125,10 +133,26 @@ const settings = {
     "language": "en", // translate to/from this language. Supports these language names: https://cloud.google.com/translate/docs/languages
     "render_bot_view": false, // show bot's view in browser at localhost:3000, 3001...
 
+    // Fair play: the bot knows only what a survival player could see. With it on, block and mob searches
+    // find only what is in the bot's line of sight, nothing through walls.
+    // "strict" = every rule on; "off" = stock Mindcraft; "custom" = strict, loosened by fair_play_custom.
+    // Rules and defaults are listed in src/agent/fairplay/policy.js (STRICT_RULES) and docs/fair-play.md.
+    "fair_play": "off",
+    "fair_play_custom": {
+        // "ores_through_walls": true,   // example: ores are found through walls, everything else only in view
+    },
+
     // Allows generated executable code (newAction/executeCode/augments) with host access.
     // Ordinary mining, crafting and building tools work while this is false.
     "allow_insecure_coding": false,
     "allow_vision": false, // allows vision model to interpret screenshots as inputs
+    "building_tools": false, // enable building inspection, explicit block states and non-destructive walking
+    "native_vision": false, // enable native tool image input when vision is allowed
+    "max_context_building_inspections": 2, // full recent building snapshots attached per active tool request (0-20); profiles may override
+    "max_context_images": 4, // maximum recent images per tool conversation (0-8); also controls screenshot retention
+    "vision_image_width": 800, // screenshot width in pixels
+    "vision_image_height": 512, // screenshot height in pixels
+    "vision_image_quality": 85, // JPEG quality (1-100)
     "blocked_actions" : ["!checkBlueprint", "!checkBlueprintLevel", "!getBlueprint", "!getBlueprintLevel"] , // commands to disable and remove from docs. Ex: ["!setMode"]
     "code_timeout_mins": -1, // minutes code is allowed to run. -1 for no timeout
     "relevant_docs_count": 5, // number of relevant code function docs to select for prompting. -1 for all
@@ -154,6 +178,8 @@ const settings = {
     "topography_feed": "bot", // "bot" forwards loaded chunks; "off" disables the feed
     "topography_debug": false,
     "topography_far_line": true,
+    "topography_routing": true, // route far go-to targets over the map (needs cartography_enabled)
+    "topography_handback": {}, // change when a routed trip hands back, e.g. { "lowHealth": 4, "playerNear": null }; null or false turns a check off
     "topography_max_chars": 1200,
     "topography_render_chunks": 16,
     "topography_perception_materials": false,

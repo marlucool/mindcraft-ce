@@ -1,9 +1,10 @@
-import { getBlockId, getItemId } from "../../utils/mcdata.js";
+import { getBlockId, getItemId, normalizeMinecraftName } from "../../utils/mcdata.js";
 import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
 import { topographyList } from './topography.js';
 import settings from '../settings.js';
 import { terrainUnavailableMessage } from '../topography/service.js';
+import { cameraIsFair } from '../fairplay/vision_rule.js';
 
 let suppressNoDomainWarning = true;
 
@@ -26,9 +27,16 @@ function topographyDisabled(agent) {
     return enabled === false;
 }
 
-/** True when a command is hidden for this agent (the map commands while `cartography_enabled` is off). */
+// The camera's commands, hidden while fair play limits sight (fairplay/vision_rule.js).
+const CAMERA_COMMANDS = new Set(['!lookAtPlayer', '!lookAtPosition']);
+
+/**
+ * True when a command is hidden for this agent: the map commands while `cartography_enabled` is off, and the
+ * camera's while fair play limits sight (its pictures show dark places lit).
+ */
 export function isCommandHidden(agent, name) {
     const commandName = name.startsWith('!') ? name : `!${name}`;
+    if (CAMERA_COMMANDS.has(commandName)) return !cameraIsFair(agent?.prompter?.profile, settings);
     return TOPOGRAPHY_COMMANDS.has(commandName) && topographyDisabled(agent);
 }
 
@@ -165,6 +173,7 @@ export function parseCommandMessage(message) {
             case 'BlockName':
             case 'BlockOrItemName':
             case 'ItemName':
+                arg = normalizeMinecraftName(arg);
                 if (arg.endsWith('plank') || arg.endsWith('seed'))
                     arg += 's'; // add 's' to for common mistakes like "oak_plank" or "wheat_seed"
             case 'string':
