@@ -190,3 +190,24 @@ test('additional provider exhaustion messages trigger backup fallback', async ()
         assert.equal(backupCalls, 1);
     }
 });
+
+test('conversation retries after fallback exhaustion before returning a disconnect message', async () => {
+    const primary = {};
+    const prompter = makePrompter(primary);
+    let requests = 0;
+    prompter.profile.conversing = 'chat prompt';
+    prompter.checkCooldown = async () => {};
+    prompter.replaceStrings = async () => 'prepared prompt';
+    prompter._saveLog = async () => {};
+    prompter._sendWithFallback = async () => {
+        requests++;
+        if (requests < 3) throw new AggregateError([new Error('provider unavailable')]);
+        return 'recovered response';
+    };
+    prompter.agent = { name: 'Bot' };
+
+    const result = await prompter.promptConvo([{ role: 'user', content: 'hello' }], true);
+
+    assert.equal(result, 'recovered response');
+    assert.equal(requests, 3);
+});
