@@ -83,7 +83,10 @@ export class UsageMeter {
             const meter=this;
             model[key]=async function(...args) {
                 meter.assertAvailable();
-                const request={recorded:false};
+                // Public methods may delegate to another instrumented method
+                // (for example sendVisionRequest -> sendRequest). Share the active
+                // request context so one API call is not recorded twice.
+                const request=requests.getStore()||{recorded:false};
                 return await requests.run(request,async()=>{
                     const start=meter.now();
                     try {
