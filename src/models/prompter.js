@@ -24,7 +24,9 @@ const PROVIDER_FAILURE_RESPONSES = new Set([
     'my brain disconnected, please try again.',
     'an unexpected error occurred, please try again.',
     'no response received.',
-    'no response from claude.'
+    'no response data.',
+    'no response from claude.',
+    'i thought too hard, sorry, try again.'
 ]);
 
 export class Prompter {
