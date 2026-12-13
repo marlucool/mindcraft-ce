@@ -100,3 +100,22 @@ test('empty required memory summaries are not accepted as successful responses',
         AggregateError
     );
 });
+
+test('model fallback respects adapter-specific outer retry limits', async () => {
+    let primaryCalls = 0;
+    let backupCalls = 0;
+    const primary = {
+        maxPrompterAttempts: 1,
+        async sendRequest() { primaryCalls++; throw new Error('primary unavailable'); }
+    };
+    const backup = {
+        maxPrompterAttempts: 2,
+        async sendRequest() { backupCalls++; return 'backup response'; }
+    };
+
+    const result = await makePrompter(primary, backup)._sendWithFallback([], 'prompt');
+
+    assert.equal(result, 'backup response');
+    assert.equal(primaryCalls, 1);
+    assert.equal(backupCalls, 1);
+});
