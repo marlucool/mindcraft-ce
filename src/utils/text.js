@@ -85,7 +85,6 @@ export function strictFormat(turns) {
     return messages;
 }
 
-
 // A slash that looks similar but cannot start a Minecraft server command.
 const PLAIN_SLASH = '∕';
 
@@ -95,11 +94,11 @@ const PLAIN_SLASH = '∕';
  */
 export function keepChatPiecesPlain(message, limit = 256) {
     if (!(limit > 0)) return message;
-    return message.split('\\n').map(line => {
+    return message.split('\n').map(line => {
         let kept = '';
         for (let i = 0; i < line.length; i += limit) {
-            kept += line.substring(i, i + limit).replace(/^(\\s*)\\//, `$1${PLAIN_SLASH}`);
+            kept += line.substring(i, i + limit).replace(/^(\s*)\//, `$1${PLAIN_SLASH}`);
         }
         return kept;
-    }).join('\\n');
+    }).join('\n');
 }
