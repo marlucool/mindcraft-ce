@@ -237,3 +237,37 @@ test('a forced command waiting on task checks is discarded after chat is cleared
     assert.equal(goalStarts, 0);
     assert.deepEqual(messages, []);
 });
+
+
+test('legacy message handling awaits response delivery failures', async () => {
+    const {agent} = setup();
+    agent.prompter = {promptConvo: async () => 'hello player'};
+    let release;
+    let settled = false;
+    agent.routeResponse = () => new Promise(resolve => { release = resolve; });
+    const pending = agent.handleMessage('Player','hello');
+    pending.finally(() => { settled = true; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof release, 'function');
+    assert.equal(settled, false);
+    release();
+    await pending;
+    assert.equal(settled, true);
+});
+
+test('routeResponse propagates open-chat failures to its async caller', async t => {
+    const oldIsOtherAgent = convoManager.isOtherAgent;
+    const oldInConversation = convoManager.inConversation;
+    t.after(() => {
+        convoManager.isOtherAgent = oldIsOtherAgent;
+        convoManager.inConversation = oldInConversation;
+    });
+    convoManager.isOtherAgent = () => false;
+    convoManager.inConversation = () => false;
+    const agent = new Agent();
+    agent.name = 'TestBot';
+    agent.shut_up = false;
+    agent.openChat = async () => { throw new Error('chat delivery failed'); };
+
+    await assert.rejects(agent.routeResponse('Player','hello'), /chat delivery failed/);
+});

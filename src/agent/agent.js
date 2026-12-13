@@ -353,12 +353,12 @@ export class Agent {
             const user_command_name = containsCommand(message);
             if (user_command_name) {
                 if (!commandExists(user_command_name)) {
-                    this.routeResponse(source, `Command '${user_command_name}' does not exist.`);
+                    await this.routeResponse(source, `Command '${user_command_name}' does not exist.`);
                     return false;
                 }
                 if (['!stop', '!restart', '!clearChat'].includes(user_command_name)) this.agentSystem?.cancelTask();
                 if (user_command_name === '!stop' && !this.agentSystem) this.legacyStopGeneration++;
-                this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
+                await this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
                 if (user_command_name === '!newAction') {
                     // All user-initiated commands are ignored except this one; persist the
                     // preceding request before code generation reads the conversation.
@@ -367,7 +367,7 @@ export class Agent {
                 }
                 let execute_res = await executeCommand(this, message);
                 if (execute_res) 
-                    this.routeResponse(source, execute_res);
+                    await this.routeResponse(source, execute_res);
                 return true;
             }
         }
@@ -440,7 +440,7 @@ export class Agent {
                 this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command_name));
 
                 if (settings.show_command_syntax === "full") {
-                    this.routeResponse(source, res);
+                    await this.routeResponse(source, res);
                 }
                 else if (settings.show_command_syntax === "shortened") {
                     // show only "used !commandname"
@@ -448,13 +448,13 @@ export class Agent {
                     let chat_message = `*used ${command_name.substring(1)}*`;
                     if (pre_message.length > 0)
                         chat_message = `${pre_message}  ${chat_message}`;
-                    this.routeResponse(source, chat_message);
+                    await this.routeResponse(source, chat_message);
                 }
                 else {
                     // no command at all
                     let pre_message = res.substring(0, res.indexOf(command_name)).trim();
                     if (pre_message.trim().length > 0)
-                        this.routeResponse(source, pre_message);
+                        await this.routeResponse(source, pre_message);
                 }
 
                 // Stop this command chain as well as any legacy turn awaiting a reply.
@@ -474,7 +474,7 @@ export class Agent {
             else { // conversation response
                 await this.history.add(this.name, res);
                 await this.history.save();
-                this.routeResponse(source, res);
+                await this.routeResponse(source, res);
                 break;
             }
 
@@ -498,8 +498,8 @@ export class Agent {
             convoManager.sendToBot(to_player, message);
         }
         else {
-            // otherwise, use open chat
-            this.openChat(message);
+            // otherwise, use open chat; propagate transport/translation failures to the caller.
+            await this.openChat(message);
             // note that to_player could be another bot, but if we get here the conversation has ended
         }
     }
