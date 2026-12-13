@@ -32,18 +32,25 @@ export function hasAndyAPIKey() {
     return !!andyAPIKey();
 }
 
-/** Whether a profile or any of its role models selects the Andy API. */
+function usesAndyModel(value) {
+    if (!value) return false;
+    if (typeof value === 'string') return value === 'andy' || value.startsWith('andy/');
+    if (typeof value !== 'object' || Array.isArray(value)) return false;
+    if (value.api === 'andy') return true;
+    return typeof value.model === 'string' && (value.model === 'andy' || value.model.startsWith('andy/'));
+}
+
+/** Whether a profile, backup endpoint, or enabled task-model roster selects Andy. */
 export function usesAndyAPI(profile) {
     if (!profile || typeof profile !== 'object') return false;
     if (profile.api === 'andy') return true;
-    return ['model', 'brain_model', 'task_model', 'rp_model', 'code_model', 'vision_model', 'embedding'].some((name) => {
-        const value = profile[name];
-        if (!value) return false;
-        if (typeof value === 'string') return value === 'andy' || value.startsWith('andy/');
-        if (typeof value !== 'object' || Array.isArray(value)) return false;
-        if (value.api === 'andy') return true;
-        return typeof value.model === 'string' && (value.model === 'andy' || value.model.startsWith('andy/'));
-    });
+    const modelFields = ['model', 'brain_model', 'task_model', 'rp_model', 'code_model',
+        'vision_model', 'embedding', 'backup_model'];
+    if (modelFields.some(name => usesAndyModel(profile[name]))) return true;
+
+    const selection = profile.model_selection;
+    return selection?.enabled === true && Array.isArray(selection.models) &&
+        selection.models.some(entry => usesAndyModel(entry?.model));
 }
 
 /** The one startup warning, or null when Andy has a key or no profile uses it. */
