@@ -825,14 +825,18 @@ export async function pickupNearbyItems(bot, allowDig=false) {
             attempts.set(nearest.id, tries + 1);
             targeted.add(nearest.id);
             try {
-                await cancellable(bot, () => goToGoal(
+                await goToGoal(
                     bot,
                     new GoalPickUp(nearest, approaches.get(nearest.id)),
                     {
                         allowDigging: tries > 0 && allowDig,
                         allowScaffolding: false,
+                        // Keep both A* searches short enough that the pickup
+                        // action's overall deadline remains meaningful.
+                        pathfindTimeoutMs: 750,
+                        navigationTimeoutMs: 3000,
                     }
-                ), 3000, () => bot.pathfinder.setGoal(null));
+                );
                 await new Promise(resolve => setTimeout(resolve, 400));
                 if (bot.entities[nearest.id]) {
                     approaches.set(nearest.id, bot.entity.position.floored());
@@ -1656,7 +1660,7 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
      * Optional movementOptions can forbid digging or scaffold placement for tightly bounded moves.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {pf.goals.Goal} goal, the goal to navigate to.
-     * @param {{allowDigging?: boolean, allowScaffolding?: boolean, allowDoorInteraction?: boolean}} movementOptions
+     * @param {{allowDigging?: boolean, allowScaffolding?: boolean, allowDoorInteraction?: boolean, pathfindTimeoutMs?: number, navigationTimeoutMs?: number}} movementOptions
      **/
 
     if (bot.interrupt_code) return false;
@@ -1698,7 +1702,10 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
     );
 
     let final_movements = nonDestructiveMovements;
-    const pathfind_timeout = 3000;
+    const requestedPathfindTimeout = Number(movementOptions.pathfindTimeoutMs);
+    const pathfind_timeout = Number.isFinite(requestedPathfindTimeout) && requestedPathfindTimeout > 0
+        ? Math.min(requestedPathfindTimeout, 10000)
+        : 3000;
     const nonDestructivePath = await searchPath(bot, nonDestructiveMovements, goal, pathfind_timeout);
     assertActionOwner(bot);
     if (bot.interrupt_code) return false;
@@ -1757,7 +1764,13 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
 
     bot.pathfinder.setMovements(final_movements);
     try {
-        await bot.pathfinder.goto(goal);
+        const navigationTimeout = Number(movementOptions.navigationTimeoutMs);
+        if (Number.isFinite(navigationTimeout) && navigationTimeout > 0) {
+            await cancellable(bot, () => bot.pathfinder.goto(goal), navigationTimeout,
+                () => bot.pathfinder.setGoal(null));
+        } else {
+            await bot.pathfinder.goto(goal);
+        }
         assertActionOwner(bot);
         stopDoorInterval(bot, doorCheckInterval);
         return true;
