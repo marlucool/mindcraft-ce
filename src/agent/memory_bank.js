@@ -28,7 +28,8 @@ export class MemoryBank {
 			y,
 			z,
 			lastVisitTs: Date.now(),
-			visitCount: (previous?.visitCount ?? 0) + 1
+			visitCount: (previous?.visitCount ?? 0) + 1,
+			visited: true
 		};
 		this.routePlaces.set(name, place);
 		return place;
@@ -68,7 +69,8 @@ export class MemoryBank {
 					y: place.y,
 					z: place.z,
 					lastVisitTs: Number.isFinite(place.lastVisitTs) ? place.lastVisitTs : 0,
-					visitCount: Number.isInteger(place.visitCount) && place.visitCount > 0 ? place.visitCount : 1
+					visitCount: Number.isInteger(place.visitCount) && place.visitCount > 0 ? place.visitCount : 1,
+					visited: true
 				});
 			}
 		}

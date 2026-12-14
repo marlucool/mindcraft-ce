@@ -103,7 +103,27 @@ export class Andy {
         this.rateLimitNotified = true;
     }
 
-    async sendRequest(turns, systemMessage) {
+    async wait(delayMs, signal) {
+        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' });
+        return await new Promise((resolve, reject) => {
+            let timer;
+            const cleanup = () => signal?.removeEventListener('abort', abort);
+            const finish = () => { cleanup(); resolve(); };
+            const abort = () => {
+                clearTimeout(timer);
+                cleanup();
+                reject(signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' }));
+            };
+            timer = setTimeout(finish, delayMs);
+            signal?.addEventListener('abort', abort, { once: true });
+            if (signal?.aborted) abort();
+        });
+    }
+
+    async sendRequest(turns, systemMessage, imageBuffer = null, requestOptions = {}) {
+        const signal = imageBuffer && typeof imageBuffer.addEventListener === 'function'
+            && typeof imageBuffer.aborted === 'boolean' ? imageBuffer : requestOptions?.signal;
+        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' });
         let model = this.model_name || 'auto';
         let messages = [{ role: 'system', content: systemMessage }].concat(strictFormat(turns));
 
@@ -112,6 +132,7 @@ export class Andy {
         let finalRes = null;
 
         while (attempt < maxAttempts) {
+            if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' });
             attempt++;
             console.log(`Awaiting Andy API response... (model: ${model}, attempt: ${attempt})`);
             let res;
@@ -121,16 +142,27 @@ export class Andy {
                     messages,
                     stream: false,
                     ...(this.params || {})
-                });
+                }, { signal });
+                if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' });
                 if (data?.choices?.[0]?.message?.content) {
                     res = data.choices[0].message.content;
                 } else {
                     res = 'No response data.';
                 }
-            } catch (err) {
+            } catch (caught) {
+                const err = caught instanceof Error
+                    ? caught
+                    : Object.assign(new Error(String(caught ?? 'Unknown Andy API error')), {
+                        cause: caught,
+                        status: caught?.status,
+                        code: caught?.code,
+                        serverMessage: caught?.serverMessage
+                    });
+                if (signal?.aborted) throw signal.reason ?? err;
+                if (String(err.code || '').startsWith('budget_')) throw err;
                 if (err.message.toLowerCase().includes('context length') && turns.length > 1) {
                     console.log('Context length exceeded, trying again with shorter context.');
-                    return await this.sendRequest(turns.slice(1), systemMessage);
+                    return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer, requestOptions);
                 }
                 console.log(err);
                 this.noteRateLimit(err);
@@ -138,7 +170,7 @@ export class Andy {
                 if (retryable && attempt < maxAttempts) {
                     const delayMs = Math.min(1000 * 2 ** (attempt - 1), 10000);
                     console.log(`Andy API request failed (${err.status ?? 'network error'}), retrying in ${delayMs}ms...`);
-                    await new Promise(resolve => setTimeout(resolve, delayMs));
+                    await this.wait(delayMs, signal);
                     continue;
                 }
                 res = 'My brain disconnected, try again.';
@@ -161,7 +193,10 @@ export class Andy {
         return finalRes;
     }
     
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, requestOptions = {}) {
+        const signal = requestOptions && typeof requestOptions.addEventListener === 'function'
+            ? requestOptions : requestOptions?.signal;
+        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy vision request cancelled'), { name: 'AbortError' });
         const payloadMessages = [
             { role: 'system', content: systemMessage },
             ...strictFormat(messages),
@@ -184,7 +219,8 @@ export class Andy {
             messages: payloadMessages,
             stream: false,
             ...(this.params || {})
-        });
+        }, { signal });
+        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy vision request cancelled'), { name: 'AbortError' });
 
         const content = data?.choices?.[0]?.message?.content;
 

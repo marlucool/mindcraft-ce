@@ -2631,12 +2631,38 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
         return false;
     }
 
+    if (seedType?.endsWith('seed') && !seedType.endsWith('seeds')) seedType += 's';
+    const cropNames = {
+        wheat_seeds: 'wheat',
+        beetroot_seeds: 'beetroots',
+        melon_seeds: 'melon_stem',
+        pumpkin_seeds: 'pumpkin_stem',
+        carrots: 'carrots',
+        potatoes: 'potatoes',
+        nether_wart: 'nether_wart',
+        torchflower_seeds: 'torchflower_crop',
+        pitcher_pod: 'pitcher_crop'
+    };
+    const expectedCrop = seedType ? cropNames[seedType] : null;
+    if (seedType && !expectedCrop) {
+        log(bot, `Unsupported farmland seed type: ${seedType}.`);
+        return false;
+    }
+
     const abovePos = pos.offset(0, 1, 0);
     let above = bot.blockAt(abovePos);
     if (!above || above.name !== 'air') {
         if (block.name === 'farmland') {
-            log(bot, `Land is already farmed with ${above?.name ?? 'an unloaded block'}.`);
-            return true;
+            if (!seedType) {
+                log(bot, `Land is already farmed with ${above?.name ?? 'an unloaded block'}.`);
+                return true;
+            }
+            if (above && above.name === expectedCrop) {
+                log(bot, `Land is already planted with ${seedType}.`);
+                return true;
+            }
+            log(bot, `Land is already occupied by ${above?.name ?? 'an unloaded block'}, not the requested ${seedType}.`);
+            return false;
         }
         const broken = await breakBlockAt(bot, x, y+1, z);
         if (!broken) {
@@ -2687,25 +2713,13 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
     }
 
     if (seedType) {
-        if (seedType.endsWith('seed') && !seedType.endsWith('seeds')) seedType += 's';
+        // seedType was normalized before checking the existing crop.
         if (!await equip(bot, seedType)) {
             log(bot, `No ${seedType} to plant.`);
             return false;
         }
 
         await bot.activateBlock(block);
-        const cropNames = {
-            wheat_seeds: 'wheat',
-            beetroot_seeds: 'beetroots',
-            melon_seeds: 'melon_stem',
-            pumpkin_seeds: 'pumpkin_stem',
-            carrots: 'carrots',
-            potatoes: 'potatoes',
-            nether_wart: 'nether_wart',
-            torchflower_seeds: 'torchflower_crop',
-            pitcher_pod: 'pitcher_crop'
-        };
-        const expectedCrop = cropNames[seedType];
         const crop = await waitForBlock(
             abovePos,
             name => expectedCrop ? name === expectedCrop : name !== 'air'

@@ -475,6 +475,14 @@ function handBack(trip, status, code, why, extra = '') {
 
 function logTrip(trip, text) {
     try { routeMemory(trip.agent)?.logExperience?.(text); } catch { /* experience logging never breaks travel */ }
+    try {
+        const saving = trip.agent.history?.save?.();
+        if (saving && typeof saving.catch === 'function') {
+            void saving.catch(error => console.warn('[route] could not persist route memory:', error?.message || error));
+        }
+    } catch (error) {
+        console.warn('[route] could not persist route memory:', error?.message || error);
+    }
 }
 
 // ---- stuck recovery ----

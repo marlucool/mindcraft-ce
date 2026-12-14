@@ -167,7 +167,7 @@ export class SelfPrompter {
         this.cancelCooldown();
         // A command executed by the active self-prompt turn must request the stop,
         // not wait for the loop that is currently awaiting that same command.
-        if (selfPromptTurn.getStore() === this || this.agent.agentSystem?.processing === true) return;
+        if (selfPromptTurn.getStore() === this) return;
         while (this.loop_active && this.loopGeneration === loopGeneration) {
             await new Promise(resolve => setTimeout(resolve, 25));
         }

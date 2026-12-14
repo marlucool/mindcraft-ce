@@ -324,3 +324,15 @@ test('startLoop resets loop_active and interrupt if handleMessage rejects', asyn
     assert.equal(prompter.loop_active, false);
     assert.equal(prompter.interrupt, false);
 });
+
+
+test('stopLoop clears its interrupt when AgentSystem is processing but no self-prompt loop owns it', async () => {
+    const agent = createAgent({ agentSystem: { processing: true } });
+    const prompter = new SelfPrompter(agent);
+
+    await prompter.stopLoop();
+
+    assert.equal(prompter.loop_active, false);
+    assert.equal(prompter.interrupt, false);
+    assert.equal(prompter.shouldInterrupt(true), false);
+});

@@ -44,3 +44,32 @@ test('a seed that does not take is a failure, said so', async () => {
     assert.equal(await tillAndSow(bot, 1, 63, 2, 'wheat_seeds'), false);
     assert.match(bot.output, /Could not plant wheat_seeds/);
 });
+
+
+test('an already planted matching crop is accepted without clicking it again', async () => {
+    const { bot, world } = survivalBot();
+    world.set('1,63,2', 'farmland');
+    world.set('1,64,2', 'wheat');
+
+    assert.equal(await tillAndSow(bot, 1, 63, 2, 'wheat_seeds'), true);
+    assert.equal(world.get('1,64,2'), 'wheat');
+});
+
+test('an existing different crop is not reported as the requested seed', async () => {
+    const { bot, world } = survivalBot();
+    world.set('1,63,2', 'farmland');
+    world.set('1,64,2', 'wheat');
+
+    assert.equal(await tillAndSow(bot, 1, 63, 2, 'potatoes'), false);
+    assert.match(bot.output, /not the requested potatoes/);
+    assert.equal(world.get('1,64,2'), 'wheat');
+});
+
+test('unknown survival seed types fail before activating farmland', async () => {
+    const { bot, world } = survivalBot();
+    world.set('1,63,2', 'farmland');
+
+    assert.equal(await tillAndSow(bot, 1, 63, 2, 'diamond'), false);
+    assert.match(bot.output, /Unsupported farmland seed type/);
+    assert.equal(world.get('1,64,2'), undefined);
+});
