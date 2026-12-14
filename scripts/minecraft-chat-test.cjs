@@ -21,14 +21,24 @@ const presets = {
 function readArg(name) {
   const prefix = '--' + name + '=';
   const inline = process.argv.find(arg => arg.startsWith(prefix));
-  if (inline) return inline.slice(prefix.length);
+  if (inline !== undefined) {
+    const value = inline.slice(prefix.length);
+    return value.trim() ? value : null;
+  }
   const index = process.argv.indexOf('--' + name);
-  return index >= 0 ? process.argv[index + 1] : undefined;
+  if (index < 0) return undefined;
+  const value = process.argv[index + 1];
+  return value && !value.startsWith('--') ? value : null;
 }
 
-const presetName = readArg('preset') || 'findvillage';
+const presetValue = readArg('preset');
 const customMessage = readArg('message');
-const messages = customMessage
+if (presetValue === null || customMessage === null) {
+  console.error('Missing value for --preset or --message.');
+  process.exit(2);
+}
+const presetName = presetValue || 'findvillage';
+const messages = customMessage !== undefined
   ? [customMessage]
   : (Object.hasOwn(presets, presetName) ? presets[presetName] : undefined);
 if (!messages || messages.some(message => typeof message !== 'string' || !message.trim())) {
@@ -37,7 +47,7 @@ if (!messages || messages.some(message => typeof message !== 'string' || !messag
 }
 
 const host = process.env.MINECRAFT_HOST || '127.0.0.1';
-const port = Number.parseInt(process.env.MINECRAFT_PORT || '25566', 10);
+const port = Number(process.env.MINECRAFT_PORT || '25566');
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   console.error('MINECRAFT_PORT must be an integer from 1 to 65535.');
   process.exit(2);
@@ -48,11 +58,12 @@ if (port === 25565 && process.env.ALLOW_PRODUCTION_PORT !== '1') {
 }
 
 const username = process.env.MINECRAFT_TEST_USERNAME || 'ChatTest';
-const intervalMs = Number.parseInt(process.env.MESSAGE_INTERVAL_MS || '15000', 10);
-const timeoutMs = Number.parseInt(process.env.TEST_TIMEOUT_MS || '120000', 10);
-if (!Number.isInteger(intervalMs) || intervalMs < 1000 ||
-    !Number.isInteger(timeoutMs) || timeoutMs < 5000) {
-  console.error('MESSAGE_INTERVAL_MS must be >=1000 and TEST_TIMEOUT_MS must be >=5000.');
+const intervalMs = Number(process.env.MESSAGE_INTERVAL_MS || '15000');
+const timeoutMs = Number(process.env.TEST_TIMEOUT_MS || '120000');
+const MAX_TIMER_MS = 2147483647;
+if (!Number.isInteger(intervalMs) || intervalMs < 1000 || intervalMs > MAX_TIMER_MS ||
+    !Number.isInteger(timeoutMs) || timeoutMs < 5000 || timeoutMs > MAX_TIMER_MS) {
+  console.error('MESSAGE_INTERVAL_MS must be between 1000 and 2147483647, and TEST_TIMEOUT_MS must be between 5000 and 2147483647.');
   process.exit(2);
 }
 
@@ -95,7 +106,7 @@ bot.once('spawn', () => {
 bot.on('message', message => console.log('[SERVER] ' + message.toString()));
 bot.once('end', () => {
   console.log('Test driver disconnected.');
-  if (!finished) finish(0);
+  if (!finished) finish(1);
 });
 bot.once('error', error => {
   console.error('Test driver error:', error.message);
