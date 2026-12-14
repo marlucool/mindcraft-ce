@@ -820,8 +820,8 @@ export async function pickupNearbyItems(bot, allowDig=false) {
         const approaches = new Map();
         while (Date.now() < deadline && !bot.interrupt_code) {
             assertActionOwner(bot);
-            const nearest = bot.nearestEntity(entity => entity.name === 'item' &&
-                bot.entity.position.distanceTo(entity.position) < 8 && (attempts.get(entity.id) || 0) < 2);
+            const nearest = world.getNearestEntityWhere(bot, entity => entity.name === 'item' &&
+                (attempts.get(entity.id) || 0) < 2, 8);
             if (!nearest) break;
             const tries = attempts.get(nearest.id) || 0;
             attempts.set(nearest.id, tries + 1);
@@ -1484,8 +1484,7 @@ export function findPlayerName(bot, username) {
 }
 
 function findPlayerEntity(bot, username) {
-    const name = findPlayerName(bot, username);
-    return name === null ? null : (bot.players[name]?.entity ?? null);
+    return world.getPlayerEntity(bot, username);
 }
 
 function inventoryCount(bot, itemName) {
@@ -2692,7 +2691,7 @@ export async function activateNearestBlock(bot, type) {
  */
 async function findAndGoToVillager(bot, id) {
     id = id+"";
-    const entity = bot.entities[id];
+    const entity = world.getNearbyEntities(bot, Infinity).find(candidate => String(candidate.id) === id);
     
     if (!entity) {
         log(bot, `Cannot find villager with id ${id}`);
