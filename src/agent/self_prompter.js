@@ -168,6 +168,13 @@ export class SelfPrompter {
         // A command executed by the active self-prompt turn must request the stop,
         // not wait for the loop that is currently awaiting that same command.
         if (selfPromptTurn.getStore() === this) return;
+        // AgentSystem can itself be awaiting an action which called stopLoop. Do not
+        // wait on a self-prompt turn queued behind that same AgentSystem operation.
+        // When no loop owns cleanup, however, clear the interrupt here.
+        if (this.agent.agentSystem?.processing === true) {
+            if (!this.loop_active && generation === this.operationGeneration) this.interrupt = false;
+            return;
+        }
         while (this.loop_active && this.loopGeneration === loopGeneration) {
             await new Promise(resolve => setTimeout(resolve, 25));
         }

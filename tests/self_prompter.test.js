@@ -336,3 +336,31 @@ test('stopLoop clears its interrupt when AgentSystem is processing but no self-p
     assert.equal(prompter.interrupt, false);
     assert.equal(prompter.shouldInterrupt(true), false);
 });
+
+
+test('stopLoop during AgentSystem processing yields to the active loop and lets its finally clear interrupt', async () => {
+    let releaseTurn;
+    const turn = new Promise(resolve => { releaseTurn = resolve; });
+    const agent = createAgent({
+        agentSystem: { processing: true },
+        handleMessage: async (_source, _message, _maxResponses, shouldContinue) => {
+            await turn;
+            return shouldContinue?.() ?? false;
+        }
+    });
+    const prompter = new SelfPrompter(agent);
+
+    prompter.start('collect oak logs');
+    await Promise.resolve();
+    assert.equal(prompter.loop_active, true);
+
+    // This must not wait for the loop while the enclosing AgentSystem turn is active.
+    await prompter.stopLoop();
+    assert.equal(prompter.interrupt, true);
+
+    releaseTurn();
+    for (let i = 0; i < 10 && prompter.loop_active; i++) await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(prompter.loop_active, false);
+    assert.equal(prompter.interrupt, false);
+});
