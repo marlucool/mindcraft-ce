@@ -34,9 +34,11 @@ export class History {
         // If compaction is over the configured limit (including during a persistent
         // archive failure), keep the model prompt bounded without deleting any stored
         // turns. The full transcript remains in this.turns and memory.json.
-        const maxMessages = Number.isInteger(this.max_messages) && this.max_messages > 0
-            ? this.max_messages : this.turns.length;
-        if (maxMessages > 0 && this.turns.length >= maxMessages) {
+        if (!Number.isInteger(this.max_messages) || this.max_messages <= 0) {
+            return JSON.parse(JSON.stringify(this.turns));
+        }
+        const maxMessages = this.max_messages;
+        if (this.turns.length >= maxMessages) {
             const keep = Math.max(1, maxMessages - 1);
             const recent = keep > 0 ? this.turns.slice(-keep) : [];
             return JSON.parse(JSON.stringify([
