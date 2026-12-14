@@ -796,16 +796,10 @@ export async function pickupNearbyItems(bot, allowDig=false) {
      * await skills.pickupNearbyItems(bot);
      **/
     const previous = bot.pathfinder.movements;
-    // The first try for each item only walks: no digging, no placing. Most drops lie within a step or two,
-    // and changing the world to fetch one (a block placed to climb onto a ledge, a hole dug under it) is
-    // work nobody asked for. The second try may dig and place, and only when the caller allows it.
-    const walking = new pf.Movements(bot);
-    walking.canDig = false;
-    walking.scafoldingBlocks = [];
-    walking.allow1by1towers = false;
-    const digging = new pf.Movements(bot);
-    digging.canDig = true;
-    digging.allow1by1towers = false;
+    // Every attempt goes through goToGoal's non-destructive-first search. The
+    // second attempt may dig only when the caller allows it and the fresh safe
+    // A* search definitively returns noPath; timeouts and missing search APIs
+    // stay on the no-dig/no-scaffold profile. Scaffolding is never needed here.
     let pickedUp = 0;
     const targeted = new Set();
     const collectedByBot = new Set();
@@ -833,10 +827,15 @@ export async function pickupNearbyItems(bot, allowDig=false) {
             const tries = attempts.get(nearest.id) || 0;
             attempts.set(nearest.id, tries + 1);
             targeted.add(nearest.id);
-            bot.pathfinder.setMovements(tries > 0 && allowDig ? digging : walking);
             try {
-                await cancellable(bot, () => bot.pathfinder.goto(new GoalPickUp(nearest, approaches.get(nearest.id))),
-                    3000, () => bot.pathfinder.setGoal(null));
+                await cancellable(bot, () => goToGoal(
+                    bot,
+                    new GoalPickUp(nearest, approaches.get(nearest.id)),
+                    {
+                        allowDigging: tries > 0 && allowDig,
+                        allowScaffolding: false,
+                    }
+                ), 3000, () => bot.pathfinder.setGoal(null));
                 await new Promise(resolve => setTimeout(resolve, 400));
                 if (bot.entities[nearest.id]) {
                     approaches.set(nearest.id, bot.entity.position.floored());
