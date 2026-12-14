@@ -78,9 +78,19 @@ export function protectUnharvestableBlocks(bot, movements, { allowBoundedHandDig
         if (!Number.isInteger(block?.id)) continue;
         const requiredTools = Object.keys(block.harvestTools ?? {}).map(Number);
         if (requiredTools.length === 0) continue;
-        const digTimeBlock = { ...block, type: block.id, metadata: 0, position: new Vec3(0, 0, 0) };
+        let digTimeBlock = null;
+        if (allowBoundedHandDigging && typeof bot.digTime === 'function') {
+            // blockAt returns a real prismarine Block instance; its constructor exposes
+            // fromStateId so digTime receives the same object contract as bot.dig().
+            const sample = bot.blockAt?.(bot.entity?.position?.floored?.());
+            const Block = sample?.constructor;
+            const stateId = Number.isSafeInteger(block.defaultState) ? block.defaultState : block.minStateId;
+            if (typeof Block?.fromStateId === 'function' && Number.isSafeInteger(stateId)) {
+                digTimeBlock = Block.fromStateId(stateId, sample.biome?.id ?? 0);
+            }
+        }
         if (!requiredTools.some(toolId => availableTools.has(toolId)) &&
-            !(allowBoundedHandDigging && canContinuePathDig(bot, digTimeBlock, 15000))) {
+            !(allowBoundedHandDigging && digTimeBlock && canContinuePathDig(bot, digTimeBlock, 15000))) {
             movements.blocksCantBreak.add(block.id);
         }
     }
