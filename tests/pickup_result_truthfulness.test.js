@@ -32,6 +32,9 @@ function fakeBot() {
             movements: null,
             setMovements(movements) { this.movements = movements; },
             setGoal() {},
+            getPathFromTo(movements) {
+                return [{result: {status: 'success', path: [], movements}}][Symbol.iterator]();
+            },
             async goto() {},
         },
         blockAt() { return null; },
