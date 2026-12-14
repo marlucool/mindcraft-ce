@@ -70,7 +70,13 @@ test('mining enables digging and carried safe scaffolds only when fallback is re
 });
 
 
-function miningNavigationBot(statuses, items = [], previousMovements = {name: 'previous'}) {
+function miningNavigationBot(statuses, items = [], previousMovements = {
+    name: 'previous',
+    canDig: true,
+    allowParkour: true,
+    allow1by1towers: true,
+    scafoldingBlocks: [registry.itemsByName.dirt.id],
+}) {
     const bot = new EventEmitter();
     const searched = [];
     const usedMovements = [];
