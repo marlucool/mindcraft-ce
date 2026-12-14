@@ -9,7 +9,9 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { selectAPI, createModel } from './_model_map.js';
-import { sendToolRequest, supportsNativeTools } from './_tool_request.js';
+import { sendToolRequest, supportsNativeTools, compactBuildingInspections } from './_tool_request.js';
+import { visionSettings } from '../agent/vision/vision_settings.js';
+import { layoutPrompt, freshParts, withFresh as appendFresh } from './prompt_layout.js';
 import { getToolDefinitions } from '../agent/commands/tool_registry.js';
 import { responseFormatSchema } from './_response_format.js';
 import { narrationInstructions, narrationConfig } from '../agent/narration.js';
@@ -18,6 +20,9 @@ import { fetchPerception, pushPosition, isOverworld } from '../agent/topography/
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Native-tool prompts always supply live stats and inventory in their fresh message.
+const TOOL_STATE = ['$STATS', '$INVENTORY'];
 
 const PROVIDER_FAILURE_RESPONSES = new Set([
     'my brain disconnected, try again.',
@@ -385,6 +390,18 @@ export class Prompter {
         return prompt;
     }
 
+    // Keep stable instructions in the system prompt and move changing state into a fresh turn.
+    async layoutRequest(template, messages, examples = null, { keep = [] } = {}) {
+        const { system, fresh } = layoutPrompt(template, { keep });
+        return { system: await this.replaceStrings(system, messages, examples), fresh };
+    }
+
+    // Fill the template's changing sections at request time, only reading world state once spawned.
+    withFresh(messages, parts, examples = null) {
+        const inWorld = Boolean(this.agent.bot?.entity?.position && this.agent.bot?.inventory);
+        return appendFresh(messages, parts, part => this.replaceStrings(part, messages, examples), { inWorld });
+    }
+
     async checkCooldown() {
         let elapsed = Date.now() - this.last_prompt_time;
         if (elapsed < this.cooldown && this.cooldown > 0) {
@@ -454,13 +471,28 @@ export class Prompter {
         const key = templates[source];
         if (!key) throw new Error(`Unknown request source: ${source}`);
         const examples = this.use_tools ? {createExampleMessage: () => Promise.resolve('Use the native function interface, not inline !commands.')} : this.convo_examples;
-        let prompt = await this.replaceStrings(this.profile[key] || '', messages, examples);
-        if (source === 'brain') prompt += '\nExact Task tool names available for grants (omit tools to grant the normal set): ' +
-            getToolDefinitions(this.agent).map(t => t.function.name).join(', ');
+        const model = source === 'brain' ? this.brain_model : source === 'rp' ? this.rp_model : this.chat_model;
+        // Examples are static for this native-tool request, so keep that one section in the system prompt.
+        const layout = await this.layoutRequest(this.profile[key] || '', messages, examples,
+            { keep: this.use_tools ? ['$EXAMPLES'] : [] });
+        let prompt = layout.system;
+        if (source === 'brain') {
+            const taskTools = getToolDefinitions(this.agent);
+            prompt += '\nExact Task tool names available for grants (omit tools to grant the normal set): ' +
+                taskTools.map(t => t.function.name).join(', ');
+            if (taskTools.some(t => ['observePosition', 'observeFrom', 'observePlayer'].includes(t.function.name))) {
+                const visualNames = new Set(['observePosition', 'observeFrom', 'observePlayer']);
+                prompt += '\nAvailable Task vision tool descriptions: ' + JSON.stringify(
+                    taskTools.filter(t => visualNames.has(t.function.name)).map(t => ({
+                        name: t.function.name, description: t.function.description
+                    }))
+                );
+            }
+        }
         if (source === 'brain' && this.model_selection.enabled) prompt += '\nTask model choices: ' + JSON.stringify(
             (this.model_selection.models || []).filter(m => m.enabled !== false).map(m => ({id:m.id,notes:m.notes,scores:m.scores})));
-        return await this.requestTools(messages, prompt, tools, response_format,
-            source === 'brain' ? this.brain_model : source === 'rp' ? this.rp_model : this.chat_model, source);
+        return await this.requestTools(messages, prompt, tools, response_format, model, source,
+            { fresh: layout.fresh, examples });
     }
 
     selectTaskModel(id) {
@@ -476,14 +508,11 @@ export class Prompter {
         return this.task_models.get(id);
     }
 
-    async requestTools(messages, prompt, tools = [], response_format = null, model = this.chat_model, role = 'task') {
+    async requestTools(messages, prompt, tools = [], response_format = null, model = this.chat_model, role = 'task',
+        { fresh = [], examples = null } = {}) {
         const epoch = this.cancelEpoch, roleEpoch = this.roleEpochs.get(role) || 0;
         await this.checkCooldown();
-        let requestMessages = messages;
-        if (this.agent.bot?.entity?.position && this.agent.bot?.inventory) {
-            const state = await this.replaceStrings('CURRENT STATE (fresh, takes precedence over older observations):\n$STATS\n$INVENTORY', []);
-            requestMessages = [...messages, {role:'user',content:state}];
-        }
+        const requestMessages = await this.withFresh(messages, freshParts(fresh, TOOL_STATE), examples);
         if (epoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) throw new Error('Request cancelled');
         const seconds = this.profile.request_timeout_seconds ?? settings.request_timeout_seconds ?? 120;
         if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('request_timeout_seconds must be positive');
@@ -498,6 +527,7 @@ export class Prompter {
             candidates.push({model: this.backup_model, name: 'backup model'});
         }
         const errors = [];
+        const vision = visionSettings(this.profile, settings);
         try {
             for (const candidate of candidates) {
                 if (!supportsNativeTools(candidate.model)) {
@@ -513,7 +543,7 @@ export class Prompter {
                     let abort;
                     try {
                         const response = await this.usage.run(role, () => Promise.race([
-                            sendToolRequest(candidate.model, requestMessages, prompt, tools, response_format, {signal,role}),
+                            sendToolRequest(candidate.model, requestMessages, prompt, tools, response_format, { signal, role, nativeVision: vision.nativeVision, buildingTools: vision.buildingTools, maxContextImages: vision.maxContextImages, maxContextBuildingInspections: vision.maxContextBuildingInspections }),
                             new Promise((_, reject) => {
                                 abort = () => reject(signal.reason);
                                 signal.addEventListener('abort', abort, {once:true});
@@ -553,7 +583,10 @@ export class Prompter {
         } finally {
             this.pendingControllers.delete(controller);
         }
-        await this._saveLog(prompt, messages, JSON.stringify({ text, calls }), 'tools');
+        const logMessages = vision.buildingTools
+            ? compactBuildingInspections(structuredClone(messages), 0, { summaries: true })
+            : messages;
+        await this._saveLog(prompt, logMessages, JSON.stringify({ text, calls }), 'tools');
         return [stripThinking(text), calls];
     }
 
@@ -583,18 +616,18 @@ export class Prompter {
                 return '';
             }
 
-            let prompt = this.profile.conversing;
-            prompt = await this.replaceStrings(prompt, messages, this.convo_examples);
+            const layout = await this.layoutRequest(this.profile.conversing, messages, this.convo_examples);
+            const requestMessages = await this.withFresh(messages, layout.fresh, this.convo_examples);
             let generation;
 
             try {
-                generation = await this._sendWithFallback(messages, prompt, this.chat_model, 'conversation', () => !superseded());
+                generation = await this._sendWithFallback(requestMessages, layout.system, this.chat_model, 'conversation', () => !superseded());
                 if (typeof generation !== 'string') {
                     console.error('Error: Generated response is not a string', generation);
                     throw new Error('Generated response is not a string');
                 }
                 console.log("Generated response:", generation);
-                await this._saveLog(prompt, messages, generation, 'conversation');
+                await this._saveLog(layout.system, requestMessages, generation, 'conversation');
 
             } catch (error) {
                 console.error('Error during message generation or file writing:', error);
@@ -637,10 +670,10 @@ export class Prompter {
         this.awaiting_coding = true;
         try {
             await this.checkCooldown();
-            let prompt = this.profile.coding;
-            prompt = await this.replaceStrings(prompt, messages, this.coding_examples);
-            const resp = await this._sendWithFallback(messages, prompt, this.code_model, 'coding');
-            await this._saveLog(prompt, messages, resp, 'coding');
+            const layout = await this.layoutRequest(this.profile.coding, messages, this.coding_examples);
+            const requestMessages = await this.withFresh(messages, layout.fresh, this.coding_examples);
+            const resp = await this._sendWithFallback(requestMessages, layout.system, this.code_model, 'coding');
+            await this._saveLog(layout.system, requestMessages, resp, 'coding');
             return resp;
         } finally {
             // Prompt preparation, quota checks, provider calls and logging can all fail.
