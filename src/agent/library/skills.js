@@ -2511,10 +2511,9 @@ export async function goToBed(bot) {
         sleep.cancelled = true;
         // A rejected newer request must not displace an older request's pending
         // cleanup. With no previous owner, retain this token for a late ack.
-        if (latestSleeps.get(bot) !== sleep) {
-            if (previousSleep || latestSleeps.has(bot)) return;
-            latestSleeps.set(bot, sleep);
-        }
+        const currentOwner = latestSleeps.get(bot);
+        if (currentOwner && currentOwner !== sleep) return;
+        if (!currentOwner) latestSleeps.set(bot, sleep);
         if (bot.isSleeping) {
             if (!sleep.wakePromise) {
                 sleep.wakePromise = Promise.resolve(bot.wake())
@@ -2537,7 +2536,8 @@ export async function goToBed(bot) {
         // Let a newer bot.sleep() continuation claim the acknowledged sleep before
         // considering whether this cancelled token should wake it.
         setImmediate(() => {
-            if (latestSleeps.get(bot) === sleep && bot.isSleeping) getUp();
+            const currentOwner = latestSleeps.get(bot);
+            if ((!currentOwner || currentOwner === sleep) && bot.isSleeping) getUp();
         });
     };
     bot.on?.('sleep', sleep.onSleep);
