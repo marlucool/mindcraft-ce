@@ -86,9 +86,20 @@ export function getNearestFreeSpace(bot, width=1, distance=8, depth=width, clear
                         break;
                     }
                     // Negative-offset cells are intentionally excavated, but they
-                    // still must not intersect the bot's own collision volume.
-                    if (relativeY < 0) continue;
-                    if (!EMPTY_BUILD_CELLS.has(bot.blockAt(volumeCell)?.name)) {
+                    // must be diggable. In particular, bedrock must never be selected
+                    // as the floor of a basement/shelter that has to excavate below grade.
+                    const volumeBlock = bot.blockAt(volumeCell);
+                    if (relativeY < 0) {
+                        if (!volumeBlock || volumeBlock.diggable !== true ||
+                            volumeBlock.name === 'bedrock' ||
+                            (typeof bot.digTime === 'function' &&
+                                (!Number.isFinite(bot.digTime(volumeBlock)) || bot.digTime(volumeBlock) > 15000))) {
+                            suitable = false;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (!EMPTY_BUILD_CELLS.has(volumeBlock?.name)) {
                         suitable = false;
                         break;
                     }
