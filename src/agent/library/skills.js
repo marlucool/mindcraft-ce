@@ -2486,7 +2486,7 @@ export async function goToBed(bot) {
     // that pending wake registered until the acknowledgement arrives or its bounded
     // expiry passes. A newer request takes ownership only after bot.sleep resolves.
     const previousSleep = latestSleeps.get(bot);
-    const sleep = { cancelled: false, accepted: false, pending: false, cleanupTimer: null, onSleep: null };
+    const sleep = { cancelled: false, accepted: false, pending: false, superseded: false, cleanupTimer: null, onSleep: null, wakePromise: null };
     const retireSleep = token => {
         if (!token) return;
         clearTimeout(token.cleanupTimer);
@@ -2506,9 +2506,15 @@ export async function goToBed(bot) {
             latestSleeps.set(bot, sleep);
         }
         if (bot.isSleeping) {
-            removeSleep(sleep);
-            Promise.resolve(bot.wake()).catch(err => console.warn('Getting out of bed:', err.message));
-            return;
+            if (!sleep.wakePromise) {
+                sleep.wakePromise = Promise.resolve(bot.wake())
+                    .catch(err => console.warn('Getting out of bed:', err.message))
+                    .finally(() => {
+                        sleep.pending = false;
+                        removeSleep(sleep);
+                    });
+            }
+            return sleep.wakePromise;
         }
         sleep.pending = true;
         if (!sleep.cleanupTimer) {
@@ -2530,8 +2536,14 @@ export async function goToBed(bot) {
         await bot.sleep(bed);
         sleep.accepted = true;
         sleep.pending = false;
+        // A newer accepted sleep owns the bed now. The older cancelled request
+        // may also resolve from the same server event, but must not wake it.
+        if (sleep.superseded) return false;
         if (latestSleeps.get(bot) !== sleep) {
-            if (previousSleep && latestSleeps.get(bot) === previousSleep) retireSleep(previousSleep);
+            if (previousSleep && latestSleeps.get(bot) === previousSleep) {
+                previousSleep.superseded = true;
+                retireSleep(previousSleep);
+            }
             latestSleeps.set(bot, sleep);
         }
         if (bot.interrupt_code) {
