@@ -178,12 +178,14 @@ test('ending a bot conversation saves the complete queued transcript', async t =
     ]);
 });
 
-test('ending after a queued reply is dispatched invalidates its response generation', async t => {
-    let shouldContinue;
+test('a newer ordinary message supersedes only the reply, not the admitted inbound message', async t => {
+    let responseGuard;
+    let inputGuard;
     setup(t, {
         isIdle: () => true,
         handleMessage: (...args) => {
-            shouldContinue = args[3];
+            responseGuard = args[3];
+            inputGuard = args[4];
             return Promise.resolve();
         }
     });
@@ -191,8 +193,15 @@ test('ending after a queued reply is dispatched invalidates its response generat
     await manager.receiveFromBot('OtherBot', {message:'hello', start:true});
     await new Promise(resolve => setTimeout(resolve, 250));
 
-    assert.equal(typeof shouldContinue, 'function');
-    assert.equal(shouldContinue(), true);
+    assert.equal(typeof responseGuard, 'function');
+    assert.equal(typeof inputGuard, 'function');
+    assert.equal(responseGuard(), true);
+    assert.equal(inputGuard(), true);
+
+    await manager.receiveFromBot('OtherBot', {message:'a newer message'});
+    assert.equal(responseGuard(), false, 'the old reply is superseded');
+    assert.equal(inputGuard(), true, 'the admitted input remains valid for history');
+
     manager.endConversation('OtherBot');
-    assert.equal(shouldContinue(), false);
+    assert.equal(inputGuard(), false, 'an explicit conversation end invalidates pending input');
 });

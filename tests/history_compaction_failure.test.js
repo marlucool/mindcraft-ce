@@ -197,3 +197,21 @@ test('compaction preserves the newest assistant turn when the remaining tail is 
         { role: 'assistant', content: 'latest assistant reply' }
     ]);
 });
+
+
+test('shutdown history append bypasses a potentially hung compaction', async () => {
+    const history = makeHistory(async () => 'unused', [
+        { role: 'user', content: 'first message' },
+        { role: 'assistant', content: 'first reply' }
+    ]);
+    let compactionStarted = false;
+    history.compactHistory = () => {
+        compactionStarted = true;
+        return new Promise(() => {});
+    };
+
+    await history.add('system', 'shutdown requested', { compact: false });
+
+    assert.equal(compactionStarted, false);
+    assert.equal(history.turns.at(-1).content, 'shutdown requested');
+});

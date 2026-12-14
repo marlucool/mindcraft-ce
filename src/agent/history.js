@@ -156,7 +156,7 @@ export class History {
         this.full_history_fp = historyPath;
     }
 
-    async add(name, content) {
+    async add(name, content, { compact = true } = {}) {
         let role = 'assistant';
         if (name === 'system') {
             role = 'system';
@@ -167,7 +167,7 @@ export class History {
         }
         this.turns.push({role, content});
 
-        if (this.turns.length >= this.max_messages) {
+        if (compact && this.turns.length >= this.max_messages) {
             await this.compactHistory();
         }
     }

@@ -22,6 +22,8 @@ export class Conversation {
         this.inMessageTimer = null;
         this.deferredIdleListener = null;
         this.responseGeneration = 0;
+        // Only explicit reset/end invalidates admitted input; ordinary new messages only supersede replies.
+        this.lifecycleGeneration = 0;
     }
 
     clearTimer() {
@@ -40,6 +42,7 @@ export class Conversation {
 
     reset() {
         this.clearTimer();
+        this.lifecycleGeneration++;
         this.active = false;
         this.ignore_until_start = false;
         this.in_queue = [];
@@ -47,6 +50,7 @@ export class Conversation {
 
     end() {
         this.clearTimer();
+        this.lifecycleGeneration++;
         this.active = false;
         this.ignore_until_start = true;
         const full_message = compileInMessages(this);
@@ -408,8 +412,15 @@ function _handleFullInMessage(sender, received) {
         agent.shut_up = false;
     convo.inMessageTimer = null;
     const responseGeneration = convo.responseGeneration;
+    const lifecycleGeneration = convo.lifecycleGeneration;
     runDetached(
-        agent.handleMessage(sender, message, null, () => convo.responseGeneration === responseGeneration),
+        agent.handleMessage(
+            sender,
+            message,
+            null,
+            () => convo.responseGeneration === responseGeneration,
+            () => convo.lifecycleGeneration === lifecycleGeneration
+        ),
         `Failed to handle queued conversation message from ${sender}`
     );
 }

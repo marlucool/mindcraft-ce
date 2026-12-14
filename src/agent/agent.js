@@ -320,14 +320,14 @@ export class Agent {
         convoManager.endAllConversations();
     }
 
-    async handleMessage(source, message, max_responses=null, externalInterrupt=null) {
+    async handleMessage(source, message, max_responses=null, externalInterrupt=null, externalInputGuard=externalInterrupt) {
         const legacyStopGeneration = this.legacyStopGeneration;
         const historyClearEpoch = this.history?.clearEpoch;
         await this.checkTaskDone();
         // Forced commands also belong to the captured chat generation. A clear
         // or conversation end while task checks are pending must discard them.
         if (this.history?.clearEpoch !== historyClearEpoch ||
-            (externalInterrupt && !externalInterrupt())) return false;
+            (externalInputGuard && !externalInputGuard())) return false;
         if (!source || !message) {
             console.warn('Received empty message from', source);
             return false;
@@ -362,6 +362,13 @@ export class Agent {
                 const commandStillCurrent = () => this.agentSystem
                     ? this.agentSystem.generation === commandSystemGeneration
                     : this.legacyStopGeneration === commandLegacyGeneration;
+                let execute_res;
+                let commandExecuted = false;
+                // Commit !clearChat before awaiting chat output: a concurrent !stop must not cancel the clear.
+                if (user_command_name === '!clearChat') {
+                    execute_res = await executeCommand(this, message);
+                    commandExecuted = true;
+                }
                 const announce = async () => {
                     try {
                         await this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
@@ -379,9 +386,10 @@ export class Agent {
                     await this.history.save();
                     if (!commandStillCurrent()) return false;
                 }
-                let execute_res = await executeCommand(this, message);
-                if (execute_res) 
+                if (!commandExecuted) execute_res = await executeCommand(this, message);
+                if (execute_res && commandStillCurrent()) {
                     await this.routeResponse(source, execute_res);
+                }
                 return true;
             }
         }
@@ -397,9 +405,10 @@ export class Agent {
             this.history?.clearEpoch !== historyClearEpoch ||
             (externalInterrupt && !externalInterrupt()) ||
             this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up || convoManager.responseScheduledFor(source);
-        // A clear can occur while task checks or translation are awaited. Do not
-        // append the old incoming message after the clear has committed.
-        if (checkInterrupt()) return false;
+        // A clear or explicit conversation end while translation was pending invalidates
+        // the input. A newer ordinary message supersedes only the reply, not this input.
+        if (this.history?.clearEpoch !== historyClearEpoch ||
+            (externalInputGuard && !externalInputGuard())) return false;
 
         let behavior_log = this.bot.modes.flushBehaviorLog().trim();
         if (behavior_log.length > 0) {
@@ -414,6 +423,7 @@ export class Agent {
         // Handle other user messages
         await this.history.add(source, message);
         await this.history.save();
+        if (checkInterrupt()) return false;
 
         if (!self_prompt && this.self_prompter.isActive()) // message is from user during self-prompting
             max_responses = 1; // force only respond to this message, then let self-prompting take over
@@ -705,7 +715,7 @@ export class Agent {
             this.agentSystem?.cancelTask();
             console.error(`[cleanKill] ${this.name}: ${msg} (exit code ${code})`);
             try {
-                await this.history?.add('system', msg);
+                await this.history?.add('system', msg, { compact: false });
             } catch (error) {
                 console.error(`[cleanKill] ${this.name}: failed to append shutdown history`, error?.message || error);
             }

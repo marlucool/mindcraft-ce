@@ -4,13 +4,24 @@ import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
 
+const lastNarratedAt = new WeakMap();
+const NARRATION_INTERVAL_MS = 2000;
+
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
     if (agent.shut_up || !settings.narrate_behavior) return;
-    // Mode narration must not create an unhandled rejection in the periodic mode runner.
-    void agent.openChat(message).catch(error => {
+    const now = Date.now();
+    const last = lastNarratedAt.get(agent) ?? -Infinity;
+    if (now - last < NARRATION_INTERVAL_MS) return;
+    lastNarratedAt.set(agent, now);
+    try {
+        const result = agent.openChat(message);
+        if (result && typeof result.catch === 'function') {
+            void result.catch(error => console.warn('Mode narration failed:', error?.message || error));
+        }
+    } catch (error) {
         console.warn('Mode narration failed:', error?.message || error);
-    });
+    }
 }
 
 // a mode is a function that is called every tick to respond immediately to the world
@@ -99,7 +110,7 @@ const modes_list = [
         active: false,
         max_stuck_time: 20,
         update: async function (agent) {
-            if (agent.isIdle() || !agent.actions.executing) return;
+            if (agent.isIdle() || !agent.actions.executing || agent.actions.handlesStuck) return;
             const bot = agent.bot;
             agent.actions.progress?.observe(bot);
             if (!agent.actions.progress || agent.actions.progress.healthy(this.max_stuck_time*1000)) return;
