@@ -95,3 +95,98 @@ test('construction decrements available inventory after each successful placemen
 
     assert.deepEqual(result.missing, {stone: 1});
 });
+
+test('a one-block construction searches for and finds a build site', async () => {
+    const candidate = new Vec3(4, 64, 4);
+    const support = {
+        name: 'bedrock', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]],
+        drops: [], diggable: false,
+    };
+    const bot = {
+        entity: {position: new Vec3(-4, 64, -4), width: 0.6, height: 1.8},
+        inventory: {slots: []},
+        findBlocks: ({matching}) => matching({name: 'air'}) ? [candidate] : [],
+        blockAt: position => position.y === 63
+            ? support
+            : {name: 'air', boundingBox: 'empty', shapes: []},
+    };
+    const agent = {
+        bot,
+        isIdle: () => true,
+        actions: {runAction: async (_label, fn) => fn()},
+    };
+
+    const result = await new BuildGoal(agent).executeNext({
+        offset: 0,
+        blocks: [[['stone']]],
+    }, null, 0);
+
+    assert.deepEqual(result.position, candidate);
+    assert.deepEqual(result.missing, {stone: 1});
+});
+
+test('a build site must fit the complete footprint, not a smaller fallback square', async () => {
+    const candidate = new Vec3(4, 64, 4);
+    const support = {
+        name: 'dirt', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]],
+        drops: [1], diggable: true,
+    };
+    const bot = {
+        entity: {position: new Vec3(-4, 64, -4), width: 0.6, height: 1.8},
+        inventory: {slots: []},
+        findBlocks: ({matching}) => matching({name: 'air'}) ? [candidate] : [],
+        blockAt: position => {
+            if (position.y === 63) return support;
+            if (position.y === 64 && position.x === 5 && position.z === 4) {
+                return {name: 'stone', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]]};
+            }
+            return {name: 'air', boundingBox: 'empty', shapes: []};
+        },
+    };
+    const agent = {
+        bot,
+        isIdle: () => true,
+        actions: {runAction: async (_label, fn) => fn()},
+    };
+
+    const result = await new BuildGoal(agent).executeNext({
+        offset: 0,
+        blocks: [[['stone', 'stone'], ['stone', 'stone']]],
+    }, null, 0);
+
+    assert.equal(result.position, null);
+    assert.match(result.error, /complete construction footprint/);
+});
+
+test('quarter-turn builds swap rectangular footprint dimensions and map source blocks correctly', async () => {
+    const candidate = new Vec3(4, 64, 4);
+    const support = {
+        name: 'bedrock', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]],
+        drops: [], diggable: false,
+    };
+    const checkedTargets = [];
+    const bot = {
+        entity: {position: new Vec3(-4, 64, -4), width: 0.6, height: 1.8},
+        inventory: {slots: []},
+        findBlocks: ({matching}) => matching({name: 'air'}) ? [candidate] : [],
+        blockAt: position => {
+            if (position.y === 63) return support;
+            if (position.y === 64) checkedTargets.push([position.x, position.z]);
+            return {name: 'air', boundingBox: 'empty', shapes: []};
+        },
+    };
+    const agent = {
+        bot,
+        isIdle: () => true,
+        actions: {runAction: async (_label, fn) => fn()},
+    };
+
+    const result = await new BuildGoal(agent).executeNext({
+        offset: 0,
+        blocks: [[['stone'], ['dirt']]],
+    }, null, 1);
+
+    assert.deepEqual(result.position, candidate);
+    assert.deepEqual(result.missing, {dirt: 1, stone: 1});
+    assert.deepEqual(checkedTargets, [[4, 4], [5, 4]]);
+});
