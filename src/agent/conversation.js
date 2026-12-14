@@ -20,6 +20,7 @@ export class Conversation {
         this.blocked = false;
         this.in_queue = [];
         this.inMessageTimer = null;
+        this.deferredIdleListener = null;
         this.responseGeneration = 0;
     }
 
@@ -29,6 +30,11 @@ export class Conversation {
         if (this.inMessageTimer) {
             clearTimeout(this.inMessageTimer);
             this.inMessageTimer = null;
+        }
+        if (this.deferredIdleListener) {
+            agent?.bot?.off?.('idle', this.deferredIdleListener);
+            agent?.bot?.removeListener?.('idle', this.deferredIdleListener);
+            this.deferredIdleListener = null;
         }
     }
 
@@ -317,13 +323,33 @@ async function _scheduleProcessInMessage(sender, received, convo, generation) {
                 _processInMessageQueue(sender);
         }, delay);
     };
+    const scheduleWhenIdle = () => {
+        if (convo.responseGeneration !== generation || convo.ignore_until_start || convo.deferredIdleListener)
+            return;
+        const onIdle = () => {
+            if (convo.responseGeneration !== generation || convo.ignore_until_start) {
+                convo.deferredIdleListener = null;
+                return;
+            }
+            if (!agent.isIdle()) {
+                // An intermediate idle event may belong to a sub-action. Keep waiting
+                // for the action manager's final idle notification.
+                agent.bot?.once?.('idle', onIdle);
+                return;
+            }
+            convo.deferredIdleListener = null;
+            scheduleResponse(fastDelay);
+        };
+        convo.deferredIdleListener = onIdle;
+        agent.bot?.once?.('idle', onIdle);
+    };
 
     if (!agent.isIdle() && otherAgentBusy) {
-        // both are busy
-        let canTalkOver = talkOverActions.some(a => agent.actions.currentActionLabel.includes(a));
-        if (canTalkOver)
-            scheduleResponse(fastDelay);
-        // otherwise don't respond
+        // Both agents are busy. A non-talk-over message still invalidates the old
+        // response generation, so defer its replacement until this action finishes.
+        const canTalkOver = talkOverActions.some(a => agent.actions.currentActionLabel.includes(a));
+        if (canTalkOver) scheduleResponse(fastDelay);
+        else scheduleWhenIdle();
     }
     else if (otherAgentBusy)
         // other bot is busy but I'm not
