@@ -223,10 +223,11 @@ export class Prompter {
             // Disable them rather than recording a local capability error as provider usage.
             this.embedding_model = null;
         }
-        if (this.embedding_model?.constructor?.name === 'Claude') {
-            // Claude's adapter exposes embed() only to return a local unsupported error.
-            // Disable it before instrumentation so this capability error is not billed as
-            // an unpriced provider request or allowed to trip a configured usage budget.
+        if (this.embedding_model?.supportsEmbeddings === false ||
+            this.embedding_model?.constructor?.name === 'Claude') {
+            // These adapters expose embed() only as a local unsupported-capability error.
+            // Disable them before instrumentation so a local failure cannot poison the
+            // budget ledger as unknown provider usage.
             this.embedding_model = null;
         }
         this.usage.instrument(this.embedding_model, pricingFor('embedding', this.profile.embedding));
