@@ -197,6 +197,11 @@ async function defaultMoveAway(bot, distance) {
     return await skills.moveAway(bot, distance);
 }
 
+function routeMemory(agent) {
+    // Upstream route memory used agent.memory; this fork stores named locations on memory_bank.
+    return agent?.memory ?? agent?.memory_bank ?? null;
+}
+
 function defaultDeps() {
     return {
         fetchRoute,
@@ -204,7 +209,7 @@ function defaultDeps() {
         moveAway: defaultMoveAway,
         now: () => Date.now(),
         sleep: defaultSleep,
-        nearbyPlaces: (agent, pos, radius) => agent.memory?.placesNear?.(pos.x, pos.z, radius) ?? [],
+        nearbyPlaces: (agent, pos, radius) => routeMemory(agent)?.placesNear?.(pos.x, pos.z, radius) ?? [],
         settlementInside: fetchSettlementInside,
         log: (bot, message) => { if (bot) bot.output = `${bot.output ?? ''}${message}\n`; },
     };
@@ -317,7 +322,7 @@ function bridgeName(b) {
 
 /** The bot walked this bridge end to end: say so in the trip report and keep it as an observed place. */
 function recordBridge(trip, b) {
-    const memory = trip.agent.memory;
+    const memory = routeMemory(trip.agent);
     trip.phrase(`crossed the bridge (${b.length} blocks)`);
     const name = bridgeName(b);
     if (trip.recorded.has(name)) return;
@@ -469,7 +474,7 @@ function handBack(trip, status, code, why, extra = '') {
 }
 
 function logTrip(trip, text) {
-    try { trip.agent.memory?.logExperience?.(text); } catch { /* experience logging never breaks travel */ }
+    try { routeMemory(trip.agent)?.logExperience?.(text); } catch { /* experience logging never breaks travel */ }
 }
 
 // ---- stuck recovery ----
@@ -552,14 +557,26 @@ async function recoverFromStuck(trip) {
     console.log(`[route] unstuck: resume ${u.count}/${MAX_UNSTUCK_RESUMES} at (${round(spot.x)},${round(spot.z)})`);
     trip.rephrase('resumed after getting stuck', `resumed after getting stuck${u.count > 1 ? ` (${u.count} times)` : ''}`);
     const bot = trip.bot;
+    let movedAway = false;
     try {
-        await withTimeout(trip.deps.moveAway(bot, UNSTUCK_MOVE_AWAY), trip.deps.moveAwayTimeoutMs ?? UNSTUCK_MOVE_TIMEOUT_MS,
-            () => bot.pathfinder?.stop?.());
+        movedAway = await withTimeout(
+            trip.deps.moveAway(bot, UNSTUCK_MOVE_AWAY),
+            trip.deps.moveAwayTimeoutMs ?? UNSTUCK_MOVE_TIMEOUT_MS,
+            () => bot.pathfinder?.stop?.()
+        );
     } catch (error) {
         if (interrupted(bot)) throw error;
         console.warn('[route] unstuck: move away failed:', error?.message || error);
     }
-    trip.agent.actions?.progress?.reset?.();   // a fresh window, as the resumed action got before
+    if (!movedAway) {
+        if (interrupted(bot)) return 'handed_back';
+        console.warn('[route] unstuck: recovery did not confirm the requested movement; handing back to the unstuck mode.');
+        u.handedBack = true;
+        releaseUnstuck(trip);
+        await trip.deps.sleep(trip.deps.handoverWaitMs ?? UNSTUCK_HANDOVER_WAIT_MS);
+        return 'handed_back';
+    }
+    trip.agent.actions?.progress?.reset?.();   // reset only after a confirmed recovery move
     console.log(`[route] unstuck: resuming the trip to (${round(trip.target.x)},${round(trip.target.z)})`);
     return 'recovered';
 }

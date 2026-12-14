@@ -14,13 +14,21 @@ import { supportsToolImages } from '../src/models/_tool_request.js';
 import mcData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import ChunkColumn from 'prismarine-chunk';
-import { assertSupportedViewerVersion, resolveViewerVersion } from '../src/agent/vision/camera.js';
+import { assertSupportedViewerVersion, resolveViewerVersion, jpegQualityFromPercent } from '../src/agent/vision/camera.js';
 import { Prompter } from '../src/models/prompter.js';
 import { Ollama } from '../src/models/ollama.js';
 
 class QwenMock { static prefix = 'qwen'; }
 const image = (file) => ({type:'image',mimeType:'image/jpeg',path:file});
 const completion = (message) => ({choices:[{finish_reason:'stop',message}]});
+
+test('camera converts percentage quality settings to the canvas 0..1 range', () => {
+    assert.equal(jpegQualityFromPercent(85), 0.85);
+    assert.equal(jpegQualityFromPercent(100), 1);
+    assert.equal(jpegQualityFromPercent(1), 0.01);
+    assert.equal(jpegQualityFromPercent(0), 0);
+    assert.equal(jpegQualityFromPercent(NaN), 0.85);
+});
 
 test('1.21.11 columns keep block identities and are rejected by the older native viewer registry', () => {
     const version = '1.21.11';

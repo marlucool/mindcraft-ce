@@ -57,6 +57,11 @@ export async function cleanupScreenshots(directory, maxContextImages, currentFil
 }
 
 
+export function jpegQualityFromPercent(value) {
+    const percentage = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 85;
+    return percentage / 100;
+}
+
 export class Camera extends EventEmitter {
     constructor (bot, fp, options = {}) {
         super();
@@ -67,7 +72,7 @@ export class Camera extends EventEmitter {
         // Native options come checked from visionSettings; legacy keeps its fixed capture.
         this.width = this.nativeVision ? options.width : 800;
         this.height = this.nativeVision ? options.height : 512;
-        this.quality = this.nativeVision ? options.quality : 100;
+        this.quality = jpegQualityFromPercent(this.nativeVision ? options.quality : 100);
         this.maxContextImages = options.maxContextImages;
         this.viewerVersion = this.nativeVision ? assertSupportedViewerVersion(this.bot.version) : null;
         this.canvas = createCanvas(this.width, this.height);

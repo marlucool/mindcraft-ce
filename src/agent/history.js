@@ -181,7 +181,8 @@ export class History {
                 self_prompt: this.agent.self_prompter.isStopped() ? null : this.agent.self_prompter.prompt,
                 taskStart: this.agent.task.taskStartTime,
                 last_sender: this.agent.last_sender,
-                agent_system: this.agent.agentSystem?.snapshot()
+                agent_system: this.agent.agentSystem?.snapshot(),
+                route_memory: this.agent.memory_bank?.getRouteData?.()
             };
             const temporary = `${this.memory_fp}.${process.pid}.tmp`;
             writeFileSync(temporary, JSON.stringify(data, null, 2));
@@ -206,6 +207,7 @@ export class History {
             this.compactionRetryAt = 0;
             this.memory = typeof data.memory === 'string' ? data.memory : '';
             this.turns = Array.isArray(data.turns) ? data.turns.filter(t => t && ['system','user','assistant'].includes(t.role) && typeof t.content === 'string') : [];
+            this.agent.memory_bank?.loadRouteData?.(data.route_memory);
             this.agent.agentSystem?.restore(data.agent_system, this.getHistory());
             console.log('Loaded memory:', this.memory);
             return data;

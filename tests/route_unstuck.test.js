@@ -148,12 +148,26 @@ test('routing off or a near loaded target: plain pathfinding, the flag is never 
     assert.deepEqual([...off.events, ...near.events], []);
 });
 
-test('a move-away that never finishes is bounded and the trip goes on', async t => {
+test('a move-away that never finishes is bounded and hands recovery back to the unstuck mode', async t => {
     logs(t);
     const s = setup({ script: ['stuck'], moveAway: () => new Promise(() => {}) });
+    let reset = false;
+    s.tracker.reset = () => { reset = true; };
     const result = await run(s);
-    assert.equal(result.status, 'ok');
+    assert.equal(result.status, 'blocked');
     assert.deepEqual(s.events, ['claim', 'release']);
+    assert.equal(reset, false, 'a timed-out move must not reset the unhealthy progress tracker');
+});
+
+test('a move-away that returns false hands recovery back without claiming movement', async t => {
+    logs(t);
+    const s = setup({ script: ['stuck'], moveAway: async () => false });
+    let reset = false;
+    s.tracker.reset = () => { reset = true; };
+    const result = await run(s);
+    assert.equal(result.status, 'blocked');
+    assert.deepEqual(s.events, ['claim', 'release']);
+    assert.equal(reset, false, 'a failed move must not reset the unhealthy progress tracker');
 });
 
 test('a crash during the trip clears the flag (and falls back to plain pathfinding)', async t => {
