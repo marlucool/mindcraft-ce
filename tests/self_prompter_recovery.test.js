@@ -148,3 +148,53 @@ test('a self-prompt command can pause its own loop without waiting on itself', a
     assert.equal(prompter.state, 2);
     assert.equal(prompter.loop_active, false);
 });
+
+test('a newer self-prompt goal survives an earlier loop turn failing while it stops', async () => {
+    let finishOldTurn;
+    let finishNewTurn;
+    let announceOldStarted;
+    let announceNewStarted;
+    const oldStarted = new Promise(resolve => { announceOldStarted = resolve; });
+    const newStarted = new Promise(resolve => { announceNewStarted = resolve; });
+    let calls = 0;
+    const prompter = new SelfPrompter({
+        handleMessage() {
+            calls++;
+            if (calls === 1) {
+                announceOldStarted();
+                return new Promise((_, reject) => { finishOldTurn = reject; });
+            }
+            if (calls === 2) {
+                announceNewStarted();
+                return new Promise(resolve => { finishNewTurn = resolve; });
+            }
+            return false;
+        },
+        openChat() {}
+    });
+    prompter.state = 1;
+    prompter.prompt = 'old goal';
+
+    const oldLoop = prompter.startLoop();
+    await oldStarted;
+    const oldStop = prompter.stop(false);
+    await new Promise(resolve => setImmediate(resolve));
+
+    prompter.start('new goal');
+    finishOldTurn(new Error('old model request failed'));
+
+    await Promise.race([
+        newStarted,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('new goal did not restart')), 500))
+    ]);
+    assert.equal(prompter.prompt, 'new goal');
+    assert.equal(prompter.state, 1);
+
+    const newStop = prompter.stop(false);
+    finishNewTurn(false);
+    await Promise.all([oldLoop, oldStop, newStop]);
+
+    assert.equal(prompter.state, 0);
+    assert.equal(prompter.loop_active, false);
+    assert.equal(prompter.interrupt, false);
+});
