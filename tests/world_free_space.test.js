@@ -100,3 +100,38 @@ test('free-space search does not truncate valid sites behind the first thousand 
 
     assert.deepEqual(world.getNearestFreeSpace(bot, 1, 16), candidate);
 });
+
+
+test('a new build site requires the above-ground structure volume to be clear', () => {
+    const candidate = new Vec3(4, 64, 4);
+    const bot = {
+        entity: {position: new Vec3(-4, 64, -4)},
+        findBlocks: ({matching}) => matching({name: 'air'}) ? [candidate] : [],
+        blockAt: pos => {
+            if (pos.y === 63) return {
+                name: 'dirt', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]],
+            };
+            if (pos.x === 4 && pos.z === 4 && pos.y === 65) return {
+                name: 'oak_log', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]],
+            };
+            return {name: 'air', boundingBox: 'empty', shapes: []};
+        },
+    };
+
+    // The two lower layers are intentionally underground (offset -2), but a tree
+    // trunk in an above-ground layer makes this candidate unsuitable.
+    assert.equal(world.getNearestFreeSpace(bot, 1, 8, 1, 4, -2), null);
+});
+
+test('build-site clearance preserves intentional underground excavation', () => {
+    const candidate = new Vec3(4, 64, 4);
+    const bot = {
+        entity: {position: new Vec3(-4, 64, -4)},
+        findBlocks: ({matching}) => matching({name: 'air'}) ? [candidate] : [],
+        blockAt: pos => pos.y <= 63
+            ? {name: 'dirt', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]]}
+            : {name: 'air', boundingBox: 'empty', shapes: []},
+    };
+
+    assert.deepEqual(world.getNearestFreeSpace(bot, 1, 8, 1, 4, -2), candidate);
+});
