@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Prompter } from '../src/models/prompter.js';
 import { setSettings } from '../src/agent/settings.js';
+import { UsageMeter } from '../src/models/usage.js';
+import { GroqCloudAPI } from '../src/models/groq.js';
 
 const root = process.cwd();
 const temporary = mkdtempSync(path.join(tmpdir(), 'mindcraft-prompter-'));
@@ -190,4 +192,14 @@ test('budgeted profiles skip explicit and implicit Gemini embeddings before star
     const unbudgeted = create({embedding: 'google/gemini-embedding-001', usage_budget: {tokens_per_hour: null}});
     assert.equal(unbudgeted.embedding_model.constructor.prefix, 'google');
     assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+
+test('locally unsupported Groq embeddings do not poison the usage budget', async () => {
+    const model = Object.assign(Object.create(GroqCloudAPI.prototype), { supportsEmbeddings: false });
+    const meter = new UsageMeter({ tokens_per_hour: 100 });
+    meter.instrument(model);
+    await assert.rejects(model.embed('skill document'), error => error.code === 'embedding_not_supported');
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+    assert.equal(meter.snapshot().tokens_last_hour, 0);
 });
