@@ -444,6 +444,7 @@ export class Agent {
                 await this.history.save();
                 
                 if (!commandExists(command_name)) {
+                    if (checkInterrupt()) break;
                     await this.history.add('system', `Command ${command_name} does not exist.`);
                     await this.history.save();
                     console.warn('Agent hallucinated command:', command_name)
