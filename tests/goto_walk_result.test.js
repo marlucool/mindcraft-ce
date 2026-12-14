@@ -80,6 +80,12 @@ test('a stop during the walk to a player still stops goToPlayer', async () => {
         controller.abort(Object.assign(new Error('Action cancelled'), { code: 'interrupted' }));
         return noPath();
     });
+    bot.pathfinder.getPathFromTo = function* () {
+        yield { result: { status: 'success', path: [] } };
+    };
+    bot.pathfinder.getPathFromTo = function* () {
+        yield { result: { status: 'success', path: [] } };
+    };
     const owner = { id: 1, bot, controller, signal: controller.signal, cleanups: new Set() };
     await assert.rejects(withAction(owner, () => skills.goToPlayer(bot, 'Steve')), /cancelled/i);
 });
