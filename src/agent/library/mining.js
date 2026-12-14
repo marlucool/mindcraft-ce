@@ -124,8 +124,14 @@ export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
             if (fallbackPath?.status === 'noPath') {
                 throw Object.assign(new Error(`No route to ${label}, even with the permitted mining fallback movements.`), {name: 'NoPath'});
             }
-            selectedMovements = fallbackMovements;
-            report(`No non-destructive route to ${label}; using the permitted mining fallback (digging=${allowDiggingFallback}, scaffolding=${allowScaffoldingFallback}).`);
+            if (fallbackPath?.status === 'success') {
+                selectedMovements = fallbackMovements;
+                report(`No non-destructive route to ${label}; using the permitted mining fallback (digging=${allowDiggingFallback}, scaffolding=${allowScaffoldingFallback}).`);
+            } else {
+                // A fallback timeout/partial result does not prove that a route
+                // requiring edits exists. Continue only with the safe profile.
+                report(`Fallback route search for ${label} was inconclusive; continuing without digging or scaffolding.`);
+            }
         } else if (safePath?.status !== 'success') {
             // Timeout/partial results are inconclusive and must never enable edits.
             report(`Non-destructive route search for ${label} was inconclusive; continuing without digging or scaffolding.`);
