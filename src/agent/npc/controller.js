@@ -88,14 +88,11 @@ export class NPCContoller {
                 this.idleTimer = null;
                 if (!this.agent.isIdle() || this.agent.actions.resume_func || this.running_next) return;
 
-                this.running_next = true;
                 try {
                     await this.executeNext();
                     await this.agent.history.save();
                 } catch (error) {
                     console.error('NPC autonomous goal execution failed:', error);
-                } finally {
-                    this.running_next = false;
                 }
             }, 5000);
         });
@@ -124,7 +121,19 @@ export class NPCContoller {
         }
     }
 
+    // The controller can be invoked from idle events and explicit callers. Serialize the
+    // complete cycle so sub-actions that temporarily make the bot idle cannot start a second one.
     async executeNext() {
+        if (this.running_next) return;
+        this.running_next = true;
+        try {
+            await this.executeStep();
+        } finally {
+            this.running_next = false;
+        }
+    }
+
+    async executeStep() {
         if (!this.agent.isIdle()) return;
         await this.agent.actions.runAction('npc:moveAway', async () => {
             await skills.moveAway(this.agent.bot, 2);
