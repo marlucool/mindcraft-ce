@@ -63,3 +63,40 @@ test('a partial-height slab is not accepted as full-footprint build support', ()
     };
     assert.equal(world.getNearestFreeSpace(bot, 1, 8), null);
 });
+
+test('free-space search does not truncate valid sites behind the first thousand nearby air blocks', () => {
+    const feet = new Vec3(0.5, 64, 0.5);
+    const center = feet.floored();
+    const candidate = new Vec3(12, 64, 0);
+    const candidateDistance = candidate.distanceTo(center);
+    const distractors = [];
+    for (let y = 65; y <= 70; y++) {
+        for (let x = -12; x <= 12; x++) {
+            for (let z = -12; z <= 12; z++) {
+                const position = new Vec3(x, y, z);
+                if (position.distanceTo(center) < candidateDistance) distractors.push(position);
+            }
+        }
+    }
+    assert.ok(distractors.length > 1000, 'fixture must exceed the old result cap');
+
+    const support = {
+        name: 'bedrock', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]],
+        drops: [], diggable: false,
+    };
+    const blockAt = position => {
+        const p = position.floored();
+        if (p.x === candidate.x && p.y === candidate.y - 1 && p.z === candidate.z) return support;
+        return {name: 'air', position: p, boundingBox: 'empty', shapes: []};
+    };
+    const bot = {
+        entity: {position: feet, width: 0.6, height: 1.8},
+        blockAt,
+        findBlocks: ({matching, maxDistance, count}) => [...distractors, candidate]
+            .filter(position => position.distanceTo(center) <= maxDistance && matching(blockAt(position)))
+            .sort((a, b) => a.distanceTo(center) - b.distanceTo(center))
+            .slice(0, count),
+    };
+
+    assert.deepEqual(world.getNearestFreeSpace(bot, 1, 16), candidate);
+});

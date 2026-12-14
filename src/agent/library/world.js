@@ -35,10 +35,19 @@ export function getNearestFreeSpace(bot, width=1, distance=8, depth=width) {
         !Number.isSafeInteger(depth) || depth < 1) return null;
     if (!bot || typeof bot.findBlocks !== 'function' || typeof bot.blockAt !== 'function') return null;
 
+    if (!Number.isFinite(distance) || distance <= 0) return null;
+    // Mineflayer truncates findBlocks results at count. Air is extremely common,
+    // so 1,000 matches can all be near the bot and hide valid build sites near
+    // the configured radius. Size the result budget to cover the whole search
+    // sphere, with margin for the integer grid.
+    const candidateLimit = Math.min(
+        100000,
+        Math.max(1000, Math.ceil((4 / 3) * Math.PI * distance ** 3 * 1.5))
+    );
     const emptyPositions = bot.findBlocks({
         matching: block => EMPTY_BUILD_CELLS.has(block?.name),
         maxDistance: distance,
-        count: 1000
+        count: candidateLimit
     }) || [];
 
     const feet = bot.entity?.position;
