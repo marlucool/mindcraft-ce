@@ -28,7 +28,7 @@ export class NPCContoller {
             const construction = this.constructions[name];
             const position = this.data.built[name]?.position;
             if (!construction?.blocks?.length || !position) continue;
-            const offset = construction.offset;
+            const offset = Number.isSafeInteger(construction.offset) ? construction.offset : 0;
             const sourceWidth = construction.blocks[0][0].length;
             const sourceDepth = construction.blocks[0].length;
             const sizey = construction.blocks.length;
@@ -57,18 +57,25 @@ export class NPCContoller {
             console.log('Error reading construction file');
         }
 
-        for (let name in this.constructions) {
-            let sizez = this.constructions[name].blocks[0].length;
-            let sizex = this.constructions[name].blocks[0][0].length;
-            let max_size = Math.max(sizex, sizez);
-            for (let y = 0; y < this.constructions[name].blocks.length; y++) {
-                for (let z = 0; z < max_size; z++) {
-                    if (z >= this.constructions[name].blocks[y].length)
-                        this.constructions[name].blocks[y].push([]);
-                    for (let x = 0; x < max_size; x++) {
-                        if (x >= this.constructions[name].blocks[y][z].length)
-                            this.constructions[name].blocks[y][z].push('');
-                    }
+        for (const construction of Object.values(this.constructions)) {
+            if (!Number.isSafeInteger(construction.offset)) construction.offset = 0;
+            if (!Array.isArray(construction.blocks) || construction.blocks.length === 0) continue;
+
+            // Pad ragged layers to the template's own rectangular dimensions. Do not
+            // turn a 5x7 house into a 7x7 footprint: blank padding columns are not built
+            // and must not require support or clearance at the selected site.
+            const depth = Math.max(0, ...construction.blocks.map(layer =>
+                Array.isArray(layer) ? layer.length : 0
+            ));
+            const width = Math.max(0, ...construction.blocks.flatMap(layer =>
+                Array.isArray(layer) ? layer.map(row => Array.isArray(row) ? row.length : 0) : []
+            ));
+            for (const layer of construction.blocks) {
+                if (!Array.isArray(layer)) continue;
+                while (layer.length < depth) layer.push([]);
+                for (let z = 0; z < depth; z++) {
+                    if (!Array.isArray(layer[z])) layer[z] = [];
+                    while (layer[z].length < width) layer[z].push('');
                 }
             }
         }
@@ -328,7 +335,7 @@ export class NPCContoller {
             const construction = this.constructions[name];
             const pos = this.data.built[name]?.position;
             if (!construction?.blocks?.length || !pos) continue;
-            let offset = construction.offset;
+            let offset = Number.isSafeInteger(construction.offset) ? construction.offset : 0;
             let sizex = construction.blocks[0][0].length;
             let sizez = construction.blocks[0].length;
             let sizey = construction.blocks.length;
@@ -371,7 +378,7 @@ export class NPCContoller {
         let orientation = 4 - this.data.built[name].orientation; // this conversion is opposite
         if (orientation == 4) orientation = 0;
         [door_x, door_z] = rotateXZ(door_x, door_z, orientation, sizex, sizez);
-        door_y += this.constructions[name].offset;
+        door_y += Number.isSafeInteger(construction.offset) ? construction.offset : 0;
 
         return {
             x: this.data.built[name].position.x + door_x,
