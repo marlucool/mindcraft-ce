@@ -125,15 +125,29 @@ test('player navigation does not swallow action cancellation', async () => {
 
 
 test('bounded hand-digging is opt-in and excludes blocks that exceed the time limit', () => {
+    class TestBlock {
+        constructor(name) { this.name = name; this.diggable = true; }
+        digTime() { return this.name === 'stone' ? 3000 : 30000; }
+        static fromStateId(stateId) {
+            return new TestBlock(stateId === 101 ? 'stone' : 'obsidian');
+        }
+    }
     const blocksByName = {
-        stone: { id: 1, name: 'stone', diggable: true, harvestTools: { 257: true } },
-        obsidian: { id: 2, name: 'obsidian', diggable: true, harvestTools: { 257: true } },
+        stone: { id: 1, name: 'stone', diggable: true, harvestTools: { 257: true }, defaultState: 101 },
+        obsidian: { id: 2, name: 'obsidian', diggable: true, harvestTools: { 257: true }, defaultState: 102 },
     };
+    const sample = new TestBlock('air');
+    sample.biome = {id: 0};
     const bot = {
         game: { gameMode: 'survival' },
+        entity: { position: new Vec3(0, 64, 0) },
         registry: { blocksByName },
         inventory: { items: () => [] },
-        digTime: block => block.name === 'stone' ? 3000 : 30000,
+        blockAt: () => sample,
+        digTime: block => {
+            assert.equal(typeof block.digTime, 'function', 'bot.digTime requires a real Block instance');
+            return block.digTime();
+        },
     };
     const standard = { blocksCantBreak: new Set() };
     protectUnharvestableBlocks(bot, standard);
