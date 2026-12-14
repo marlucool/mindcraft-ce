@@ -286,8 +286,15 @@ export function actsWhenClicked(blockName) {
     return ACTS_WHEN_CLICKED.has(blockName) || ACTS_WHEN_CLICKED_ENDINGS.some(ending => blockName.endsWith(ending));
 }
 
+// Drop Minecraft's explicit namespace before looking names up in minecraft-data.
+export function normalizeMinecraftName(name) {
+    return typeof name === 'string' && name.startsWith('minecraft:')
+        ? name.slice('minecraft:'.length)
+        : name;
+}
+
 export function getItemId(itemName) {
-    let item = mcdata.itemsByName[itemName];
+    let item = mcdata.itemsByName[normalizeMinecraftName(itemName)];
     if (item) {
         return item.id;
     }
@@ -303,7 +310,7 @@ export function getItemName(itemId) {
 }
 
 export function getBlockId(blockName) {
-    let block = mcdata.blocksByName[blockName];
+    let block = mcdata.blocksByName[normalizeMinecraftName(blockName)];
     if (block) {
         return block.id;
     }
