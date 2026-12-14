@@ -27,6 +27,7 @@ export class SelfPrompter {
         }
         this.operationGeneration++;
         this.pendingStopGeneration = null;
+        this.idle_time = 0;
         this.interrupt = false;
         this.state = ACTIVE;
         this.prompt = prompt;
@@ -59,6 +60,7 @@ export class SelfPrompter {
 
     setPromptPaused(prompt) {
         this.prompt = prompt;
+        this.idle_time = 0;
         this.state = PAUSED;
     }
 
