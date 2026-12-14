@@ -26,6 +26,30 @@ const settings = {
         // individual profiles override values from the base profile
     ],
 
+    // Share official Andy requests for training. Keyless requests are retained regardless.
+    "andy_data_sharing": false,
+
+    // Claude prompt-cache lifetime: "5m", "1h", or "off". 1h costs more per cache write.
+    "prompt_caching": "5m",
+
+    // Fair play is opt-in; "strict" limits search results to perceived information.
+    // "custom" starts strict and permits per-category exceptions in fair_play_custom.
+    "fair_play": "off",
+    "fair_play_custom": {},
+
+    // Explicit building inspection / native vision capabilities are opt-in.
+    "building_tools": false,
+    "native_vision": false,
+    "max_context_building_inspections": 2,
+    "max_context_images": 4,
+    "vision_image_width": 800,
+    "vision_image_height": 512,
+    "vision_image_quality": 85,
+
+    // Long trips may use Cartography routing; disabled when Cartography itself is off.
+    "topography_routing": true,
+    "topography_handback": {},
+
     // Individual bot profiles override these defaults. Restart the app after changing settings.
     // Native tools let the model mine, craft and build through predefined actions.
     // Set false for the legacy !command response format; player-entered !commands still work.
