@@ -89,3 +89,29 @@ test('backup models do not inherit primary model pricing without explicit backup
     assert.equal(meter.snapshot().unpriced_calls, 1);
     assert.throws(() => meter.assertAvailable(), error => error.code === 'budget_unpriced');
 });
+
+test('local unsupported embedding capability does not poison provider usage budgets', async () => {
+    const meter = new UsageMeter({usd_per_session: 1, tokens_per_hour: 100});
+    const model = {
+        async embed() {
+            const error = new Error('Embeddings are not supported by this provider.');
+            error.code = 'embedding_not_supported';
+            throw error;
+        },
+        async sendRequest() {
+            return {usage:{prompt_tokens:10,completion_tokens:5}};
+        }
+    };
+    meter.instrument(model, {input_per_million:2,output_per_million:2});
+
+    await assert.rejects(model.embed('query'), error => error.code === 'embedding_not_supported');
+    assert.equal(meter.snapshot().calls, 0);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+    assert.equal(meter.snapshot().unpriced_calls, 0);
+    assert.doesNotThrow(() => meter.assertAvailable());
+
+    await model.sendRequest([]);
+    assert.equal(meter.snapshot().calls, 1);
+    assert.equal(meter.snapshot().tokens_last_hour, 15);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});
