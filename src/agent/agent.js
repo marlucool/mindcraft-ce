@@ -351,8 +351,17 @@ export class Agent {
                     await this.routeResponse(source, `Command '${user_command_name}' does not exist.`);
                     return false;
                 }
-                if (['!stop', '!restart', '!clearChat'].includes(user_command_name)) this.agentSystem?.cancelTask();
-                if (user_command_name === '!stop' && !this.agentSystem) this.legacyStopGeneration++;
+                if (['!stop', '!restart', '!clearChat'].includes(user_command_name)) {
+                    if (this.agentSystem) this.agentSystem.cancelTask();
+                    else this.legacyStopGeneration++;
+                }
+                // Capture after this command's own cancellation, then make sure no newer
+                // stop/restart/clear superseded it while its chat announcement was pending.
+                const commandSystemGeneration = this.agentSystem?.generation;
+                const commandLegacyGeneration = this.legacyStopGeneration;
+                const commandStillCurrent = () => this.agentSystem
+                    ? this.agentSystem.generation === commandSystemGeneration
+                    : this.legacyStopGeneration === commandLegacyGeneration;
                 const announce = async () => {
                     try {
                         await this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
@@ -362,11 +371,13 @@ export class Agent {
                 };
                 if (user_command_name === '!stop') void announce();
                 else await announce();
+                if (user_command_name !== '!stop' && !commandStillCurrent()) return false;
                 if (user_command_name === '!newAction') {
                     // All user-initiated commands are ignored except this one; persist the
                     // preceding request before code generation reads the conversation.
                     await this.history.add(source, message);
                     await this.history.save();
+                    if (!commandStillCurrent()) return false;
                 }
                 let execute_res = await executeCommand(this, message);
                 if (execute_res) 
