@@ -8,7 +8,7 @@ import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
 import { withAction } from '../src/agent/action_context.js';
 import * as mc from '../src/utils/mcdata.js';
-import { goToNearestBlock, goToNearestEntity, goToPlayer, followPlayer } from '../src/agent/library/skills.js';
+import { goToNearestBlock, goToNearestEntity, goToPlayer, followPlayer, protectUnharvestableBlocks } from '../src/agent/library/skills.js';
 
 const VERSION = '1.21.11';
 const registry = minecraftData(VERSION);
@@ -122,6 +122,28 @@ test('player navigation does not swallow action cancellation', async () => {
     );
 });
 
+
+
+test('bounded hand-digging is opt-in and excludes blocks that exceed the time limit', () => {
+    const blocksByName = {
+        stone: { id: 1, name: 'stone', diggable: true, harvestTools: { 257: true } },
+        obsidian: { id: 2, name: 'obsidian', diggable: true, harvestTools: { 257: true } },
+    };
+    const bot = {
+        game: { gameMode: 'survival' },
+        registry: { blocksByName },
+        inventory: { items: () => [] },
+        digTime: block => block.name === 'stone' ? 3000 : 30000,
+    };
+    const standard = { blocksCantBreak: new Set() };
+    protectUnharvestableBlocks(bot, standard);
+    assert.deepEqual([...standard.blocksCantBreak].sort(), [1, 2]);
+
+    const recovery = { blocksCantBreak: new Set() };
+    protectUnharvestableBlocks(bot, recovery, { allowBoundedHandDigging: true });
+    assert.deepEqual([...recovery.blocksCantBreak], [2],
+        'only the short hand-diggable block may be traversed in a recovery route');
+});
 
 test('continuous player follow disables digging and scaffolding and restores its prior profile', async () => {
     const bot = makeBot({searchStatuses: ['success']});
