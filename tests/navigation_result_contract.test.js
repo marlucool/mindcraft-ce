@@ -67,6 +67,7 @@ function makeBot({ gotoReject = true, onGoto = () => {}, searchStatuses = ['noPa
                 onGoto();
                 if (gotoReject) throw new Error('NoPath: test route blocked');
             },
+            setGoal() {},
             stop() {},
         },
     });
