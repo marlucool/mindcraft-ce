@@ -16,6 +16,9 @@ export class SelfPrompter {
         this.operationGeneration = 0;
         this.loopGeneration = 0;
         this.pendingStopGeneration = null;
+        // A cancellable cooldown lets stop/pause/replacement wake the loop without
+        // waiting for a potentially long idle delay to expire.
+        this.cooldownWait = null;
     }
 
     start(prompt) {
@@ -26,6 +29,7 @@ export class SelfPrompter {
             prompt = this.prompt;
         }
         this.operationGeneration++;
+        this.cancelCooldown();
         this.pendingStopGeneration = null;
         this.idle_time = 0;
         this.interrupt = false;
@@ -76,7 +80,7 @@ export class SelfPrompter {
         let no_command_count = 0;
         const MAX_NO_COMMAND = 3;
         try {
-            while (!this.interrupt) {
+            while (!this.interrupt && this.operationGeneration === operationGeneration) {
                 const msg = `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST contain a command with this syntax: !commandName. Respond:`;
                 const used_command = await selfPromptTurn.run(this, () =>
                     this.agent.handleMessage('system', msg, -1,
@@ -93,7 +97,7 @@ export class SelfPrompter {
                     }
                 } else {
                     no_command_count = 0;
-                    await new Promise(resolve => setTimeout(resolve, this.cooldown));
+                    await this.waitForCooldown();
                 }
             }
         } catch (error) {
@@ -112,6 +116,24 @@ export class SelfPrompter {
                 this.startLoop();
             }
         }
+    }
+
+    waitForCooldown() {
+        return new Promise(resolve => {
+            const timer = setTimeout(() => {
+                if (this.cooldownWait?.timer === timer) this.cooldownWait = null;
+                resolve();
+            }, this.cooldown);
+            this.cooldownWait = { timer, resolve };
+        });
+    }
+
+    cancelCooldown() {
+        const pending = this.cooldownWait;
+        if (!pending) return;
+        this.cooldownWait = null;
+        clearTimeout(pending.timer);
+        pending.resolve();
     }
 
     update(delta) {
@@ -142,6 +164,7 @@ export class SelfPrompter {
         const generation = this.operationGeneration;
         const loopGeneration = this.loopGeneration;
         this.interrupt = true;
+        this.cancelCooldown();
         // A command executed by the active self-prompt turn must request the stop,
         // not wait for the loop that is currently awaiting that same command.
         if (selfPromptTurn.getStore() === this || this.agent.agentSystem?.processing === true) return;
@@ -160,6 +183,7 @@ export class SelfPrompter {
         this.pendingStopGeneration = generation;
         this.state = STOPPED;
         this.interrupt = true;
+        this.cancelCooldown();
         try {
             if (stop_action) await this.agent.actions.stop();
             await this.stopLoop();
@@ -182,6 +206,7 @@ export class SelfPrompter {
         // handlers must see it even when they run while the pause is in flight.
         this.state = PAUSED;
         this.interrupt = true;
+        this.cancelCooldown();
         await this.agent.actions.stop();
         await this.stopLoop();
         if (generation === this.operationGeneration && this.state === PAUSED &&
