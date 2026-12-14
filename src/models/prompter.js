@@ -490,19 +490,66 @@ export class Prompter {
         controller.role = role;
         this.pendingControllers.add(controller);
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(seconds * 1000)]);
-        let abort;
-        let text, calls;
+        let text, calls, selectedModel = null;
+        const candidates = [{model, name: 'primary model'}];
+        if (this.backup_model && this.backup_model !== model &&
+            this.backup_model_purposes?.has(role) && supportsNativeTools(this.backup_model)) {
+            candidates.push({model: this.backup_model, name: 'backup model'});
+        }
+        const errors = [];
         try {
-            [text, calls] = await this.usage.run(role, () => Promise.race([
-                sendToolRequest(model, requestMessages, prompt, tools, response_format, {signal,role}),
-                new Promise((_, reject) => {
-                    abort = () => reject(signal.reason);
-                    signal.addEventListener('abort', abort, {once:true});
-                    if (signal.aborted) abort();
-                }),
-            ]));
+            for (const candidate of candidates) {
+                if (!supportsNativeTools(candidate.model)) {
+                    errors.push(new Error(`${candidate.name} does not support native tool calling`));
+                    continue;
+                }
+                const maxAttempts = candidate.model.maxPrompterAttempts ?? 3;
+                for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                    if (signal.aborted || epoch !== this.cancelEpoch ||
+                        roleEpoch !== (this.roleEpochs.get(role) || 0)) {
+                        throw Object.assign(new Error('Request cancelled'), {code: 'cancelled'});
+                    }
+                    let abort;
+                    try {
+                        const response = await this.usage.run(role, () => Promise.race([
+                            sendToolRequest(candidate.model, requestMessages, prompt, tools, response_format, {signal,role}),
+                            new Promise((_, reject) => {
+                                abort = () => reject(signal.reason);
+                                signal.addEventListener('abort', abort, {once:true});
+                                if (signal.aborted) abort();
+                            }),
+                        ]));
+                        const [responseText, responseCalls] = response;
+                        const cleanText = stripThinking(responseText);
+                        if (!cleanText.trim() && !responseCalls?.length) {
+                            throw new Error('Native-tool provider returned no usable response');
+                        }
+                        text = responseText;
+                        calls = responseCalls;
+                        selectedModel = candidate.model;
+                        break;
+                    } catch (error) {
+                        if (signal.aborted || epoch !== this.cancelEpoch ||
+                            roleEpoch !== (this.roleEpochs.get(role) || 0) ||
+                            String(error?.code || '').startsWith('budget_')) {
+                            throw error;
+                        }
+                        errors.push(error);
+                        console.warn(`Native-tool request failed (${candidate.name}, ${role}, attempt ${attempt}/${maxAttempts}):`,
+                            error?.message || error);
+                    } finally {
+                        signal.removeEventListener('abort', abort);
+                    }
+                }
+                if (selectedModel) break;
+                if (candidate.model === model && candidates.length > 1) {
+                    console.warn(`Primary model exhausted native-tool retries; switching to backup model for ${role}.`);
+                }
+            }
+            if (!selectedModel) {
+                throw new AggregateError(errors, `No configured model could complete the native-tool ${role} request.`);
+            }
         } finally {
-            signal.removeEventListener('abort', abort);
             this.pendingControllers.delete(controller);
         }
         await this._saveLog(prompt, messages, JSON.stringify({ text, calls }), 'tools');
