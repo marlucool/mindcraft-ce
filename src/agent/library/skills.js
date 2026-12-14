@@ -2482,22 +2482,65 @@ export async function goToBed(bot) {
         return false;
     }
 
-    // Register cleanup before clicking the bed: the server may acknowledge sleep after a stop.
-    // A token ensures an older sleep can never wake a newer sleep that has taken over the bot.
-    const sleep = {};
-    const getUp = () => {
-        if (latestSleeps.get(bot) !== sleep || !bot.isSleeping) return;
-        latestSleeps.delete(bot);
-        bot.wake().catch(err => console.warn('Getting out of bed:', err.message));
+    // A sleep request can be acknowledged after its action has been cancelled. Keep
+    // that pending wake registered until the acknowledgement arrives or its bounded
+    // expiry passes. A newer request takes ownership only after bot.sleep resolves.
+    const previousSleep = latestSleeps.get(bot);
+    const sleep = { cancelled: false, accepted: false, pending: false, cleanupTimer: null, onSleep: null };
+    const retireSleep = token => {
+        if (!token) return;
+        clearTimeout(token.cleanupTimer);
+        token.cleanupTimer = null;
+        if (token.onSleep) bot.off?.('sleep', token.onSleep);
     };
-    latestSleeps.set(bot, sleep);
+    const removeSleep = token => {
+        retireSleep(token);
+        if (latestSleeps.get(bot) === token) latestSleeps.delete(bot);
+    };
+    const getUp = () => {
+        sleep.cancelled = true;
+        // A rejected newer request must not displace an older request's pending
+        // cleanup. With no previous owner, retain this token for a late ack.
+        if (latestSleeps.get(bot) !== sleep) {
+            if (previousSleep || latestSleeps.has(bot)) return;
+            latestSleeps.set(bot, sleep);
+        }
+        if (bot.isSleeping) {
+            removeSleep(sleep);
+            Promise.resolve(bot.wake()).catch(err => console.warn('Getting out of bed:', err.message));
+            return;
+        }
+        sleep.pending = true;
+        if (!sleep.cleanupTimer) {
+            sleep.cleanupTimer = setTimeout(() => removeSleep(sleep), 15000);
+            sleep.cleanupTimer.unref?.();
+        }
+    };
+    sleep.onSleep = () => {
+        if (!sleep.cancelled) return;
+        // Let a newer bot.sleep() continuation claim the acknowledged sleep before
+        // considering whether this cancelled token should wake it.
+        setImmediate(() => {
+            if (latestSleeps.get(bot) === sleep && bot.isSleeping) getUp();
+        });
+    };
+    bot.on?.('sleep', sleep.onSleep);
     const unregister = onActionCleanup(bot, getUp);
     try {
         await bot.sleep(bed);
-        if (!bot.interrupt_code) {
-            log(bot, 'You are in bed.');
-            bot.modes.pause('unstuck');
+        sleep.accepted = true;
+        sleep.pending = false;
+        if (latestSleeps.get(bot) !== sleep) {
+            if (previousSleep && latestSleeps.get(bot) === previousSleep) retireSleep(previousSleep);
+            latestSleeps.set(bot, sleep);
         }
+        if (bot.interrupt_code) {
+            getUp();
+            log(bot, 'You got out of bed: the sleep was stopped.');
+            return false;
+        }
+        log(bot, 'You are in bed.');
+        bot.modes.pause('unstuck');
         while (bot.isSleeping && !bot.interrupt_code) {
             await new Promise(resolve => setTimeout(resolve, 500));
         }
@@ -2506,8 +2549,14 @@ export async function goToBed(bot) {
             log(bot, 'You got out of bed: the sleep was stopped.');
             return false;
         }
+    } catch (error) {
+        // Even a timed-out client wait can be followed by a server-side sleep ack.
+        getUp();
+        throw error;
     } finally {
         unregister();
+        if (latestSleeps.get(bot) === sleep && !sleep.cancelled && !bot.isSleeping) removeSleep(sleep);
+        else if (latestSleeps.get(bot) !== sleep) retireSleep(sleep);
     }
     log(bot, 'You have woken up.');
     return true;
