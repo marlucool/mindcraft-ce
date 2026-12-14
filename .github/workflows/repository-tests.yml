@@ -56,8 +56,14 @@ jobs:
 
       - name: Install native dependencies for canvas
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
+          # The GitHub-hosted Ubuntu image may include a third-party Microsoft APT
+          # source that can return 403s. Canvas dependencies are all from Ubuntu;
+          # use the signed Ubuntu package source only.
+          APT_SOURCE=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$APT_SOURCE"
+          sudo apt-get update -o Dir::Etc::sourcelist="$APT_SOURCE" -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -o Dir::Etc::sourcelist="$APT_SOURCE" -o Dir::Etc::sourceparts=- \
+            pkg-config libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
 
       - name: Install locked dependencies and apply patches
         run: npm ci
