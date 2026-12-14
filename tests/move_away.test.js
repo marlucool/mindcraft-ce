@@ -141,11 +141,18 @@ test('goToNearestBlock propagates a failed navigation result', async () => {
     const bot = fakeBot();
     const info = registry.blocksByName.oak_log;
     const block = { name: 'oak_log', type: info.id, position: new Vec3(10, 64, 0) };
-    bot.findBlocks = ({ matching }) => matching.includes(block.type) ? [block.position] : [];
+    let gotoCalls = 0;
+    bot.findBlocks = ({ matching }) => {
+        const matches = typeof matching === 'function'
+            ? matching(block)
+            : Array.isArray(matching) && matching.includes(block.type);
+        return matches ? [block.position] : [];
+    };
     bot.blockAt = () => block;
-    bot.pathfinder.goto = async () => { throw new Error('NoPath'); };
+    bot.pathfinder.goto = async () => { gotoCalls++; throw new Error('NoPath'); };
 
     assert.equal(await goToNearestBlock(bot, 'oak_log', 2, 64), false);
+    assert.equal(gotoCalls, 1, 'the regression test must reach live goto');
 });
 
 test('goToNearestEntity propagates a failed navigation result', async () => {
