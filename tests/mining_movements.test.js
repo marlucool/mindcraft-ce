@@ -178,3 +178,14 @@ test('plant collection restrictions survive a failed safe route', async () => {
     assert.equal(state.usedMovements.length, 0);
     assert.equal(state.bot.pathfinder.movements, plantMovements);
 });
+
+test('a timed-out mining fallback keeps the live route non-destructive', async () => {
+    const state = miningNavigationBot(['noPath', 'timeout']);
+    await runMiningNavigation(state);
+
+    assert.equal(state.searched.length, 2);
+    assert.equal(state.usedMovements.length, 1);
+    assert.equal(state.usedMovements[0].canDig, false);
+    assert.equal(state.usedMovements[0].allow1by1towers, false);
+    assert.deepEqual(state.usedMovements[0].scafoldingBlocks, []);
+});
