@@ -12,6 +12,7 @@ export class GroqCloudAPI {
     constructor(model_name, url, params) {
 
         this.model_name = model_name;
+        this.supportsEmbeddings = false;
         this.url = url;
         this.params = params || {};
 
@@ -91,6 +92,6 @@ export class GroqCloudAPI {
     }
 
     async embed(_) {
-        throw new Error('Embeddings are not supported by Groq.');
+        throw Object.assign(new Error('Embeddings are not supported by Groq.'), { code: 'embedding_not_supported' });
     }
 }
