@@ -102,13 +102,14 @@ export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
     const allowParkour = previousMovements?.allowParkour !== false;
     const deadline = Date.now() + Math.max(1, Number(timeoutMs) || 1);
     const remainingMs = () => deadline - Date.now();
-    const searchBudget = () => {
+    const remainingBudget = () => {
         const remaining = remainingMs();
         if (remaining <= 0) {
             throw Object.assign(new Error(`Mining approach to ${label} exceeded its ${timeoutMs} ms time budget.`), {code: 'timeout'});
         }
-        return Math.min(remaining, 3000);
+        return remaining;
     };
+    const searchBudget = () => Math.min(remainingBudget(), 3000);
     const safeMovements = createMiningMovements(bot, {
         allowDigging: false,
         allowScaffolding: false,
@@ -169,7 +170,7 @@ export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
         }
 
         bot.pathfinder.setMovements(selectedMovements);
-        return await cancellable(bot, () => bot.pathfinder.goto(goal), searchBudget(),
+        return await cancellable(bot, () => bot.pathfinder.goto(goal), remainingBudget(),
             () => bot.pathfinder.setGoal(null));
     } finally {
         clearInterval(progressTimer);
