@@ -2496,12 +2496,13 @@ export async function goToBed(bot) {
     // that pending wake registered until the acknowledgement arrives or its bounded
     // expiry passes. A newer request takes ownership only after bot.sleep resolves.
     const previousSleep = latestSleeps.get(bot);
-    const sleep = { cancelled: false, accepted: false, pending: false, superseded: false, cleanupTimer: null, onSleep: null, wakePromise: null };
+    const sleep = { cancelled: false, accepted: false, pending: false, superseded: false, cleanupTimer: null, onSleep: null, onWake: null, wakePromise: null };
     const retireSleep = token => {
         if (!token) return;
         clearTimeout(token.cleanupTimer);
         token.cleanupTimer = null;
         if (token.onSleep) bot.off?.('sleep', token.onSleep);
+        if (token.onWake) bot.off?.('wake', token.onWake);
     };
     const removeSleep = token => {
         retireSleep(token);
@@ -2516,12 +2517,16 @@ export async function goToBed(bot) {
         if (!currentOwner) latestSleeps.set(bot, sleep);
         if (bot.isSleeping) {
             if (!sleep.wakePromise) {
-                sleep.wakePromise = Promise.resolve(bot.wake())
-                    .catch(err => console.warn('Getting out of bed:', err.message))
-                    .finally(() => {
-                        sleep.pending = false;
-                        removeSleep(sleep);
-                    });
+                // Mineflayer's wake() only sends the request; isSleeping is cleared
+                // asynchronously by the server's entityWake event. Keep ownership
+                // until that event so another cancelled token cannot send a duplicate.
+                sleep.wakePromise = Promise.resolve(bot.wake()).catch(err => {
+                    console.warn('Getting out of bed:', err.message);
+                    sleep.wakePromise = null;
+                }).then(() => {
+                    sleep.pending = false;
+                    if (!bot.isSleeping) removeSleep(sleep);
+                });
             }
             return sleep.wakePromise;
         }
@@ -2540,7 +2545,11 @@ export async function goToBed(bot) {
             if ((!currentOwner || currentOwner === sleep) && bot.isSleeping) getUp();
         });
     };
+    sleep.onWake = () => {
+        if (latestSleeps.get(bot) === sleep) removeSleep(sleep);
+    };
     bot.on?.('sleep', sleep.onSleep);
+    bot.on?.('wake', sleep.onWake);
     const unregister = onActionCleanup(bot, getUp);
     try {
         await bot.sleep(bed);
