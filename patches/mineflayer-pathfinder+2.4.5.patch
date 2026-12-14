@@ -357,7 +357,7 @@ diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/
      cost2 += this.safeOrBreak(blockC2, toBreak2)
      if (blockD2.height - block0.height > 1.2) cost2 += this.safeOrBreak(blockD2, toBreak2)
 @@ -554,6 +585,63 @@
-     neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
+     neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.filter(place => !place.useOne).length, cost, toBreak, toPlace))
    }
  
 +  getMoveWaterExit (node, neighbors) {
