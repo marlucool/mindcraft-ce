@@ -3,56 +3,72 @@ import Vec3 from 'vec3';
 import * as mc from '../../utils/mcdata.js';
 
 
-export function getNearestFreeSpace(bot, size=1, distance=8) {
+const EMPTY_BUILD_CELLS = new Set(['air', 'cave_air', 'void_air']);
+
+function hasFullBuildSupport(block) {
+    if (!block || block.boundingBox !== 'block') return false;
+    // A non-empty collision box is not necessarily a full-height, full-width
+    // support surface (slabs, carpets and many stairs are not suitable).
+    // Require at least one collision shape to cover the complete top face.
+    if (!Array.isArray(block.shapes)) return true;
+    return block.shapes.some(shape =>
+        Array.isArray(shape) && shape.length >= 6 &&
+        Number.isFinite(shape[0]) && Number.isFinite(shape[2]) &&
+        Number.isFinite(shape[3]) && Number.isFinite(shape[4]) &&
+        Number.isFinite(shape[5]) &&
+        shape[0] <= 0.001 && shape[2] <= 0.001 &&
+        shape[3] >= 0.999 && shape[4] >= 0.999 && shape[5] >= 0.999
+    );
+}
+
+export function getNearestFreeSpace(bot, width=1, distance=8, depth=width) {
     /**
-     * Get the nearest empty space with solid blocks beneath it of the given size.
-     * @param {Bot} bot - The bot to get the nearest free space for.
-     * @param {number} size - The (size x size) of the space to find, default 1.
-     * @param {number} distance - The maximum distance to search, default 8.
-     * @returns {Vec3} - The south west corner position of the nearest free space.
-     * @example
-     * let position = world.getNearestFreeSpace(bot, 1, 8);
-     **/
-    let empty_pos = bot.findBlocks({
-        matching: (block) => {
-            return block && block.name == 'air';
-        },
+     * Find the nearest rectangular footprint of empty cells, each supported by
+     * a full top face. The bot's current collision volume is never a build site.
+     * @param {Bot} bot
+     * @param {number} width - Footprint size along X.
+     * @param {number} distance - Search radius.
+     * @param {number} depth - Footprint size along Z; defaults to width.
+     * @returns {Vec3|null} The south-west corner of a complete build site.
+     */
+    if (!Number.isSafeInteger(width) || width < 1 ||
+        !Number.isSafeInteger(depth) || depth < 1) return null;
+    if (!bot || typeof bot.findBlocks !== 'function' || typeof bot.blockAt !== 'function') return null;
+
+    const emptyPositions = bot.findBlocks({
+        matching: block => EMPTY_BUILD_CELLS.has(block?.name),
         maxDistance: distance,
         count: 1000
-    });
-    // A candidate is not free if it intersects the bot's current collision volume.
+    }) || [];
+
     const feet = bot.entity?.position;
     const halfWidth = (bot.entity?.width ?? 0.6) / 2;
     const height = bot.entity?.height ?? 1.8;
-    const bodyTakes = cell => feet
-        && cell.x + 1 > feet.x - halfWidth && cell.x < feet.x + halfWidth
-        && cell.z + 1 > feet.z - halfWidth && cell.z < feet.z + halfWidth
-        && cell.y + 1 > feet.y && cell.y < feet.y + height;
+    const bodyTakes = cell => {
+        if (!feet) return false;
+        return cell.x + 1 > feet.x - halfWidth && cell.x < feet.x + halfWidth &&
+            cell.z + 1 > feet.z - halfWidth && cell.z < feet.z + halfWidth &&
+            cell.y + 1 > feet.y && cell.y < feet.y + height;
+    };
 
-    for (let i = 0; i < empty_pos.length; i++) {
-        let empty = true;
-        for (let x = 0; x < size; x++) {
-            for (let z = 0; z < size; z++) {
-                // Keep the candidate origin stable. Some Vec3 implementations mutate on offset().
-                const origin = empty_pos[i];
+    for (const origin of emptyPositions) {
+        let suitable = true;
+        for (let x = 0; x < width && suitable; x++) {
+            for (let z = 0; z < depth; z++) {
                 const candidate = new Vec3(origin.x + x, origin.y, origin.z + z);
                 const supportPosition = new Vec3(origin.x + x, origin.y - 1, origin.z + z);
                 const top = bot.blockAt(candidate);
-                const bottom = bot.blockAt(supportPosition);
-                if (!top || top.name !== 'air' || !bottom || bottom.drops.length == 0 || !bottom.diggable
-                    || bodyTakes(candidate)) {
-                    empty = false;
+                const support = bot.blockAt(supportPosition);
+                if (!EMPTY_BUILD_CELLS.has(top?.name) || !hasFullBuildSupport(support) || bodyTakes(candidate)) {
+                    suitable = false;
                     break;
                 }
             }
-            if (!empty) break;
         }
-        if (empty) {
-            return new Vec3(empty_pos[i].x, empty_pos[i].y, empty_pos[i].z);
-        }
+        if (suitable) return new Vec3(origin.x, origin.y, origin.z);
     }
+    return null;
 }
-
 
 export function getBlockAtPosition(bot, x=0, y=0, z=0) {
      /**
