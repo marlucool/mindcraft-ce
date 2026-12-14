@@ -90,6 +90,30 @@ export function protectUnharvestableBlocks(bot, movements) {
  * break it within a bounded time. This permits escape through ordinary stone
  * without letting a fallback route spend minutes on obsidian or bedrock.
  */
+
+/**
+ * Standard route profile for navigation which must not edit the world.
+ * Doors, jumps and ordinary traversal remain available; block breaking and
+ * temporary pillar placement are always disabled.
+ */
+export function createNonDestructiveMovements(bot, {
+    allowParkour = true,
+    allowDoorInteraction = true,
+} = {}) {
+    const movements = protectUnharvestableBlocks(bot, new pf.Movements(bot));
+    movements.canDig = false;
+    movements.scafoldingBlocks = [];
+    movements.allow1by1towers = false;
+    movements.allowParkour = allowParkour;
+    movements.placeCost = 4;
+    if (!allowDoorInteraction) movements.canOpenDoors = false;
+    for (const name of ['glass', 'glass_pane']) {
+        const id = mc.getBlockId(name);
+        if (id != null) movements.blocksCantBreak.add(id);
+    }
+    return movements;
+}
+
 export function canContinuePathDig(bot, block, maxDigMs = 15000) {
     if (!block?.diggable || typeof bot?.digTime !== 'function') return false;
     const digTime = bot.digTime(block);
@@ -1664,16 +1688,10 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
         return movements;
     };
 
-    const nonDestructiveMovements = configureMovements(
-        protectUnharvestableBlocks(bot, new pf.Movements(bot)),
-        {allowDigging: false, allowScaffolding: false}
-    );
-    // Glass is never a preferred route-edit target, even if a future movement
-    // implementation accidentally regresses the no-dig setting.
-    for (const block of ['glass', 'glass_pane']) {
-        const id = mc.getBlockId(block);
-        if (id != null) nonDestructiveMovements.blocksCantBreak.add(id);
-    }
+    const nonDestructiveMovements = createNonDestructiveMovements(bot, {
+        allowParkour: movementOptions.allowParkour !== false,
+        allowDoorInteraction: movementOptions.allowDoorInteraction !== false,
+    });
 
     const canUseDigFallback = movementOptions.allowDigging !== false;
     const canUseScaffoldFallback = movementOptions.allowScaffolding === true;
@@ -2045,8 +2063,8 @@ export async function followPlayer(bot, username, distance=4) {
     }
     if (!player) return null;
 
-    const move = new pf.Movements(bot);
-    move.digCost = 10;
+    const previousMovements = bot.pathfinder.movements;
+    const move = createNonDestructiveMovements(bot);
     bot.pathfinder.setMovements(move);
     let doorCheckInterval = startDoorInterval(bot);
     let followCleaned = false;
@@ -2056,6 +2074,10 @@ export async function followPlayer(bot, username, distance=4) {
         stopDoorInterval(bot, doorCheckInterval);
         doorCheckInterval = null;
         bot.pathfinder.stop();
+        // Do not overwrite a movement profile installed by a newer action.
+        if (previousMovements && bot.pathfinder.movements === move) {
+            bot.pathfinder.setMovements(previousMovements);
+        }
     };
     const unregisterFollowCleanup = onActionCleanup(bot, cleanupFollow);
 
@@ -2336,68 +2358,78 @@ export async function useDoor(bot, door_pos=null) {
         return false;
     }
 
-    // A raw setGoal plus a fixed delay can leave this action running after another
-    // command has taken over navigation. Make the wait cancellable and clear only
-    // this action's goal when it is interrupted.
-    bot.pathfinder.setGoal(new pf.goals.GoalNear(door_pos.x, door_pos.y, door_pos.z, 1));
-    await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 1000)),
-        1500, () => bot.pathfinder.setGoal(null));
-    assertActionOwner(bot);
-    while (bot.pathfinder.isMoving()) {
-        await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 100)),
-            500, () => bot.pathfinder.setGoal(null));
-        assertActionOwner(bot);
-    }
-
-    // setGoal is intentionally non-blocking here. Never interact with a distant
-    // doorway if pathfinding did not bring the bot within activation range.
-    const doorDistance = bot.entity.position.distanceTo(door_pos);
-    if (doorDistance > 4.5) {
-        log(bot, `Could not reach the door at ${door_pos}; it is ${doorDistance.toFixed(1)} blocks away.`);
-        return false;
-    }
-
-    const door_block = bot.blockAt(door_pos);
-    if (!door_block || !door_block.name?.includes('door')) {
-        log(bot, `Could not use the door at ${door_pos}; it is no longer present.`);
-        return false;
-    }
-    await bot.lookAt(door_pos.offset(0.5, 0.5, 0.5));
-    assertActionOwner(bot);
-    if (!door_block.getProperties?.().open && !door_block._properties?.open) {
-        await bot.activateBlock(door_block);
-        assertActionOwner(bot);
-    }
-
-    // Register cleanup outside the action context: setControlState is guarded
-    // against stale actions, but cleanup must still release a held movement key.
-    let forwardReleased = false;
-    const releaseForward = () => {
-        if (forwardReleased) return;
-        forwardReleased = true;
-        try {
-            bot.setControlState('forward', false);
-        } catch (error) {
-            // The registered cleanup runs before the next action; finally may run after abort.
-            if (!actionContext(bot)?.signal.aborted) throw error;
-        }
-    };
-    const unregister = onActionCleanup(bot, releaseForward);
+    const previousMovements = bot.pathfinder.movements;
+    const doorMovements = createNonDestructiveMovements(bot);
+    bot.pathfinder.setMovements(doorMovements);
     try {
-        bot.setControlState('forward', true);
-        await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 600)),
-            1000, releaseForward);
+        // A raw setGoal plus a fixed delay can leave this action running after another
+        // command has taken over navigation. Make the wait cancellable and clear only
+        // this action's goal when it is interrupted.
+        bot.pathfinder.setGoal(new pf.goals.GoalNear(door_pos.x, door_pos.y, door_pos.z, 1));
+        await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 1000)),
+            1500, () => bot.pathfinder.setGoal(null));
         assertActionOwner(bot);
-        releaseForward();
-        await bot.activateBlock(door_block);
+        while (bot.pathfinder.isMoving()) {
+            await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 100)),
+                500, () => bot.pathfinder.setGoal(null));
+            assertActionOwner(bot);
+        }
+    
+        // setGoal is intentionally non-blocking here. Never interact with a distant
+        // doorway if pathfinding did not bring the bot within activation range.
+        const doorDistance = bot.entity.position.distanceTo(door_pos);
+        if (doorDistance > 4.5) {
+            log(bot, `Could not reach the door at ${door_pos}; it is ${doorDistance.toFixed(1)} blocks away.`);
+            return false;
+        }
+    
+        const door_block = bot.blockAt(door_pos);
+        if (!door_block || !door_block.name?.includes('door')) {
+            log(bot, `Could not use the door at ${door_pos}; it is no longer present.`);
+            return false;
+        }
+        await bot.lookAt(door_pos.offset(0.5, 0.5, 0.5));
         assertActionOwner(bot);
-    } finally {
-        releaseForward();
-        unregister();
+        if (!door_block.getProperties?.().open && !door_block._properties?.open) {
+            await bot.activateBlock(door_block);
+            assertActionOwner(bot);
+        }
+    
+        // Register cleanup outside the action context: setControlState is guarded
+        // against stale actions, but cleanup must still release a held movement key.
+        let forwardReleased = false;
+        const releaseForward = () => {
+            if (forwardReleased) return;
+            forwardReleased = true;
+            try {
+                bot.setControlState('forward', false);
+            } catch (error) {
+                // The registered cleanup runs before the next action; finally may run after abort.
+                if (!actionContext(bot)?.signal.aborted) throw error;
+            }
+        };
+        const unregister = onActionCleanup(bot, releaseForward);
+        try {
+            bot.setControlState('forward', true);
+            await cancellable(bot, () => new Promise(resolve => setTimeout(resolve, 600)),
+                1000, releaseForward);
+            assertActionOwner(bot);
+            releaseForward();
+            await bot.activateBlock(door_block);
+            assertActionOwner(bot);
+        } finally {
+            releaseForward();
+            unregister();
+        }
+    
+        log(bot, `Used door at ${door_pos}.`);
+        return true;
     }
-
-    log(bot, `Used door at ${door_pos}.`);
-    return true;
+    } finally {
+        if (previousMovements && bot.pathfinder.movements === doorMovements) {
+            bot.pathfinder.setMovements(previousMovements);
+        }
+    }
 }
 
 const latestSleeps = new WeakMap();
