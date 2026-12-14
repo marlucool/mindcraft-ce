@@ -117,20 +117,20 @@ function command(name) {
 }
 
 test('topography commands are registered and documented', () => {
-    for (const name of ['!topography', '!area_composition', '!shoreline', '!mapRecall']) {
+    for (const name of ['!topography', '!area_composition', '!shoreline', '!mapRecall', '!recall']) {
         assert.equal(commands.commandExists(name), true, `${name} not registered`);
     }
     const docs = commands.getCommandDocs({ blocked_actions: [] });
-    for (const name of ['!topography', '!area_composition', '!shoreline', '!mapRecall']) {
+    for (const name of ['!topography', '!area_composition', '!shoreline', '!mapRecall', '!recall']) {
         assert.match(docs, new RegExp(name.replace('!', '\\!')));
     }
     const parsed = commands.parseCommandMessage('!shoreline(8, 8, 16)');
     assert.deepEqual(parsed.args, [8, 8, 16]);
 });
 
-test('the map recall command is named for the map and leaves !recall free', () => {
+test('the map recall command keeps the legacy !recall alias', () => {
     assert.equal(commands.commandExists('!mapRecall'), true);
-    assert.equal(commands.commandExists('!recall'), false);
+    assert.equal(commands.commandExists('!recall'), true);
 });
 
 test('!topography formats runs and shoreline crossings', async () => {

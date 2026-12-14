@@ -98,6 +98,10 @@ test('a stop during a coordinate walk still cancels goToPosition', async () => {
         controller.abort(Object.assign(new Error('Action cancelled'), { code: 'interrupted' }));
         return noPath();
     });
+    // Ensure both path searches reach the walk, where the injected walk error aborts the action.
+    bot.pathfinder.getPathFromTo = function* () {
+        yield { result: { status: 'success', path: [] } };
+    };
     const owner = { id: 2, bot, controller, signal: controller.signal, cleanups: new Set() };
     await assert.rejects(withAction(owner, () => skills.goToPosition(bot, 5, 64, 0, 2)), /cancelled/i);
 });
