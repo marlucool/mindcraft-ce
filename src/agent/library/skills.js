@@ -68,7 +68,7 @@ export function log(bot, message) {
  * from the preferred, non-destructive route. The destructive fallback remains
  * available for emergency escape routes.
  */
-export function protectUnharvestableBlocks(bot, movements) {
+export function protectUnharvestableBlocks(bot, movements, { allowBoundedHandDigging = false } = {}) {
     if (!movements?.blocksCantBreak?.add || bot.game?.gameMode === 'creative') return movements;
 
     const availableTools = new Set((bot.inventory?.items?.() ?? []).map(item => item.type));
@@ -78,7 +78,8 @@ export function protectUnharvestableBlocks(bot, movements) {
         if (!Number.isInteger(block?.id)) continue;
         const requiredTools = Object.keys(block.harvestTools ?? {}).map(Number);
         if (requiredTools.length === 0) continue;
-        if (!requiredTools.some(toolId => availableTools.has(toolId))) {
+        if (!requiredTools.some(toolId => availableTools.has(toolId)) &&
+            !(allowBoundedHandDigging && canContinuePathDig(bot, block, 15000))) {
             movements.blocksCantBreak.add(block.id);
         }
     }
@@ -831,6 +832,7 @@ export async function pickupNearbyItems(bot, allowDig=false) {
                     {
                         allowDigging: tries > 0 && allowDig,
                         allowScaffolding: false,
+                        allowBoundedHandDigging: tries > 0 && allowDig,
                         // Keep both A* searches short enough that the pickup
                         // action's overall deadline remains meaningful.
                         pathfindTimeoutMs: 750,
@@ -1660,7 +1662,7 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
      * Optional movementOptions can forbid digging or scaffold placement for tightly bounded moves.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {pf.goals.Goal} goal, the goal to navigate to.
-     * @param {{allowDigging?: boolean, allowScaffolding?: boolean, allowDoorInteraction?: boolean, pathfindTimeoutMs?: number, navigationTimeoutMs?: number}} movementOptions
+     * @param {{allowDigging?: boolean, allowScaffolding?: boolean, allowBoundedHandDigging?: boolean, allowDoorInteraction?: boolean, pathfindTimeoutMs?: number, navigationTimeoutMs?: number}} movementOptions
      **/
 
     if (bot.interrupt_code) return false;
@@ -1694,7 +1696,9 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
     const canUseDigFallback = movementOptions.allowDigging !== false;
     const canUseScaffoldFallback = movementOptions.allowScaffolding === true;
     const destructiveMovements = configureMovements(
-        protectUnharvestableBlocks(bot, new pf.Movements(bot)),
+        protectUnharvestableBlocks(bot, new pf.Movements(bot), {
+            allowBoundedHandDigging: movementOptions.allowBoundedHandDigging === true,
+        }),
         {
             allowDigging: canUseDigFallback,
             allowScaffolding: canUseScaffoldFallback
