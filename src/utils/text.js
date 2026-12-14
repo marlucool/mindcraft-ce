@@ -91,6 +91,36 @@ export function wordOverlapScore(text1, text2) {
 // - separates repeat assistant messages with filler user messages
 // This function is intentionally pure: callers can safely reuse their original
 // history after provider-specific formatting.
+function contentParts(content) {
+    if (Array.isArray(content)) {
+        return content
+            .filter(block => block && !(block.type === 'text' &&
+                (typeof block.text !== 'string' || !block.text.trim())))
+            .map(block => ({ ...block }));
+    }
+    if (typeof content === 'string') {
+        const text = content.trim();
+        return text ? [{ type: 'text', text }] : [];
+    }
+    if (content === undefined || content === null) return [];
+    return [{ type: 'text', text: String(content) }];
+}
+
+function mergeContent(left, right) {
+    if (typeof left === 'string' && typeof right === 'string') {
+        const a = left.trim();
+        const b = right.trim();
+        return a && b ? `${a}\n${b}` : a || b;
+    }
+    return [...contentParts(left), ...contentParts(right)];
+}
+
+// Enforces stricter turn order and roles:
+// - system messages are treated as user messages and prefixed with SYSTEM:
+// - combines repeated messages from users without flattening multimodal parts
+// - separates repeat assistant messages with filler user messages
+// This function is intentionally pure: callers can safely reuse their original
+// history after provider-specific formatting.
 export function strictFormat(turns) {
     let prev_role = null;
     const messages = [];
@@ -99,12 +129,18 @@ export function strictFormat(turns) {
     for (const source of turns) {
         const msg = {
             ...source,
-            content: typeof source.content === 'string' ? source.content.trim() : source.content,
+            content: Array.isArray(source.content)
+                ? contentParts(source.content)
+                : typeof source.content === 'string' ? source.content.trim() : source.content,
         };
 
         if (msg.role === 'system') {
             msg.role = 'user';
-            msg.content = 'SYSTEM: ' + msg.content;
+            if (Array.isArray(msg.content)) {
+                msg.content = [{ type: 'text', text: 'SYSTEM: ' }, ...msg.content];
+            } else {
+                msg.content = 'SYSTEM: ' + (msg.content ?? '');
+            }
         }
 
         if (msg.role === prev_role && msg.role === 'assistant') {
@@ -115,7 +151,7 @@ export function strictFormat(turns) {
             const index = messages.length - 1;
             messages[index] = {
                 ...messages[index],
-                content: messages[index].content + '\n' + msg.content,
+                content: mergeContent(messages[index].content, msg.content),
             };
         }
         else {

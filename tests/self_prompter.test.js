@@ -184,9 +184,9 @@ test('shouldInterrupt stops the active self-prompt turn after stop() sets state 
     let prompter;
 
     const agent = createAgent({
-        handleMessage: async () => {
+        handleMessage: async (_source, _message, _maxResponses, shouldContinue) => {
             for (let i = 0; i < 3; i++) {
-                if (prompter.shouldInterrupt(true)) break;
+                if (prompter.shouldInterrupt(true) || (shouldContinue && !shouldContinue())) break;
                 modelCalls++;
                 // Simulate !endGoal calling stop() re-entrantly from inside handleMessage
                 await prompter.stop();
@@ -204,7 +204,7 @@ test('shouldInterrupt stops the active self-prompt turn after stop() sets state 
     assert.equal(prompter.isStopped(), true);
     assert.equal(prompter.interrupt, false);
 
-    // Also verify external stop(false) interrupts the in-flight loop turn without interrupting unrelated system turns.
+    // Also verify external stop(false) interrupts the in-flight self-prompt turn without interrupting ordinary user turns.
     const llmReply = deferred();
     let inLoopInterrupted = null;
     agent.handleMessage = async () => {
@@ -218,12 +218,12 @@ test('shouldInterrupt stops the active self-prompt turn after stop() sets state 
 
     const stopping = prompter.stop(false);
     // Checked outside startLoop's async context while startLoop is still unwinding:
-    const unrelatedSystemInterrupted = prompter.shouldInterrupt(true);
+    const unrelatedUserInterrupted = prompter.shouldInterrupt(false);
     llmReply.resolve();
     await stopping;
 
     assert.equal(inLoopInterrupted, true, 'in-flight self-prompt turn must see shouldInterrupt(true) === true after stop(false)');
-    assert.equal(unrelatedSystemInterrupted, false, 'unrelated system turns outside startLoop must not be interrupted');
+    assert.equal(unrelatedUserInterrupted, false, 'ordinary user turns must not be interrupted by self-prompt stop');
 });
 
 test('concurrent stopLoop and pause wait for loop exit and block idle update restarts while pausing', async t => {

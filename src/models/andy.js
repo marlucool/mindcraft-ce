@@ -1,4 +1,5 @@
 import { hasKey, getKey } from '../utils/keys.js';
+import settings from '../agent/settings.js';
 import { strictFormat, stripThinking } from '../utils/text.js';
 
 export const ANDY_API_URL = 'https://andy.mindcraft-ce.com';
@@ -242,16 +243,25 @@ export class Andy {
     async send(endpoint, body, { signal } = {}) {
         const url = new URL(endpoint, this.base_url);
         const headers = { 'Content-Type': 'application/json' };
-        const trustedTransport = url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+        const officialOrigin = new URL(ANDY_API_URL).origin;
+        const trustedTransport = url.origin === officialOrigin
+            || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
         const apiKey = trustedTransport ? andyAPIKey() : null;
         if (apiKey) {
             headers['Authorization'] = `Bearer ${apiKey}`;
+        }
+        const dataSharingOptIn = settings.andy_data_sharing === true
+            && url.protocol === 'https:'
+            && url.origin === officialOrigin;
+        if (dataSharingOptIn) {
+            headers['X-Mindcraft-Data-Log'] = 'allowed';
         }
         const request = new Request(url, {
             method: 'POST',
             headers,
             body: JSON.stringify(body),
-            signal
+            signal,
+            redirect: dataSharingOptIn ? 'error' : 'follow'
         });
         const res = await fetch(request);
         if (!res.ok) {
