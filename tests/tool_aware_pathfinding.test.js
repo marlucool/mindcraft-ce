@@ -178,3 +178,14 @@ test('scaffolding fallback requires explicit permission', async () => {
     assert.equal(state.selected[0].allow1by1towers, true);
     assert.ok(state.selected[0].scafoldingBlocks.length > 0);
 });
+
+test('a timed-out digging fallback keeps the live route non-destructive', async () => {
+    const state = navigationBot(['noPath', 'timeout']);
+    await runNavigation(state);
+
+    assert.equal(state.searched.length, 2);
+    assert.equal(state.selected.length, 1);
+    assert.equal(state.selected[0].canDig, false);
+    assert.equal(state.selected[0].allow1by1towers, false);
+    assert.deepEqual(state.selected[0].scafoldingBlocks, []);
+});
