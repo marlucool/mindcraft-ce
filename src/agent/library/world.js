@@ -91,6 +91,10 @@ export function getNearestFreeSpace(bot, width=1, distance=8, depth=width, clear
                     // as the floor of a basement/shelter that has to excavate below grade.
                     const volumeBlock = worldQueries().blockAt(bot, volumeCell);
                     if (relativeY < 0) {
+                        // Air beneath the anchor is already excavated; it does not need
+                        // to be diggable. Solid cells must be breakable within the same
+                        // bounded limit used by the eventual construction action.
+                        if (EMPTY_BUILD_CELLS.has(volumeBlock?.name)) continue;
                         if (!volumeBlock || volumeBlock.diggable !== true ||
                             volumeBlock.name === 'bedrock' ||
                             (typeof bot.digTime === 'function' &&
