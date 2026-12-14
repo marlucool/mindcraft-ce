@@ -132,8 +132,9 @@ export function getFirstBlockAboveHead(bot, ignore_types=null, distance=32) {
     else {
         if (!Array.isArray(ignore_types))
             ignore_types = [ignore_types];
-        for(let ignore_type of ignore_types) {
-            if (mc.getBlockId(ignore_type)) ignore_blocks.push(ignore_type);
+        for (const ignore_type of ignore_types) {
+            // Air has block ID 0; test existence rather than truthiness.
+            if (mc.getBlockId(ignore_type) !== null) ignore_blocks.push(ignore_type);
         }
     }
     // The block above, stops when it finds a solid block .
