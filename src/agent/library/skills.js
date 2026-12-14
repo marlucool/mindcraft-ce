@@ -1732,15 +1732,14 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
             throw error;
         }
 
-        // A successful fallback search authorizes the fallback profile. A timeout
-        // is still inconclusive, but safe routing has already been ruled out; the
-        // live navigator may continue searching with only the explicitly permitted
-        // fallback capabilities.
-        final_movements = destructiveMovements;
+        // Only a completed fallback search can authorize terrain edits. A timeout,
+        // partial result, or missing iterator is inconclusive: keep the safe profile
+        // while the live navigator continues, rather than guessing that digging helps.
         if (destructivePath?.status === 'success') {
+            final_movements = destructiveMovements;
             log(bot, `Found a fallback path (digging=${canUseDigFallback}, scaffolding=${canUseScaffoldFallback}).`);
         } else {
-            log(bot, 'Fallback search timed out; continuing only with its explicitly permitted movement options.');
+            log(bot, 'Fallback search was inconclusive; continuing with digging and scaffolding disabled.');
         }
     } else {
         // A timeout, partial result or missing result is not proof that safe travel
