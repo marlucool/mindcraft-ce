@@ -5,6 +5,10 @@ import { defaultClaudeMaxTokens } from './claude_limits.js';
 import { asBlocks, markTextRequest } from './prompt_cache.js';
 import { isFreshTurn } from './prompt_layout.js';
 
+function requestSignal(options) {
+    return options?.signal ?? (typeof options?.addEventListener === 'function' ? options : undefined);
+}
+
 export class Claude {
     static prefix = 'anthropic';
     constructor(model_name, url, params) {
@@ -20,7 +24,8 @@ export class Claude {
         this.anthropic = new Anthropic(config);
     }
 
-    async sendRequest(turns, systemMessage) {
+    async sendRequest(turns, systemMessage, _imageBuffer = null, requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
         // The fresh block is sent once, after the conversation. Pull it off before
         // formatting so strictFormat cannot merge it into a cached history block.
         const sourceTurns = [...(turns ?? [])];
@@ -57,7 +62,7 @@ export class Claude {
                     system: body.system,
                     messages,
                     ...params
-                });
+                }, signal ? { signal } : undefined);
 
                 console.log('Received.')
                 if (resp.stop_reason === 'refusal') {
@@ -77,6 +82,7 @@ export class Claude {
             }
         }
         catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if (err.message.includes("does not support image input")) {
                 res = "Vision is only supported by certain models.";
             } else {
@@ -87,7 +93,7 @@ export class Claude {
         return res;
     }
 
-    async sendVisionRequest(turns, systemMessage, imageBuffer) {
+    async sendVisionRequest(turns, systemMessage, imageBuffer, requestOptions = {}) {
         const imageMessages = [...turns];
         imageMessages.push({
             role: "user",
@@ -107,7 +113,7 @@ export class Claude {
             ]
         });
 
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, undefined, requestOptions);
     }
 
     async embed(text) {

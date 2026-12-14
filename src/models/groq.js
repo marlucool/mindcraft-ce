@@ -6,6 +6,10 @@ import { stripThinking } from '../utils/text.js';
 // Go to grok.js for that. :)
 
 // Umbrella class for everything under the sun... That GroqCloud provides, that is.
+function requestSignal(options) {
+    return options?.signal ?? (typeof options?.addEventListener === 'function' ? options : undefined);
+}
+
 export class GroqCloudAPI {
     static prefix = 'groq';
 
@@ -30,7 +34,8 @@ export class GroqCloudAPI {
 
     }
 
-    async sendRequest(turns, systemMessage, stop_seq = null) {
+    async sendRequest(turns, systemMessage, stop_seq = null, requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
         // Construct messages array
         let messages = [{"role": "system", "content": systemMessage}].concat(turns);
 
@@ -56,13 +61,14 @@ export class GroqCloudAPI {
                 "stream": false,
                 "stop": stop_seq,
                 ...(this.params || {})
-            });
+            }, signal ? { signal } : undefined);
 
             res = completion.choices[0].message.content;
 
             res = stripThinking(res);
         }
         catch(err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if (err.message.includes("content must be a string")) {
                 res = "Vision is only supported by certain models.";
             } else {
@@ -73,7 +79,7 @@ export class GroqCloudAPI {
         return res;
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, requestOptions = {}) {
         const imageMessages = messages.filter(message => message.role !== 'system');
         imageMessages.push({
             role: "user",
@@ -88,7 +94,7 @@ export class GroqCloudAPI {
             ]
         });
         
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, null, requestOptions);
     }
 
     async embed(_) {

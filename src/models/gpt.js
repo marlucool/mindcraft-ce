@@ -8,6 +8,10 @@ export function supportsStopSequences(modelName) {
     return !/(^|[/:])(?:o\d+|gpt-5)(?:[-./:]|$)/.test(name);
 }
 
+function requestSignal(options) {
+    return options?.signal ?? (typeof options?.addEventListener === 'function' ? options : undefined);
+}
+
 function appendStopSequence(content, stopSequence) {
     if (!Array.isArray(content)) return `${content ?? ''}${stopSequence}`;
     const parts = content.map(part => part && typeof part === 'object' ? { ...part } : part);
@@ -51,7 +55,8 @@ export class GPT {
         this.openai = new OpenAIApi(config);
     }
 
-    async sendRequest(turns, systemMessage, stop_seq='***') {
+    async sendRequest(turns, systemMessage, stop_seq='***', requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
         const model = this.model_name || "gpt-5.4-mini";
         let res;
 
@@ -72,7 +77,7 @@ export class GPT {
                 if (!supportsStopSequences(model)) {
                     delete pack.stop;
                 }
-                const completion = await this.openai.chat.completions.create(pack);
+                const completion = await this.openai.chat.completions.create(pack, signal ? { signal } : undefined);
                 if (completion.choices[0].finish_reason == 'length')
                     console.warn('Model response stopped with finish_reason=length; returning partial response.');
                 console.log('Received.');
@@ -90,7 +95,7 @@ export class GPT {
                     instructions: systemMessage,
                     input: messages,
                     ...(this.params || {})
-                });
+                }, signal ? { signal } : undefined);
                 console.log('Received.');
                 res = response.output_text;
                 const stop_seq_index = res.indexOf(stop_seq);
@@ -98,9 +103,11 @@ export class GPT {
             }
         }
         catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if ((err.message == 'Context length exceeded' || err.code == 'context_length_exceeded') && turns.length > 1) {
                 console.log('Context length exceeded, trying again with shorter context.');
-                return await this.sendRequest(turns.slice(1), systemMessage, stop_seq);
+                if (signal?.aborted) throw signal.reason ?? err;
+                return await this.sendRequest(turns.slice(1), systemMessage, stop_seq, requestOptions);
             } else if (err.message.includes('image_url')) {
                 console.log(err);
                 res = 'Vision is only supported by certain models.';
@@ -112,7 +119,7 @@ export class GPT {
         return res;
     }
 
-    sendVisionRequest(messages, systemMessage, imageBuffer) {
+    sendVisionRequest(messages, systemMessage, imageBuffer, requestOptions = {}) {
         let imageMessages = [...messages];
         imageMessages.push({
             role: "user",
@@ -130,7 +137,7 @@ export class GPT {
                 content: toChatCompletionContent(message.content)
             }));
         }
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, undefined, requestOptions);
     }
 
     async embed(text) {

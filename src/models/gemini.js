@@ -42,7 +42,8 @@ export class Gemini {
         this.genAI = new GoogleGenAI({apiKey: getKey('GEMINI_API_KEY')});
     }
 
-    async sendRequest(turns, systemMessage) {
+    async sendRequest(turns, systemMessage, _imageBuffer = null, requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
         console.log('Awaiting Google API response...');
 
         turns = strictFormat(turns);
@@ -60,7 +61,8 @@ export class Gemini {
             safetySettings: this.safetySettings,
             config: {
                 systemInstruction: systemMessage,
-                ...(this.params || {})
+                ...(this.params || {}),
+                ...(signal ? { abortSignal: signal } : {})
             }
         });
         const response = await result.text;
@@ -70,7 +72,8 @@ export class Gemini {
         return response;
     }
 
-    async sendVisionRequest(turns, systemMessage, imageBuffer) {
+    async sendVisionRequest(turns, systemMessage, imageBuffer, requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
         const imagePart = {
             inlineData: {
                 data: imageBuffer.toString('base64'),
@@ -100,12 +103,14 @@ export class Gemini {
                 safetySettings: this.safetySettings,
                 config: {
                     systemInstruction: systemMessage,
-                    ...(this.params || {})
+                    ...(this.params || {}),
+                    ...(signal ? { abortSignal: signal } : {})
                 }
             });
             res = await result.text;
             console.log('Received.');
         } catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             console.log(err);
             if (err.message.includes("Image input modality is not enabled for models/")) {
                 res = "Vision is only supported by certain models.";
