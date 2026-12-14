@@ -70,11 +70,10 @@ test('mining enables digging and carried safe scaffolds only when fallback is re
 });
 
 
-function miningNavigationBot(statuses, items = []) {
+function miningNavigationBot(statuses, items = [], previousMovements = {name: 'previous'}) {
     const bot = new EventEmitter();
     const searched = [];
     const usedMovements = [];
-    const previousMovements = {name: 'previous'};
     Object.assign(bot, {
         registry,
         version: '1.21.11',
@@ -155,4 +154,21 @@ test('mining does not start a destructive route when both searches return noPath
     assert.equal(state.searched.length, 2);
     assert.equal(state.usedMovements.length, 0);
     assert.equal(state.bot.pathfinder.movements, state.previousMovements);
+});
+
+
+test('plant collection restrictions survive a failed safe route', async () => {
+    const plantMovements = {
+        name: 'plant-only',
+        canDig: false,
+        allowParkour: false,
+        allow1by1towers: false,
+        scafoldingBlocks: [],
+    };
+    const state = miningNavigationBot(['noPath'], [], plantMovements);
+
+    await assert.rejects(runMiningNavigation(state), {name: 'NoPath'});
+    assert.equal(state.searched.length, 1, 'no destructive fallback search is permitted');
+    assert.equal(state.usedMovements.length, 0);
+    assert.equal(state.bot.pathfinder.movements, plantMovements);
 });
