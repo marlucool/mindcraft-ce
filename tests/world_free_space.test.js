@@ -129,13 +129,32 @@ test('build-site clearance preserves intentional underground excavation', () => 
         entity: {position: new Vec3(-4, 64, -4)},
         findBlocks: ({matching}) => matching({name: 'air'}) ? [candidate] : [],
         blockAt: pos => pos.y <= 63
-            ? {name: 'dirt', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]]}
-            : {name: 'air', boundingBox: 'empty', shapes: []},
+            ? {name: 'dirt', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]], diggable: true}
+            : {name: 'air', boundingBox: 'empty', shapes: [], diggable: false},
     };
 
     assert.deepEqual(world.getNearestFreeSpace(bot, 1, 8, 1, 4, -2), candidate);
 });
 
+
+
+test('a negative-offset build site rejects bedrock in the required excavation volume', () => {
+    const candidate = new Vec3(4, 64, 4);
+    const bot = {
+        entity: { position: new Vec3(-4, 64, -4) },
+        findBlocks: ({ matching }) => matching({ name: 'air' }) ? [candidate] : [],
+        blockAt: pos => {
+            if (pos.y === 63) return {
+                name: 'bedrock', boundingBox: 'block',
+                shapes: [[0, 0, 0, 1, 1, 1]], diggable: false,
+            };
+            return { name: 'air', boundingBox: 'empty', shapes: [], diggable: false };
+        },
+    };
+    // Bedrock remains valid as ordinary support for offset-zero builds, but not
+    // when this template needs to excavate the block below the anchor.
+    assert.equal(world.getNearestFreeSpace(bot, 1, 8, 1, 2, -1), null);
+});
 
 test('a negative-offset build site cannot overlap the bot in an upper structure cell', () => {
     const candidate = new Vec3(4, 63, 4);
