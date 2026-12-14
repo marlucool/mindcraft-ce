@@ -714,15 +714,63 @@ export class Prompter {
         }
     }
 
+    async requestVision(messages, systemMessage, imageBuffer, role = 'vision') {
+        const cancelEpoch = this.cancelEpoch;
+        const roleEpoch = this.roleEpochs.get(role) || 0;
+        const controller = new AbortController();
+        controller.role = role;
+        this.pendingControllers.add(controller);
+        let timeout = null;
+        let abortListener = null;
+        const aborted = new Promise((_, reject) => {
+            abortListener = () => reject(controller.signal.reason
+                ?? Object.assign(new Error('Vision request cancelled'), { name: 'AbortError' }));
+            controller.signal.addEventListener('abort', abortListener, { once: true });
+            if (controller.signal.aborted) abortListener();
+        });
+        try {
+            await Promise.race([this.checkCooldown(), aborted]);
+            if (cancelEpoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) {
+                throw Object.assign(new Error('Vision request cancelled'), { name: 'AbortError' });
+            }
+            if (!this.vision_model || typeof this.vision_model.sendVisionRequest !== 'function') {
+                throw new Error('No vision-capable model is configured for this profile.');
+            }
+            const timeoutSeconds = Number(this.profile.request_timeout_seconds ?? settings.request_timeout_seconds ?? 120);
+            if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
+                throw new Error('request_timeout_seconds must be a positive finite number.');
+            }
+            timeout = setTimeout(() => {
+                const error = new Error(`Vision request exceeded its ${timeoutSeconds}s timeout.`);
+                error.name = 'TimeoutError';
+                controller.abort(error);
+            }, timeoutSeconds * 1000);
+            const request = Promise.resolve().then(() =>
+                this.usage.run(role, () =>
+                    this.vision_model.sendVisionRequest(messages, systemMessage, imageBuffer, controller.signal)
+                )
+            );
+            request.catch(() => {});
+            const response = await Promise.race([request, aborted]);
+            if (cancelEpoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) {
+                throw Object.assign(new Error('Vision request cancelled'), { name: 'AbortError' });
+            }
+            const cleanResponse = stripThinking(response);
+            if (!cleanResponse || isProviderFailureResponse(cleanResponse)) {
+                throw new Error('Vision provider returned no usable response.');
+            }
+            return cleanResponse;
+        } finally {
+            if (timeout) clearTimeout(timeout);
+            if (abortListener) controller.signal.removeEventListener('abort', abortListener);
+            this.pendingControllers.delete(controller);
+        }
+    }
+
     async promptVision(messages, imageBuffer) {
-        await this.checkCooldown();
         let prompt = this.profile.image_analysis;
         prompt = await this.replaceStrings(prompt, messages, null, null, null);
-        const response = stripThinking(await this.usage.run('vision', () => this.vision_model.sendVisionRequest(messages, prompt, imageBuffer)));
-        if (!response || isProviderFailureResponse(response)) {
-            throw new Error('Vision provider returned no usable response.');
-        }
-        return response;
+        return await this.requestVision(messages, prompt, imageBuffer, 'vision');
     }
 
     async promptGoalSetting(messages, last_goals) {

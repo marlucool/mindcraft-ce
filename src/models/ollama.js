@@ -50,12 +50,15 @@ export class Ollama {
                     console.log('Context length exceeded, trying again with shorter context.');
                     return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer, { signal });
                 }
+                if (signal?.aborted) {
+                    throw signal.reason ?? Object.assign(new Error('Ollama request aborted'), { name: 'AbortError' });
+                }
                 console.log(err);
                 const retryable = err.status === 429 || (err.status >= 500 && err.status < 600) || !err.status;
                 if (retryable && attempt < maxAttempts) {
                     const delayMs = Math.min(1000 * 2 ** (attempt - 1), 10000);
                     console.log(`Ollama request failed (${err.status ?? 'network error'}), retrying in ${delayMs}ms...`);
-                    await this.wait(delayMs);
+                    await this.wait(delayMs, signal);
                     continue;
                 }
                 // A provider failure is not a completed model response. Let callers decide
@@ -97,8 +100,23 @@ export class Ollama {
         return finalRes;
     }
 
-    async wait(delayMs) {
-        return await new Promise(resolve => setTimeout(resolve, delayMs));
+    async wait(delayMs, signal) {
+        if (signal?.aborted) {
+            throw signal.reason ?? Object.assign(new Error('Ollama request aborted'), { name: 'AbortError' });
+        }
+        return await new Promise((resolve, reject) => {
+            let timer;
+            const cleanup = () => signal?.removeEventListener('abort', abort);
+            const finish = () => { cleanup(); resolve(); };
+            const abort = () => {
+                clearTimeout(timer);
+                cleanup();
+                reject(signal.reason ?? Object.assign(new Error('Ollama request aborted'), { name: 'AbortError' }));
+            };
+            timer = setTimeout(finish, delayMs);
+            signal?.addEventListener('abort', abort, { once: true });
+            if (signal?.aborted) abort();
+        });
     }
 
     async embed(text) {
@@ -127,6 +145,8 @@ export class Ollama {
     }
 
     async sendVisionRequest(messages, systemMessage, imageBuffer, requestOptions = {}) {
-        return await this.sendRequest(messages, systemMessage, imageBuffer, requestOptions);
+        const signal = requestOptions?.signal
+            ?? (typeof requestOptions?.addEventListener === 'function' ? requestOptions : undefined);
+        return await this.sendRequest(messages, systemMessage, imageBuffer, { signal });
     }
 }

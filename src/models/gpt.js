@@ -8,6 +8,30 @@ export function supportsStopSequences(modelName) {
     return !/(^|[/:])(?:o\d+|gpt-5)(?:[-./:]|$)/.test(name);
 }
 
+function appendStopSequence(content, stopSequence) {
+    if (!Array.isArray(content)) return `${content ?? ''}${stopSequence}`;
+    const parts = content.map(part => part && typeof part === 'object' ? { ...part } : part);
+    for (let i = parts.length - 1; i >= 0; i--) {
+        if ((parts[i]?.type === 'input_text' || parts[i]?.type === 'text') && typeof parts[i].text === 'string') {
+            parts[i].text += stopSequence;
+            return parts;
+        }
+    }
+    parts.push({ type: 'input_text', text: stopSequence });
+    return parts;
+}
+
+function toChatCompletionContent(content) {
+    if (!Array.isArray(content)) return content;
+    return content.map(part => {
+        if (part?.type === 'input_text') return { type: 'text', text: part.text };
+        if (part?.type === 'input_image') {
+            return { type: 'image_url', image_url: typeof part.image_url === 'string' ? { url: part.image_url } : part.image_url };
+        }
+        return part && typeof part === 'object' ? { ...part } : part;
+    });
+}
+
 export class GPT {
     static prefix = 'openai';
     constructor(model_name, url, params) {
@@ -57,10 +81,10 @@ export class GPT {
             // otherwise, use responses
             else {
                 let messages = strictFormat(turns);
-                messages = messages.map(message => {
-                    message.content += stop_seq;
-                    return message;
-                });
+                messages = messages.map(message => ({
+                    ...message,
+                    content: appendStopSequence(message.content, stop_seq)
+                }));
                 const response = await this.openai.responses.create({
                     model: model,
                     instructions: systemMessage,
@@ -89,7 +113,7 @@ export class GPT {
     }
 
     sendVisionRequest(messages, systemMessage, imageBuffer) {
-        const imageMessages = [...messages];
+        let imageMessages = [...messages];
         imageMessages.push({
             role: "user",
             content: [
@@ -100,7 +124,12 @@ export class GPT {
                 }
             ]
         });
-
+        if (this.url) {
+            imageMessages = imageMessages.map(message => ({
+                ...message,
+                content: toChatCompletionContent(message.content)
+            }));
+        }
         return this.sendRequest(imageMessages, systemMessage);
     }
 
