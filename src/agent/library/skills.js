@@ -1637,53 +1637,90 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
 
     if (bot.interrupt_code) return false;
 
-    const configureMovements = movements => {
-        if (movementOptions.allowDigging === false) movements.canDig = false;
-        if (movementOptions.allowScaffolding === false) {
+    const configureMovements = (movements, {
+        allowDigging,
+        allowScaffolding
+    }) => {
+        // The primary profile is genuinely non-destructive: it cannot break blocks
+        // or place temporary pillars. Those capabilities are enabled only in the
+        // fallback profile after a complete safe search returns a definitive noPath.
+        movements.canDig = allowDigging === true;
+        if (allowScaffolding !== true) {
             movements.scafoldingBlocks = [];
             movements.allow1by1towers = false;
         }
         if (movementOptions.allowDoorInteraction === false) {
             movements.canOpenDoors = false;
         }
+        movements.allowParkour = movementOptions.allowParkour !== false;
+        movements.placeCost = 4;
+        if (movements.canDig) movements.digCost = 10;
         return movements;
     };
 
     const nonDestructiveMovements = configureMovements(
-        protectUnharvestableBlocks(bot, new pf.Movements(bot))
+        protectUnharvestableBlocks(bot, new pf.Movements(bot)),
+        {allowDigging: false, allowScaffolding: false}
     );
-    // Parkour handles gaps; ordinary one-block rises use the pathfinder's normal jump-up edge.
-    // That edge costs 2, so a higher placement cost makes a valid jump preferable to pillaring.
-    const dontBreakBlocks = ['glass', 'glass_pane'];
-    for (let block of dontBreakBlocks) {
-        nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
+    // Glass is never a preferred route-edit target, even if a future movement
+    // implementation accidentally regresses the no-dig setting.
+    for (const block of ['glass', 'glass_pane']) {
+        const id = mc.getBlockId(block);
+        if (id != null) nonDestructiveMovements.blocksCantBreak.add(id);
     }
-    nonDestructiveMovements.allowParkour = movementOptions.allowParkour !== false;
-    nonDestructiveMovements.placeCost = 4;
-    nonDestructiveMovements.digCost = 10;
 
-    const destructiveMovements = configureMovements(new pf.Movements(bot));
-    destructiveMovements.allowParkour = movementOptions.allowParkour !== false;
-    destructiveMovements.placeCost = 4;
+    const canUseDigFallback = movementOptions.allowDigging !== false;
+    const canUseScaffoldFallback = movementOptions.allowScaffolding === true;
+    const destructiveMovements = configureMovements(
+        protectUnharvestableBlocks(bot, new pf.Movements(bot)),
+        {
+            allowDigging: canUseDigFallback,
+            allowScaffolding: canUseScaffoldFallback
+        }
+    );
 
-    let final_movements = destructiveMovements;
-
-    const pathfind_timeout = 1000;
+    let final_movements = nonDestructiveMovements;
+    const pathfind_timeout = 3000;
     const nonDestructivePath = await searchPath(bot, nonDestructiveMovements, goal, pathfind_timeout);
     assertActionOwner(bot);
     if (bot.interrupt_code) return false;
+
     if (nonDestructivePath?.status === 'success') {
-        final_movements = nonDestructiveMovements;
-        log(bot, `Found non-destructive path.`);
-    } else {
+        log(bot, 'Found a non-destructive path; digging and scaffolding are disabled.');
+    } else if (nonDestructivePath?.status === 'noPath') {
+        // Only a completed noPath result proves that the safe movement profile
+        // cannot reach this goal. A timeout or partial result is inconclusive
+        // and must never authorize terrain edits.
+        if (!canUseDigFallback && !canUseScaffoldFallback) {
+            const error = new Error('No non-destructive path exists, and destructive movement is disabled.');
+            error.name = 'NoPath';
+            throw error;
+        }
+
+        log(bot, 'No non-destructive path exists; checking a restricted fallback route.');
         const destructivePath = await searchPath(bot, destructiveMovements, goal, pathfind_timeout);
         assertActionOwner(bot);
         if (bot.interrupt_code) return false;
-        if (destructivePath?.status === 'success') {
-            log(bot, `Found destructive path.`);
-        } else {
-            log(bot, `Path not found, but attempting to navigate anyway using destructive movements.`);
+        if (destructivePath?.status === 'noPath') {
+            const error = new Error('No route was found, even with the permitted fallback movement options.');
+            error.name = 'NoPath';
+            throw error;
         }
+
+        // A successful fallback search authorizes the fallback profile. A timeout
+        // is still inconclusive, but safe routing has already been ruled out; the
+        // live navigator may continue searching with only the explicitly permitted
+        // fallback capabilities.
+        final_movements = destructiveMovements;
+        if (destructivePath?.status === 'success') {
+            log(bot, `Found a fallback path (digging=${canUseDigFallback}, scaffolding=${canUseScaffoldFallback}).`);
+        } else {
+            log(bot, 'Fallback search timed out; continuing only with its explicitly permitted movement options.');
+        }
+    } else {
+        // A timeout, partial result or missing result is not proof that safe travel
+        // is impossible. Let the live navigator continue with the safe profile.
+        log(bot, 'Non-destructive path search was inconclusive; continuing without digging or scaffolding.');
     }
 
     const doorCheckInterval = movementOptions.allowDoorInteraction === false ? null : startDoorInterval(bot);
