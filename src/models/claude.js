@@ -97,6 +97,10 @@ export class Claude {
     }
 
     async embed(text) {
-        throw new Error('Embeddings are not supported by Claude.');
+        const error = new Error('Embeddings are not supported by Claude.');
+        // This is a local capability limitation, not a provider request. The usage
+        // meter must not count it as an unknown-token API call.
+        error.code = 'embedding_not_supported';
+        throw error;
     }
 }
