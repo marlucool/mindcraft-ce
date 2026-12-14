@@ -2,6 +2,10 @@ import { GoogleGenAI } from '@google/genai';
 import { strictFormat } from '../utils/text.js';
 import { getKey } from '../utils/keys.js';
 
+function requestSignal(options) {
+    return options?.signal ?? (typeof options?.addEventListener === 'function' ? options : undefined);
+}
+
 
 export function extractEmbeddingVector(result) {
     const vector = result?.embeddings?.[0]?.values;
