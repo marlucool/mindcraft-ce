@@ -145,6 +145,12 @@ export class Prompter {
         const pricingFor = (role, modelConfig) => {
             const nested = modelConfig && typeof modelConfig === 'object' && !Array.isArray(modelConfig)
                 ? modelConfig.pricing : null;
+            if (role === 'backup') {
+                // A backup can be a different provider with different rates. Never
+                // price it using the primary/global rates unless the operator explicitly
+                // configured backup pricing; otherwise USD caps must fail closed.
+                return nested ?? this.profile.backup_pricing ?? this.profile.backup_model_pricing ?? null;
+            }
             return nested ?? this.profile[`${role}_pricing`] ??
                 this.profile[`${role}_model_pricing`] ??
                 this.profile.model_pricing ?? settings.model_pricing;

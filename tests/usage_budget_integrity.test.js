@@ -63,3 +63,29 @@ test('persisted events without token-integrity flags are treated as unknown', ()
         rmSync(dir,{recursive:true,force:true});
     }
 });
+
+
+test('instrumented embedding methods are recorded as embedding requests without caller role context', async () => {
+    const meter = new UsageMeter({tokens_per_hour: 100});
+    const model = {
+        async embed() { return {usage:{prompt_tokens:10}}; },
+        async embedMany() { return {usage:{prompt_tokens:20}}; }
+    };
+    meter.instrument(model, {input_per_million:2,output_per_million:2});
+
+    await model.embed('one query');
+    await model.embedMany(['two','queries']);
+
+    assert.equal(meter.snapshot().roles.embedding.calls, 2);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+    assert.equal(meter.snapshot().tokens_last_hour, 30);
+});
+
+test('backup models do not inherit primary model pricing without explicit backup rates', async () => {
+    const meter = new UsageMeter({usd_per_session:1});
+    const model = {async sendRequest(){return {usage:{prompt_tokens:10,completion_tokens:5}};}};
+    meter.instrument(model, null);
+    await model.sendRequest([]);
+    assert.equal(meter.snapshot().unpriced_calls, 1);
+    assert.throws(() => meter.assertAvailable(), error => error.code === 'budget_unpriced');
+});

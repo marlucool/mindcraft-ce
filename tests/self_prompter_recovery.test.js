@@ -104,3 +104,47 @@ test('pause waits for an in-flight self-prompt response before marking the loop 
     assert.equal(prompter.loop_active, false);
     assert.equal(prompter.interrupt, false);
 });
+
+
+test('a self-prompt command can stop its own loop without waiting on itself', async () => {
+    let prompter;
+    prompter = new SelfPrompter({
+        async handleMessage() {
+            await prompter.stop(false);
+            return false;
+        },
+        openChat() {}
+    });
+    prompter.state = 1;
+    prompter.prompt = 'end this goal';
+
+    await Promise.race([
+        prompter.startLoop(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('self-stop deadlocked')), 250))
+    ]);
+
+    assert.equal(prompter.state, 0);
+    assert.equal(prompter.loop_active, false);
+});
+
+test('a self-prompt command can pause its own loop without waiting on itself', async () => {
+    let prompter;
+    prompter = new SelfPrompter({
+        async handleMessage() {
+            await prompter.pause();
+            return false;
+        },
+        openChat() {},
+        actions: {async stop() {}}
+    });
+    prompter.state = 1;
+    prompter.prompt = 'start a bot conversation';
+
+    await Promise.race([
+        prompter.startLoop(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('self-pause deadlocked')), 250))
+    ]);
+
+    assert.equal(prompter.state, 2);
+    assert.equal(prompter.loop_active, false);
+});
