@@ -420,7 +420,7 @@ export class Prompter {
                     // deliberate quiet turn. Preserve it; it is not a failed completion.
                     if (purpose === 'conversation' && rawGeneration === '\t') return '\t';
                     const generation = stripThinking(rawGeneration);
-                    const normalizedGeneration = generation.toLowerCase();
+                    const normalizedGeneration = generation.trim().toLowerCase();
                     if (!normalizedGeneration || isProviderFailureResponse(normalizedGeneration)) {
                         throw new Error(`Model returned no usable ${purpose} response`);
                     }
@@ -551,7 +551,9 @@ export class Prompter {
             } catch (error) {
                 console.error('Error during message generation or file writing:', error);
                 if (superseded()) return '';
-                // Preserve the caller-level retry loop for terminal adapter/fallback failures.
+                // _sendWithFallback already exhausted its per-model attempt budget.
+                // Do not repeat the complete provider sequence in the outer loop.
+                if (error instanceof AggregateError) break;
                 continue;
             }
 
