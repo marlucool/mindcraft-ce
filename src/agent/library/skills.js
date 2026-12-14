@@ -2424,7 +2424,6 @@ export async function useDoor(bot, door_pos=null) {
     
         log(bot, `Used door at ${door_pos}.`);
         return true;
-    }
     } finally {
         if (previousMovements && bot.pathfinder.movements === doorMovements) {
             bot.pathfinder.setMovements(previousMovements);
