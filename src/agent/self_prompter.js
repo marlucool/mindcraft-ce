@@ -77,7 +77,8 @@ export class SelfPrompter {
             while (!this.interrupt) {
                 const msg = `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST contain a command with this syntax: !commandName. Respond:`;
                 const used_command = await selfPromptTurn.run(this, () =>
-                    this.agent.handleMessage('system', msg, -1));
+                    this.agent.handleMessage('system', msg, -1,
+                        () => this.operationGeneration === operationGeneration && !this.interrupt));
                 if (this.operationGeneration !== operationGeneration || this.interrupt) break;
                 if (!used_command) {
                     no_command_count++;
