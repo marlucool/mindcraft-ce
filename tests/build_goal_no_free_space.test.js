@@ -164,14 +164,14 @@ test('quarter-turn builds swap rectangular footprint dimensions and map source b
         name: 'bedrock', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]],
         drops: [], diggable: false,
     };
-    const checkedTargets = [];
+    const checkedTargets = new Map();
     const bot = {
         entity: {position: new Vec3(-4, 64, -4), width: 0.6, height: 1.8},
         inventory: {slots: []},
         findBlocks: ({matching}) => matching({name: 'air'}) ? [candidate] : [],
         blockAt: position => {
             if (position.y === 63) return support;
-            if (position.y === 64) checkedTargets.push([position.x, position.z]);
+            if (position.y === 64) checkedTargets.set(`${position.x},${position.z}`, [position.x, position.z]);
             return {name: 'air', boundingBox: 'empty', shapes: []};
         },
     };
@@ -188,5 +188,5 @@ test('quarter-turn builds swap rectangular footprint dimensions and map source b
 
     assert.deepEqual(result.position, candidate);
     assert.deepEqual(result.missing, {dirt: 1, stone: 1});
-    assert.deepEqual(checkedTargets, [[4, 4], [5, 4]]);
+    assert.deepEqual([...checkedTargets.values()], [[4, 4], [5, 4]]);
 });
