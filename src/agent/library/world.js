@@ -82,7 +82,7 @@ export function getNearestFreeSpace(bot, width=1, distance=8, depth=width, clear
                     const relativeY = verticalOffset + layer;
                     if (relativeY < 0) continue;
                     const volumeCell = new Vec3(origin.x + x, origin.y + relativeY, origin.z + z);
-                    if (!EMPTY_BUILD_CELLS.has(bot.blockAt(volumeCell)?.name)) {
+                    if (!EMPTY_BUILD_CELLS.has(bot.blockAt(volumeCell)?.name) || bodyTakes(volumeCell)) {
                         suitable = false;
                         break;
                     }
