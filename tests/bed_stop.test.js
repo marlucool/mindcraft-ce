@@ -146,6 +146,28 @@ test('a late acknowledgement wakes a cancelled sleep when no newer sleep owns th
     }
 });
 
+test('a rejected newer sleep request preserves the prior pending wake cleanup', async () => {
+    const { bot, events, server } = botWaitingForTheServer();
+    const actions = manager(bot);
+    const first = actions.runAction('sleep', () => goToBed(bot));
+    await until(() => events.length === 1);
+    await actions.stop();
+    assert.equal((await first).status, 'cancelled');
+
+    bot.sleep = async () => {
+        events.push('sleep rejected before click');
+        throw new Error('the bed request was rejected');
+    };
+    const second = await actions.runAction('sleep', () => goToBed(bot));
+    assert.notEqual(second.status, 'ok');
+
+    server.putsToBed();
+    await ticks();
+    assert.deepEqual(events, ['sleep', 'sleep rejected before click', 'wake'],
+        'the first request still wakes on its late server acknowledgement');
+    server.getsUp();
+});
+
 test('a stop racing the server sleep acknowledgement wakes the bot only once', async () => {
     const { bot, events, server } = botWaitingForTheServer();
     const actions = manager(bot);
