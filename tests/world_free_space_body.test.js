@@ -10,7 +10,7 @@ import * as world from '../src/agent/library/world.js';
 function botOnFlatGround(position) {
     const blockAt = pos => {
         const p = pos.floored();
-        if (p.y === 63) return { name: 'dirt', position: p, drops: [1], diggable: true };
+        if (p.y === 63) return { name: 'dirt', position: p, boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]], drops: [1], diggable: true };
         return { name: 'air', position: p, drops: [], diggable: false };
     };
     const cells = [0, 1, 2, 3].map(x => new Vec3(x, 64, 0));
