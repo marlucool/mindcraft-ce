@@ -61,7 +61,14 @@ export function toSinglePrompt(turns, system=null, stop_seq='***', model_nicknam
 }
 
 function _getWords(text) {
-    return text.replace(/[^a-zA-Z ]/g, '').toLowerCase().split(' ');
+    if (typeof text !== 'string') return [];
+    return text
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .replace(/[^a-zA-Z]+/g, ' ')
+        .trim()
+        .toLowerCase()
+        .split(' ')
+        .filter(Boolean);
 }
 
 export function wordOverlapScore(text1, text2) {
