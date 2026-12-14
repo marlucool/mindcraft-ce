@@ -54,10 +54,16 @@ export function createMiningMovements(bot, {
 /** Search a mining approach in slices so the game loop can continue between A* ticks. */
 async function searchMiningPath(bot, movements, goal, timeoutMs) {
     movements.updateLavaAvoidance?.();
+    const getPathFromTo = bot.pathfinder?.getPathFromTo;
+    // If an adapter offers live goto() but no A* iterator, do not guess that
+    // a destructive route is needed. Continue using the non-destructive profile.
+    if (typeof getPathFromTo !== 'function') return null;
+    const search = getPathFromTo.call(
+        bot.pathfinder, movements, bot.entity.position, goal, {timeout: timeoutMs}
+    );
+    if (!search || typeof search[Symbol.iterator] !== 'function') return null;
     let last = null;
-    for (const {result} of bot.pathfinder.getPathFromTo(
-        movements, bot.entity.position, goal, {timeout: timeoutMs}
-    )) {
+    for (const {result} of search) {
         assertActionOwner(bot);
         last = result;
         if (result.status !== 'partial' || bot.interrupt_code) break;
