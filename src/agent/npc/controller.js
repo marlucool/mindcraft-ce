@@ -46,6 +46,27 @@ export class NPCContoller {
         return positions;
     }
 
+    migrateSavedGeometry() {
+        for (const [name, built] of Object.entries(this.data.built ?? {})) {
+            const construction = this.constructions[name];
+            if (!construction?.blocks?.length || built?.geometryVersion >= 2 ||
+                !built?.position || !Number.isInteger(built.orientation)) continue;
+
+            const sourceWidth = construction.blocks[0]?.[0]?.length ?? 0;
+            const sourceDepth = construction.blocks[0]?.length ?? 0;
+            const oldSquareSize = Math.max(sourceWidth, sourceDepth);
+            const widthPadding = oldSquareSize - sourceWidth;
+            const depthPadding = oldSquareSize - sourceDepth;
+            // Before rectangular geometry was introduced, every template was padded
+            // to oldSquareSize x oldSquareSize. Rotate that blank padding into the
+            // saved origin so the new rectangular footprint covers the same blocks.
+            if (built.orientation === 1) built.position.x += depthPadding;
+            else if (built.orientation === 2) built.position.x += widthPadding;
+            else if (built.orientation === 3) built.position.z += widthPadding;
+            built.geometryVersion = 2;
+        }
+    }
+
     init() {
         try {
             for (let file of readdirSync('src/agent/npc/construction')) {
@@ -56,6 +77,8 @@ export class NPCContoller {
         } catch (e) {
             console.log('Error reading construction file');
         }
+
+        this.migrateSavedGeometry();
 
         for (const construction of Object.values(this.constructions)) {
             if (!Number.isSafeInteger(construction.offset)) construction.offset = 0;
@@ -308,7 +331,8 @@ export class NPCContoller {
                     this.data.built[goal.name] = {
                         name: goal.name,
                         position: res.position,
-                        orientation: res.orientation
+                        orientation: res.orientation,
+                        geometryVersion: 2
                     };
                 }
                 if (res?.blocked) {
@@ -384,8 +408,10 @@ export class NPCContoller {
 
         let sizex = this.constructions[name].blocks[0][0].length;
         let sizez = this.constructions[name].blocks[0].length;
-        let orientation = 4 - this.data.built[name].orientation; // this conversion is opposite
-        if (orientation == 4) orientation = 0;
+        let orientation = (4 - this.data.built[name].orientation) % 4; // inverse of the build orientation
+        // rotateXZ maps output coordinates back into the source template. For a
+        // doorway already in source coordinates, use the rotated output dimensions.
+        if (orientation % 2 === 1) [sizex, sizez] = [sizez, sizex];
         [door_x, door_z] = rotateXZ(door_x, door_z, orientation, sizex, sizez);
         door_y += Number.isSafeInteger(construction.offset) ? construction.offset : 0;
 
