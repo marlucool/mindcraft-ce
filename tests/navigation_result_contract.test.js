@@ -18,7 +18,7 @@ test.before(() => {
     mc.initializeMinecraftData(VERSION);
 });
 
-function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {
+function makeBot({ gotoReject = true, onGoto = () => {}, searchStatuses = ['noPath', 'noPath'] } = {}) {
     const bot = new EventEmitter();
     Object.assign(bot, {
         username: 'bot',
@@ -59,7 +59,8 @@ function makeBot({ gotoReject = true, onGoto = () => {} } = {}) {
             bestHarvestTool: () => null,
             setMovements() {},
             getPathFromTo() {
-                return [{ result: { status: 'noPath', path: [] } }][Symbol.iterator]();
+                const status = searchStatuses.shift() ?? 'noPath';
+                return [{ result: { status, path: [] } }][Symbol.iterator]();
             },
             async goto() {
                 onGoto();
@@ -88,7 +89,7 @@ test('player navigation returns false on an ordinary route failure', async () =>
 });
 
 test('player navigation returns true after a successful goto', async () => {
-    const bot = makeBot({ gotoReject: false });
+    const bot = makeBot({ gotoReject: false, searchStatuses: ['success'] });
     assert.equal(await goToPlayer(bot, 'target'), true);
     assert.match(bot.output, /You have reached target/);
 });
@@ -96,6 +97,7 @@ test('player navigation returns true after a successful goto', async () => {
 test('player navigation does not swallow action cancellation', async () => {
     const controller = new AbortController();
     const bot = makeBot({
+        searchStatuses: ['success'],
         onGoto: () => controller.abort(new Error('Action cancelled by newer command')),
     });
     const owner = { bot, signal: controller.signal, cleanups: new Set() };
