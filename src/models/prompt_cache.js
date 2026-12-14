@@ -108,8 +108,10 @@ export function asBlocks(turn) {
 // formats the conversation first, which would merge the fresh block into the turn before it, so claude.js
 // takes it off and hands it here. Returns the body; its own messages are replaced, not changed.
 export function markTextRequest(body, { fresh = '', setting } = {}) {
-    body = markForCache(body, { setting });
+    // A one-shot request (for example, memory summarization) has no next turn
+    // that can reuse its cache, so don't pay to write markers for it.
     if (!fresh) return body;
+    body = markForCache(body, { setting });
     const messages = body.messages.map(message => ({ ...message }));
     const last = messages.at(-1);
     if (last?.role !== 'user') messages.push({ role: 'user', content: fresh });
