@@ -185,3 +185,30 @@ test('a blocked approach retries from a different side of the drop', async () =>
     ]);
     assert.equal(bot.entities[item.id], undefined);
 });
+
+test('pickup uses bounded safe-first searches before any permitted digging fallback', async () => {
+    const {bot,walks,item}=fakeBot({
+        itemAt:{x:4.5,y:62,z:0.5},
+        needsDiggingToReach:true,
+        pathStatuses:['success','noPath','success'],
+    });
+    const searchOptions=[];
+    const originalSearch=bot.pathfinder.getPathFromTo.bind(bot.pathfinder);
+    bot.pathfinder.getPathFromTo=(movements,start,goal,options)=>{
+        searchOptions.push({canDig:movements.canDig,place:movements.allow1by1towers,timeout:options.timeout});
+        return originalSearch(movements,start,goal,options);
+    };
+
+    await pickupNearbyItems(bot,true);
+
+    assert.deepEqual(searchOptions.map(x=>[x.canDig,x.place]),[
+        [false,false],
+        [false,false],
+        [true,false],
+    ]);
+    assert.ok(searchOptions.every(x=>x.timeout===750));
+    assert.equal(walks.length,2);
+    assert.equal(walks[0].canDig,false);
+    assert.equal(walks[1].canDig,true);
+    assert.ok(!bot.entities[item.id]);
+});
