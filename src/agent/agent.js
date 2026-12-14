@@ -363,7 +363,11 @@ export class Agent {
                 }
                 if (['!stop', '!restart', '!clearChat'].includes(user_command_name)) this.agentSystem?.cancelTask();
                 if (user_command_name === '!stop' && !this.agentSystem) this.legacyStopGeneration++;
-                await this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
+                try {
+                    await this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
+                } catch (error) {
+                    console.warn('Could not announce forced command; executing it anyway:', error?.message || error);
+                }
                 if (user_command_name === '!newAction') {
                     // All user-initiated commands are ignored except this one; persist the
                     // preceding request before code generation reads the conversation.
@@ -463,6 +467,9 @@ export class Agent {
                         await this.routeResponse(source, pre_message);
                 }
 
+                // A stop/clear can complete while outbound translation or chat delivery is
+                // pending. Re-authorize the model-selected action immediately before dispatch.
+                if (checkInterrupt()) break;
                 // Stop this command chain as well as any legacy turn awaiting a reply.
                 if (command_name === '!stop') this.legacyStopGeneration++;
                 let execute_res = await executeCommand(this, res);
@@ -479,7 +486,9 @@ export class Agent {
             }
             else { // conversation response
                 await this.history.add(this.name, res);
+                if (checkInterrupt()) break;
                 await this.history.save();
+                if (checkInterrupt()) break;
                 await this.routeResponse(source, res);
                 break;
             }

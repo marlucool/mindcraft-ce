@@ -196,8 +196,14 @@ export class Prompter {
         else if (embedding_model_profile) {
             this.embedding_model = createModel(embedding_model_profile);
         }
-        else {
+        else if (typeof this.chat_model.embed === 'function' &&
+            this.chat_model.constructor?.name !== 'Claude') {
             this.embedding_model = createModel({api: chat_model_profile.api});
+        }
+        else {
+            // Optional embeddings are not supported by every chat provider (notably Claude).
+            // Disable them rather than recording a local capability error as provider usage.
+            this.embedding_model = null;
         }
         this.usage.instrument(this.embedding_model, pricingFor('embedding', this.profile.embedding));
 

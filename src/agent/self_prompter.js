@@ -1,6 +1,9 @@
 const STOPPED = 0
 const ACTIVE = 1
 const PAUSED = 2
+import { AsyncLocalStorage } from 'node:async_hooks';
+const selfPromptTurn = new AsyncLocalStorage();
+
 export class SelfPrompter {
     constructor(agent) {
         this.agent = agent;
@@ -10,6 +13,7 @@ export class SelfPrompter {
         this.prompt = '';
         this.idle_time = 0;
         this.cooldown = 2000;
+        this.operationGeneration = 0;
     }
 
     start(prompt) {
@@ -19,6 +23,7 @@ export class SelfPrompter {
                 return 'No prompt specified. Ignoring request.';
             prompt = this.prompt;
         }
+        this.operationGeneration++;
         this.state = ACTIVE;
         this.prompt = prompt;
         this.startLoop();
@@ -65,7 +70,8 @@ export class SelfPrompter {
         try {
             while (!this.interrupt) {
                 const msg = `You are self-prompting with the goal: '${this.prompt}'. Your next response MUST contain a command with this syntax: !commandName. Respond:`;
-                const used_command = await this.agent.handleMessage('system', msg, -1);
+                const used_command = await selfPromptTurn.run(this, () =>
+                    this.agent.handleMessage('system', msg, -1));
                 if (!used_command) {
                     no_command_count++;
                     if (no_command_count >= MAX_NO_COMMAND) {
@@ -87,6 +93,7 @@ export class SelfPrompter {
             console.log('self prompt loop stopped');
             this.loop_active = false;
             this.interrupt = false;
+            if (this.state === ACTIVE) this.startLoop();
         }
     }
 
@@ -114,26 +121,32 @@ export class SelfPrompter {
         // active turn to unwind before allowing the caller to change the state.
         if (!this.interrupt)
             console.log('stopping self-prompt loop');
+        const generation = this.operationGeneration;
         this.interrupt = true;
+        // A command executed by the active self-prompt turn must request the stop,
+        // not wait for the loop that is currently awaiting that same command.
+        if (selfPromptTurn.getStore() === this) return;
         while (this.loop_active) {
-            await new Promise(resolve => setTimeout(resolve, 50));
+            await new Promise(resolve => setTimeout(resolve, 25));
         }
-        this.interrupt = false;
+        if (generation === this.operationGeneration) this.interrupt = false;
     }
 
     async stop(stop_action=true) {
+        const generation = this.operationGeneration;
         this.interrupt = true;
         if (stop_action)
             await this.agent.actions.stop();
         await this.stopLoop();
-        this.state = STOPPED;
+        if (generation === this.operationGeneration) this.state = STOPPED;
     }
 
     async pause() {
+        const generation = this.operationGeneration;
         this.interrupt = true;
         await this.agent.actions.stop();
         await this.stopLoop();
-        this.state = PAUSED;
+        if (generation === this.operationGeneration) this.state = PAUSED;
     }
 
     shouldInterrupt(is_self_prompt) { // to be called from handleMessage

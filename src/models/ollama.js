@@ -63,13 +63,15 @@ export class Ollama {
                 throw err;
             }
 
-            const firstOpen = res.indexOf('<think>');
-            const firstClose = res.indexOf('</think>');
+            const lowerRes = res.toLowerCase();
+            const firstOpen = lowerRes.indexOf('<think>');
+            const firstClose = lowerRes.indexOf('</think>');
             if (firstClose !== -1 && (firstOpen === -1 || firstClose < firstOpen)) {
                 res = '<think>' + res;
             }
 
-            if (res.lastIndexOf('<think>') > res.lastIndexOf('</think>')) {
+            const lowerMarkers = res.toLowerCase();
+            if (lowerMarkers.lastIndexOf('<think>') > lowerMarkers.lastIndexOf('</think>')) {
                 console.warn('Partial <think> block detected. Re-generating...');
                 if (attempt < maxAttempts) continue;
                 throw new Error('Ollama returned no usable answer outside its reasoning trace.');

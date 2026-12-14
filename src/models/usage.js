@@ -109,7 +109,9 @@ export class UsageMeter {
             const original=model[key];if(typeof original!=='function') continue;
             const meter=this;
             model[key]=async function(...args) {
-                meter.assertAvailable();
+                if (key === 'embed' || key === 'embedMany') {
+                    return await roles.run('embedding', async () => {
+                        meter.assertAvailable();
                 // Public methods may delegate to another instrumented method
                 // (for example sendVisionRequest -> sendRequest). Share the active
                 // request context so one API call is not recorded twice.
@@ -125,15 +127,16 @@ export class UsageMeter {
                         throw error;
                     }
                 });
-            };
-        }
-        const targets=[[model,'send'],[model,'sendToolRequest'],[model.openai?.chat?.completions,'create'],[model.openai?.responses,'create'],[model.openai?.embeddings,'create'],[model.groq?.chat?.completions,'create'],
+                    });
+                }
+                meter.assertAvailable();[[model,'send'],[model,'sendToolRequest'],[model.openai?.chat?.completions,'create'],[model.openai?.responses,'create'],[model.openai?.embeddings,'create'],[model.groq?.chat?.completions,'create'],
             [model.client?.chat?.completions,'create'],[model.vllm?.chat?.completions,'create'],
             [model.anthropic?.messages,'create'],[model.genAI?.models,'generateContent'],[model.genAI?.models,'embedContent'],[model.huggingface,'chatCompletion']];
         for(const [target,key] of targets) {
             const original=target?.[key];if(typeof original!=='function') continue;
             const meter=this;
             target[key]=async function(...args) {
+                const invoke = async () => {
                 meter.assertAvailable();const start=meter.now();
                 let response;
                 try {
@@ -144,6 +147,8 @@ export class UsageMeter {
                     throw error;
                 }
                 meter.record(response,roles.getStore()||'text',pricing,meter.now()-start);return response;
+                };
+                return key === 'embedContent' ? await roles.run('embedding', invoke) : await invoke();
             };
         }
         return model;
