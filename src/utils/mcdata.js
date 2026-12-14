@@ -527,9 +527,12 @@ export function ingredientsFromPrismarineRecipe(recipe, registry = mcdata) {
         if (!Number.isInteger(id) || id < 0) return; // -1 represents an empty crafting slot.
         const name = itemName(id);
         if (!name) return;
-        const rawCount = typeof ingredient === 'number' ? 1 : Number(ingredient.count);
-        const count = Number.isFinite(rawCount) && rawCount !== 0 ? Math.abs(rawCount) : 1;
-        requiredIngredients[name] = (requiredIngredients[name] || 0) + count * sign;
+        const rawCount = typeof ingredient === 'number' ? 1 : ingredient.count;
+        const count = rawCount == null ? 1 : Number(rawCount);
+        // Explicit zero, NaN and infinite counts are invalid recipe entries;
+        // only a missing count defaults to one.
+        if (!Number.isFinite(count) || count === 0) return;
+        requiredIngredients[name] = (requiredIngredients[name] || 0) + Math.abs(count) * sign;
     };
 
     for (const ingredient of recipe?.inShape?.flat?.() ?? []) addIngredient(ingredient);
@@ -556,14 +559,21 @@ export function ingredientsFromPrismarineRecipe(recipe, registry = mcdata) {
 export function calculateLimitingResource(availableItems, requiredItems, discrete=true) {
     let limitingResource = null;
     let num = Infinity;
-    for (const itemType in requiredItems) {
-        if (availableItems[itemType] < requiredItems[itemType] * num) {
+    for (const [itemType, rawRequired] of Object.entries(requiredItems ?? {})) {
+        const required = Number(rawRequired);
+        if (!Number.isFinite(required) || required <= 0) continue;
+        const rawAvailable = Number(availableItems?.[itemType]);
+        const available = Number.isFinite(rawAvailable) ? Math.max(0, rawAvailable) : 0;
+        const possible = available / required;
+        if (possible < num) {
             limitingResource = itemType;
-            num = availableItems[itemType] / requiredItems[itemType];
+            num = possible;
         }
     }
-    if(discrete) num = Math.floor(num);
-    return {num, limitingResource}
+    // No valid requirements is not an infinitely craftable recipe.
+    if (num === Infinity) num = 0;
+    if (discrete) num = Math.floor(num);
+    return {num, limitingResource};
 }
 
 let loopingItems = new Set();
