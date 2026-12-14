@@ -1,4 +1,6 @@
 import * as skills from '../library/skills.js';
+import * as world from '../library/world.js';
+import { routeOrNull } from '../library/route_travel.js';
 import settings from '../settings.js';
 import convoManager from '../conversation.js';
 
@@ -126,6 +128,8 @@ export const actionsList = [
             'closeness': {type: 'float', description: 'How close to get to the location.', domain: [0, Infinity]}
         },
         perform: runAsAction(async (agent, x, y, z, closeness) => {
+            const routed = await routeOrNull(agent, { x, y, z }, { closeness });
+            if (routed) return routed;
             return await skills.goToPosition(agent.bot, x, y, z, closeness);
         })
     },
@@ -183,6 +187,8 @@ export const actionsList = [
                 skills.log(agent.bot, `No location named "${name}" saved.`);
                 return false;
             }
+            const routed = await routeOrNull(agent, { x: pos[0], y: pos[1], z: pos[2] }, { closeness: 1, label: name });
+            if (routed) return routed;
             return await skills.goToPosition(agent.bot, pos[0], pos[1], pos[2], 1);
         })
     },
@@ -326,7 +332,7 @@ export const actionsList = [
         description: 'Attack a specific player until they die or run away. Remember this is just a game and does not cause real life harm.',
         params: {'player_name': { type: 'string', description: 'The name of the player to attack.'}},
         perform: runAsAction(async (agent, player_name) => {
-            let player = agent.bot.players[player_name]?.entity;
+            let player = world.getPlayerEntity(agent.bot, player_name);
             if (!player) {
                 skills.log(agent.bot, `Could not find player ${player_name}.`);
                 return false;
