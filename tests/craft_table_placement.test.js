@@ -29,7 +29,7 @@ function tableCrafter(mc, { freeSpot }) {
         { name: 'crafting_table', count: 1, type: mc.getItemId('crafting_table') }];
     const crafted = [];
     const air = position => ({ name: 'air', position, drops: [], diggable: false });
-    const ground = position => ({ name: 'stone', position, drops: [1], diggable: true });
+    const ground = position => ({ name: 'stone', position, boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]], drops: [1], diggable: true });
     const bot = {
         output: '', interrupt_code: false,
         entity: { position: new Vec3(0, 64, 0) },
