@@ -23,18 +23,21 @@ export class NPCContoller {
     }
 
     getBuiltPositions() {
-        let positions = [];
-        for (let name in this.data.built) {
+        const positions = [];
+        for (const name in this.data.built) {
             const construction = this.constructions[name];
             const position = this.data.built[name]?.position;
             if (!construction?.blocks?.length || !position) continue;
-            let offset = construction.offset;
-            let sizex = construction.blocks[0][0].length;
-            let sizez = construction.blocks[0].length;
-            let sizey = construction.blocks.length;
-            for (let y = offset; y < sizey+offset; y++) {
-                for (let z = 0; z < sizez; z++) {
-                    for (let x = 0; x < sizex; x++) {
+            const offset = construction.offset;
+            const sourceWidth = construction.blocks[0][0].length;
+            const sourceDepth = construction.blocks[0].length;
+            const sizey = construction.blocks.length;
+            const rotated = this.data.built[name].orientation % 2 === 1;
+            const width = rotated ? sourceDepth : sourceWidth;
+            const depth = rotated ? sourceWidth : sourceDepth;
+            for (let y = offset; y < sizey + offset; y++) {
+                for (let z = 0; z < depth; z++) {
+                    for (let x = 0; x < width; x++) {
                         positions.push({x: position.x + x, y: position.y + y, z: position.z + z});
                     }
                 }
