@@ -123,7 +123,11 @@ export class UsageMeter {
                             if(!request.recorded) meter.record(result&&typeof result==='object'?result:{},roles.getStore()||'text',pricing,meter.now()-start);
                             return result;
                         } catch(error) {
-                            if(!request.recorded&&!String(error?.code||'').startsWith('budget_'))
+                            // A known local capability rejection (for example, Claude
+                            // does not implement embeddings) never reached a provider and
+                            // must not poison USD or token budgets as unknown usage.
+                            if(!request.recorded && error?.code !== 'embedding_not_supported' &&
+                                !String(error?.code||'').startsWith('budget_'))
                                 meter.record({},roles.getStore()||'text',pricing,meter.now()-start);
                             throw error;
                         }
