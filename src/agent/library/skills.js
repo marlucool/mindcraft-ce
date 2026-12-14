@@ -2611,68 +2611,109 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
      * @param {number} y, the y coordinate to till.
      * @param {number} z, the z coordinate to till.
      * @param {string} plantType, the type of plant to plant. Defaults to none, which will only till the ground.
-     * @returns {Promise<boolean>} true if the ground was tilled, false otherwise.
-     * @example
-     * let position = world.getPosition(bot);
-     * await skills.tillAndSow(bot, position.x, position.y - 1, position.z, "wheat");
-     **/
-    let pos = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
+     * @returns {Promise<boolean>} true only when the requested server-side state is confirmed.
+     */
+    const pos = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
     let block = bot.blockAt(pos);
     log(bot, `Planting ${seedType} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
 
     if (bot.modes.isOn('cheat')) {
         let to_remove = ['_seed', '_seeds'];
         for (let remove of to_remove) {
-            if (seedType?.endsWith(remove)) {
-                seedType = seedType.replace(remove, '');
-            }
+            if (seedType?.endsWith(remove)) seedType = seedType.replace(remove, '');
         }
         if (!await placeBlock(bot, 'farmland', x, y, z)) return false;
         return seedType ? await placeBlock(bot, seedType, x, y+1, z) : true;
     }
 
-    if (block.name !== 'grass_block' && block.name !== 'dirt' && block.name !== 'farmland') {
-        log(bot, `Cannot till ${block.name}, must be grass_block or dirt.`);
+    if (!block || !['grass_block', 'dirt', 'farmland'].includes(block.name)) {
+        log(bot, `Cannot till ${block?.name ?? 'an unloaded block'}, must be grass_block or dirt.`);
         return false;
     }
-    let above = bot.blockAt(new Vec3(x, y+1, z));
-    if (above.name !== 'air') {
+
+    const abovePos = pos.offset(0, 1, 0);
+    let above = bot.blockAt(abovePos);
+    if (!above || above.name !== 'air') {
         if (block.name === 'farmland') {
-            log(bot, `Land is already farmed with ${above.name}.`);
+            log(bot, `Land is already farmed with ${above?.name ?? 'an unloaded block'}.`);
             return true;
         }
-        let broken = await breakBlockAt(bot, x, y+1, z);
+        const broken = await breakBlockAt(bot, x, y+1, z);
         if (!broken) {
-            log(bot, `Cannot cannot break above block to till.`);
+            log(bot, 'Cannot break the block above the soil to till it.');
+            return false;
+        }
+        above = bot.blockAt(abovePos);
+        if (!above || above.name !== 'air') {
+            log(bot, 'Cannot till while the block above the soil is occupied.');
             return false;
         }
     }
-    // if distance is too far, move to the block
+
     if (bot.entity.position.distanceTo(block.position) > 4.5) {
-        const pos = block.position;
         await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
+        block = bot.blockAt(pos);
+        if (!block || !['grass_block', 'dirt', 'farmland'].includes(block.name)) {
+            log(bot, 'The target soil changed or became unavailable while moving into range.');
+            return false;
+        }
     }
+
+    const waitForBlock = async (position, predicate, timeoutMs = 2500) => {
+        const deadline = Date.now() + timeoutMs;
+        do {
+            if (bot.interrupt_code) return null;
+            const current = bot.blockAt(position);
+            if (current && predicate(current.name)) return current;
+            await new Promise(resolve => setTimeout(resolve, 50));
+        } while (Date.now() < deadline);
+        return null;
+    };
+
     if (block.name !== 'farmland') {
-        let hoe = bot.inventory.items().find(item => item.name.includes('hoe'));
-        let to_equip = hoe?.name || 'diamond_hoe';
+        const hoe = bot.inventory.items().find(item => item.name.includes('hoe'));
+        const to_equip = hoe?.name || 'diamond_hoe';
         if (!await equip(bot, to_equip)) {
-            log(bot, `Cannot till, no hoes.`);
+            log(bot, 'Cannot till, no hoes.');
             return false;
         }
         await bot.activateBlock(block);
+        block = await waitForBlock(pos, name => name === 'farmland');
+        if (!block) {
+            log(bot, 'The server did not confirm that the soil became farmland.');
+            return false;
+        }
         log(bot, `Tilled block x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
     }
-    
+
     if (seedType) {
-        if (seedType.endsWith('seed') && !seedType.endsWith('seeds'))
-            seedType += 's'; // fixes common mistake
-        let equipped_seeds = await equip(bot, seedType);
-        if (!equipped_seeds) {
+        if (seedType.endsWith('seed') && !seedType.endsWith('seeds')) seedType += 's';
+        if (!await equip(bot, seedType)) {
             log(bot, `No ${seedType} to plant.`);
             return false;
         }
 
         await bot.activateBlock(block);
+        const cropNames = {
+            wheat_seeds: 'wheat',
+            beetroot_seeds: 'beetroots',
+            melon_seeds: 'melon_stem',
+            pumpkin_seeds: 'pumpkin_stem',
+            carrots: 'carrots',
+            potatoes: 'potatoes',
+            nether_wart: 'nether_wart',
+            torchflower_seeds: 'torchflower_crop',
+            pitcher_pod: 'pitcher_crop'
+        };
+        const expectedCrop = cropNames[seedType];
+        const crop = await waitForBlock(
+            abovePos,
+            name => expectedCrop ? name === expectedCrop : name !== 'air'
+        );
+        if (!crop) {
+            log(bot, `Could not plant ${seedType}: the server did not confirm a crop.`);
+            return false;
+        }
         log(bot, `Planted ${seedType} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
     }
     return true;
