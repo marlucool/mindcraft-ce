@@ -17,7 +17,7 @@
  * reporter also follows its `'added'` / `'dropped'` signals.
  */
 import settings from '../settings.js';
-import { getServiceUrl, normalizeDimension, terrainAgentName, serviceHeaders } from './service.js';
+import { getServiceUrl, normalizeDimension, terrainAgentName, serviceRequestOptions } from './service.js';
 import { LoadedColumns } from './loaded_columns.js';
 
 const MAX_PER_POST = 2000;
@@ -225,7 +225,8 @@ export class SeenReporter {
             try {
                 const doFetch = this.fetchImpl ?? fetch;
                 const res = await doFetch(`${getServiceUrl(this.agent)}/seen`, {
-                    method: 'POST', headers: serviceHeaders({ 'Content-Type': 'application/json' }, this.agent),
+                    method: 'POST',
+                    ...serviceRequestOptions({ 'Content-Type': 'application/json' }, this.agent),
                     body: JSON.stringify(body),
                     signal: AbortSignal.timeout(3000),
                 });

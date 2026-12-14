@@ -11,7 +11,7 @@
  * only when the bot actually walks it end to end.
  */
 import settings from '../settings.js';
-import { getServiceUrl, getDimension, isOverworld, serviceHeaders } from '../topography/service.js';
+import { getServiceUrl, getDimension, isOverworld, serviceRequestOptions } from '../topography/service.js';
 import { actionContext, onActionCleanup } from '../action_context.js';
 import { toolResult } from '../tool_result.js';
 import { getNearbyPlayers, isChunkLoaded } from './world.js';
@@ -169,7 +169,7 @@ export async function fetchRoute(agent, from, to, { fetchImpl = globalThis.fetch
     if (shore) q.set('shore', String(shore));
     if (Number.isFinite(shoreFrom)) q.set('shore_from', String(shoreFrom));
     const response = await fetchImpl(`${getServiceUrl(agent)}/route?${q}`,
-        { signal: requestSignal(timeoutMs, signal), headers: serviceHeaders({}, agent) });
+        { signal: requestSignal(timeoutMs, signal), ...serviceRequestOptions({}, agent) });
     if (!response.ok) throw new Error(`route HTTP ${response.status}`);
     const data = await response.json();
     if (data?.unavailable) throw new Error(`route unavailable: ${data.unavailable}`);
@@ -181,7 +181,7 @@ export async function fetchRoute(agent, from, to, { fetchImpl = globalThis.fetch
 async function fetchSettlementInside(agent, pos, { fetchImpl = globalThis.fetch, signal = actionSignal(agent?.bot) } = {}) {
     const q = new URLSearchParams({ x: String(Math.floor(pos.x)), z: String(Math.floor(pos.z)), radius: '64', agent: String(agent.name) });
     const response = await fetchImpl(`${getServiceUrl(agent)}/settlements?${q}`,
-        { signal: requestSignal(800, signal), headers: serviceHeaders({}, agent) });
+        { signal: requestSignal(800, signal), ...serviceRequestOptions({}, agent) });
     if (!response.ok) return null;
     const data = await response.json();
     return (data?.settlements ?? []).find(s => s?.inside) ?? null;

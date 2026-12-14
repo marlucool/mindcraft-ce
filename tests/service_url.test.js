@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import settings from '../src/agent/settings.js';
-import { fetchPerception, pushPosition, clearPerceptionCache, resetPushState } from '../src/agent/topography/service.js';
+import { fetchPerception, pushPosition, clearPerceptionCache, resetPushState, serviceHeaders, serviceRequestOptions } from '../src/agent/topography/service.js';
 import { Feed } from '../src/agent/topography/feed.js';
 import { SeenReporter } from '../src/agent/topography/seen.js';
 import { executeCommand } from '../src/agent/commands/index.js';
@@ -17,10 +17,10 @@ const savedSetting = settings.cartography_service_url;
 let requests = [];
 
 test.before(() => {
-    process.env.CARTOGRAPHY_SERVICE_URL = 'http://env.test:9001';
-    settings.cartography_service_url = 'http://settings.test:9000';
+    process.env.CARTOGRAPHY_SERVICE_URL = 'https://env.test:9001';
+    settings.cartography_service_url = 'https://settings.test:9000';
     globalThis.fetch = (url, init = {}) => {
-        requests.push({ url: String(url), headers: init.headers ?? {} });
+        requests.push({ url: String(url), headers: init.headers ?? {}, redirect: init.redirect ?? 'follow' });
         const body = String(url).includes('/recall') ? { cx: 0, cz: 0, surface: {} }
             : String(url).includes('/settlements') ? { settlements: [] }
                 : { center: { x: 0, z: 0 }, size_chunks: 16, lod: [], biome: 'minecraft:plains' };
@@ -70,11 +70,12 @@ async function everyRequest(agent) {
 }
 
 test('a profile service URL is used for every request the agent makes, over env and settings', async () => {
-    const agent = makeAgent({ cartography_service_url: 'http://bot-a.test:9100/', cartography_token: 'a-token' });
+    const agent = makeAgent({ cartography_service_url: 'https://bot-a.test:9100/', cartography_token: 'a-token' });
     const sent = await everyRequest(agent);
     for (const request of sent) {
-        assert.ok(request.url.startsWith('http://bot-a.test:9100/'), request.url);
+        assert.ok(request.url.startsWith('https://bot-a.test:9100/'), request.url);
         assert.equal(request.headers.Authorization, 'Bearer a-token');
+        assert.equal(request.redirect, 'error');
     }
 });
 
@@ -86,8 +87,10 @@ test('a profile with its own URL but no token never sends the global token', asy
         for (const request of sent)
             assert.equal(request.headers.Authorization, undefined, request.url);
         const shared = await everyRequest(makeAgent({}));
-        for (const request of shared)
+        for (const request of shared) {
             assert.equal(request.headers.Authorization, 'Bearer global-token', request.url);
+            assert.equal(request.redirect, 'error', request.url);
+        }
     } finally {
         settings.cartography_token = savedToken;
     }
@@ -96,7 +99,16 @@ test('a profile with its own URL but no token never sends the global token', asy
 test('without a profile URL the agent falls back to the environment variable', async () => {
     const sent = await everyRequest(makeAgent({}));
     for (const request of sent)
-        assert.ok(request.url.startsWith('http://env.test:9001/'), request.url);
+        assert.ok(request.url.startsWith('https://env.test:9001/'), request.url);
+});
+
+test('remote HTTP refuses bearer credentials while loopback HTTP remains supported', () => {
+    const remote = makeAgent({ cartography_service_url: 'http://remote.test:9100', cartography_token: 'secret' });
+    assert.throws(() => serviceHeaders({}, remote), /Refusing to send CARTOGRAPHY_TOKEN/);
+
+    const local = makeAgent({ cartography_service_url: 'http://127.0.0.1:8090', cartography_token: 'local-secret' });
+    assert.equal(serviceHeaders({}, local).Authorization, 'Bearer local-secret');
+    assert.equal(serviceRequestOptions({}, local).redirect, 'error');
 });
 
 test('map tools are hidden from native tool calling when cartography is off for the agent', async () => {

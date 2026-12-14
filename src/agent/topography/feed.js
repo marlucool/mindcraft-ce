@@ -25,7 +25,7 @@
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 import settings from '../settings.js';
-import { getServiceUrl, serviceHeaders, getDimension } from './service.js';
+import { getServiceUrl, serviceRequestOptions, getDimension } from './service.js';
 import { SeenReporter } from './seen.js';
 
 const gzip = promisify(zlib.gzip);
@@ -298,16 +298,16 @@ export class Feed {
                 chunks,
             });
             let raw = Buffer.from(body, 'utf8');
-            const headers = serviceHeaders({ 'Content-Type': 'application/json' }, this.agent);
+            const requestOptions = serviceRequestOptions({ 'Content-Type': 'application/json' }, this.agent);
             if (raw.length > GZIP_OVER) {
                 raw = await gzip(raw);
-                headers['Content-Encoding'] = 'gzip';
+                requestOptions.headers['Content-Encoding'] = 'gzip';
             }
             try {
                 const doFetch = this.fetchImpl ?? globalThis.fetch;
                 const response = await doFetch(`${getServiceUrl(this.agent)}/chunk_raw`, {
                     method: 'POST',
-                    headers,
+                    ...requestOptions,
                     body: raw,
                     signal: AbortSignal.timeout(TIMEOUT_MS),
                 });
