@@ -40,3 +40,28 @@ test('mining movement does not invent scaffold blocks when none are carried', ()
     assert.equal(movements.allow1by1towers, true);
     assert.equal(movements.countScaffoldingItems(), 0);
 });
+
+
+test('mining can build a strictly non-destructive approach profile', () => {
+    const movements = createMiningMovements(botWith([
+        {name: 'dirt', type: registry.itemsByName.dirt.id, count: 4},
+    ]), {allowDigging: false, allowScaffolding: false});
+
+    assert.equal(movements.canDig, false);
+    assert.equal(movements.allow1by1towers, false);
+    assert.deepEqual(movements.scafoldingBlocks, []);
+});
+
+test('mining enables digging and carried safe scaffolds only when fallback is requested', () => {
+    const movements = createMiningMovements(botWith([
+        {name: 'dirt', type: registry.itemsByName.dirt.id, count: 4},
+        {name: 'oak_planks', type: registry.itemsByName.oak_planks.id, count: 2},
+        {name: 'oak_slab', type: registry.itemsByName.oak_slab.id, count: 8},
+    ]), {allowDigging: true, allowScaffolding: true});
+
+    assert.equal(movements.canDig, true);
+    assert.equal(movements.allow1by1towers, true);
+    assert.ok(movements.scafoldingBlocks.includes(registry.itemsByName.dirt.id));
+    assert.ok(movements.scafoldingBlocks.includes(registry.itemsByName.oak_planks.id));
+    assert.ok(!movements.scafoldingBlocks.includes(registry.itemsByName.oak_slab.id));
+});
