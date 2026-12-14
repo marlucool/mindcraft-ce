@@ -1,5 +1,5 @@
 import pf from 'mineflayer-pathfinder';
-import { actionContext, assertActionOwner, cancellable } from '../action_context.js';
+import { actionContext, assertActionOwner, onActionCleanup, cancellable } from '../action_context.js';
 import { toolResult } from '../tool_result.js';
 
 const failures = new WeakMap();
@@ -21,6 +21,8 @@ export function createMiningMovements(bot, {
     allowDigging = true,
     allowScaffolding = true,
     allowParkour = true,
+    allowTowers = allowScaffolding,
+    allowedScaffoldingIds = null,
 } = {}) {
     const movements = new pf.Movements(bot);
     movements.dontCreateFlow = true;
@@ -30,7 +32,7 @@ export function createMiningMovements(bot, {
     movements.allowParkour = allowParkour;
     movements.placeCost = 4;
     movements.digCost = 10;
-    movements.allow1by1towers = allowScaffolding;
+    movements.allow1by1towers = allowTowers;
 
     const scaffoldIds = new Set(allowScaffolding ? movements.scafoldingBlocks : []);
     if (allowScaffolding) {
@@ -45,6 +47,14 @@ export function createMiningMovements(bot, {
             const itemInfo = bot.registry?.itemsByName?.[name];
             if (!block || !itemInfo || block.boundingBox !== 'block') continue;
             scaffoldIds.add(item.type);
+        }
+    }
+    // Keep the caller's allowlist authoritative. Inventory discovery may add
+    // safe blocks only when the caller's profile also permits those block IDs.
+    if (Array.isArray(allowedScaffoldingIds)) {
+        const allowed = new Set(allowedScaffoldingIds);
+        for (const id of scaffoldIds) {
+            if (!allowed.has(id)) scaffoldIds.delete(id);
         }
     }
     movements.scafoldingBlocks = [...scaffoldIds];
@@ -90,15 +100,31 @@ export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
 
     const previousMovements = bot.pathfinder.movements;
     const allowParkour = previousMovements?.allowParkour !== false;
+    const deadline = Date.now() + Math.max(1, Number(timeoutMs) || 1);
+    const remainingMs = () => deadline - Date.now();
+    const searchBudget = () => {
+        const remaining = remainingMs();
+        if (remaining <= 0) {
+            throw Object.assign(new Error(`Mining approach to ${label} exceeded its ${timeoutMs} ms time budget.`), {code: 'timeout'});
+        }
+        return Math.min(remaining, 3000);
+    };
     const safeMovements = createMiningMovements(bot, {
         allowDigging: false,
         allowScaffolding: false,
+        allowTowers: false,
         allowParkour,
     });
     let selectedMovements = safeMovements;
+    const restoreMovements = () => {
+        if (previousMovements && bot.pathfinder.movements === selectedMovements) {
+            bot.pathfinder.setMovements(previousMovements);
+        }
+    };
+    const unregisterRestore = onActionCleanup(bot, restoreMovements);
 
     try {
-        const safePath = await searchMiningPath(bot, safeMovements, goal, Math.min(timeoutMs, 3000));
+        const safePath = await searchMiningPath(bot, safeMovements, goal, searchBudget());
         assertActionOwner(bot);
         if (bot.interrupt_code) return false;
 
@@ -106,19 +132,24 @@ export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
             // Respect the profile selected by the caller. In particular, plant
             // collection deliberately forbids terrain edits and jumps through crops.
             const allowDiggingFallback = previousMovements?.canDig !== false;
-            const allowScaffoldingFallback =
-                previousMovements?.allow1by1towers !== false &&
-                (previousMovements == null ||
-                    (Array.isArray(previousMovements.scafoldingBlocks) && previousMovements.scafoldingBlocks.length > 0));
+            // Pathfinder uses allow1by1towers for vertical pillars, but still
+            // honours scafoldingBlocks for forward bridges. Do not conflate them.
+            const callerScaffoldIds = Array.isArray(previousMovements?.scafoldingBlocks)
+                ? previousMovements.scafoldingBlocks : null;
+            const allowScaffoldingFallback = previousMovements == null ||
+                (Array.isArray(callerScaffoldIds) && callerScaffoldIds.length > 0);
+            const allowTowersFallback = previousMovements?.allow1by1towers !== false;
             if (!allowDiggingFallback && !allowScaffoldingFallback) {
                 throw Object.assign(new Error(`No non-destructive route to ${label}; the current action forbids digging and scaffolding.`), {name: 'NoPath'});
             }
             const fallbackMovements = createMiningMovements(bot, {
                 allowDigging: allowDiggingFallback,
                 allowScaffolding: allowScaffoldingFallback,
+                allowTowers: allowTowersFallback,
+                allowedScaffoldingIds: callerScaffoldIds,
                 allowParkour,
             });
-            const fallbackPath = await searchMiningPath(bot, fallbackMovements, goal, Math.min(timeoutMs, 3000));
+            const fallbackPath = await searchMiningPath(bot, fallbackMovements, goal, searchBudget());
             assertActionOwner(bot);
             if (bot.interrupt_code) return false;
             if (fallbackPath?.status === 'noPath') {
@@ -138,14 +169,14 @@ export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
         }
 
         bot.pathfinder.setMovements(selectedMovements);
-        return await cancellable(bot, () => bot.pathfinder.goto(goal), timeoutMs,
+        return await cancellable(bot, () => bot.pathfinder.goto(goal), searchBudget(),
             () => bot.pathfinder.setGoal(null));
     } finally {
         clearInterval(progressTimer);
-        // Restore only our own profile; a newer action may already own the pathfinder.
-        if (previousMovements && bot.pathfinder.movements === selectedMovements) {
-            bot.pathfinder.setMovements(previousMovements);
-        }
+        // Cancellation cleanup runs outside the aborted action context; normal
+        // completion uses the same identity-checked restoration.
+        restoreMovements();
+        unregisterRestore();
     }
 }
 
