@@ -102,8 +102,11 @@ export class Prompter {
         if (this.profile.max_tokens)
             max_tokens = this.profile.max_tokens;
 
-        let chat_model_profile = selectAPI(this.profile.model);
-        this.chat_model = createModel(chat_model_profile);
+        // Model constructors may normalize their params in place (Azure removes apiVersion
+        // after moving it into the SDK config). Keep an immutable source for role-specific
+        // instances so explicit pricing does not try to construct from a mutated profile.
+        const chat_model_profile = structuredClone(selectAPI(this.profile.model));
+        this.chat_model = createModel(structuredClone(chat_model_profile));
 
         // Optional production backup model. Keep the configured primary model untouched.
         this.backup_model = null;
