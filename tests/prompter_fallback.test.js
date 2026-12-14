@@ -193,9 +193,8 @@ test('additional provider exhaustion messages trigger backup fallback', async ()
     }
 });
 
-test('conversation retries after fallback exhaustion before returning a disconnect message', async () => {
-    const primary = {};
-    const prompter = makePrompter(primary);
+test('conversation does not multiply a terminal provider fallback sequence', async () => {
+    const prompter = makePrompter({});
     let requests = 0;
     prompter.profile.conversing = 'chat prompt';
     prompter.checkCooldown = async () => {};
@@ -203,15 +202,14 @@ test('conversation retries after fallback exhaustion before returning a disconne
     prompter._saveLog = async () => {};
     prompter._sendWithFallback = async () => {
         requests++;
-        if (requests < 3) throw new AggregateError([new Error('provider unavailable')]);
-        return 'recovered response';
+        throw new AggregateError([new Error('provider sequence exhausted')]);
     };
     prompter.agent = { name: 'Bot' };
 
     const result = await prompter.promptConvo([{ role: 'user', content: 'hello' }], true);
 
-    assert.equal(result, 'recovered response');
-    assert.equal(requests, 3);
+    assert.equal(result, '', 'provider exhaustion is not assistant-visible text');
+    assert.equal(requests, 1, 'do not re-run an already exhausted primary/backup sequence');
 });
 
 test('fallback discards reasoning-only output and returns only the external answer', async () => {
