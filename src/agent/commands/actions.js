@@ -420,7 +420,7 @@ export const actionsList = [
             if (!convoManager.isOtherAgent(player_name))
                 return player_name + ' is not a bot, cannot start conversation.';
             if (convoManager.inConversation(player_name)) {
-                await agent.history.add('system', 'You are already in conversation with ' + player_name + '. Don't use this command to talk to them.');
+                await agent.history.add('system', "You are already in conversation with " + player_name + ". Don't use this command to talk to them.");
                 return;
             }
             if (convoManager.inConversation())
