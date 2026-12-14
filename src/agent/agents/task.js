@@ -1,10 +1,14 @@
 import { executeTool, getToolDefinitions, isToolAction } from '../commands/tool_registry.js';
-import { toolCallMessage } from '../../models/_tool_request.js';
+import { toolCallMessage, supportsToolImages } from '../../models/_tool_request.js';
 import settings from '../settings.js';
 import { asToolResult, toolResult, toolResultText } from '../tool_result.js';
 import { ToolNarrator } from '../narration.js';
 import { parseObject, chatText, functionTool, validateArguments } from './structured.js';
 import { playerNarration, problemMessage } from '../user_messages.js';
+
+import { readFile } from 'node:fs/promises';
+import { parseBuildingSnapshot, buildingSnapshotSummary } from '../building_inspections.js';
+import { visionSettings } from '../vision/vision_settings.js';
 
 const controls = [
     functionTool('taskDone','Declare the assigned objective complete, with factual evidence.',{summary:{type:'string'}},[]),
@@ -16,6 +20,7 @@ export class TaskAgent {
     constructor(agent, messageQueue) {
         this.agent=agent;this.messageQueue=messageQueue;this.is_running=false;this.cancelJob=false;
         this.currentTaskDescription=null;this.currentStep=0;this.allowedTools=null;this.lastResults=[];
+        this.pendingVisionRequest=null;
     }
     async performTask(description, systemPrompt='', directive={}) {
         if(this.is_running) throw new Error('A task is already running');
@@ -26,11 +31,12 @@ export class TaskAgent {
             this.model=this.agent.prompter.selectTaskModel?.(directive.model||this.agent.prompter.model_selection?.default_task_model)
                 ||this.agent.prompter.task_model||this.agent.prompter.chat_model;
             const template=this.agent.prompter.profile.task_agent||'';
-            const header=template?await this.agent.prompter.replaceStrings(template,[]):'';
+            const {system:header,fresh}=template?await this.agent.prompter.layoutRequest(template,[]):{system:'',fresh:[]};
+            this.fresh=fresh;
             const prompt=`${header}\n${systemPrompt}\nUse native tools. Call taskDone when the assigned objective is verified complete, or taskBlocked with a specific blocker.\nObjective: ${description}`;
             return await this.runLoop([{role:'user',content:description}],prompt,false);
         } finally {
-            this.is_running=false;this.currentTaskDescription=null;this.currentStep=0;
+            this.is_running=false;this.currentTaskDescription=null;this.currentStep=0;this.fresh=[];
         }
     }
     async runLoop(history,prompt=null,conversation=true,shouldInterrupt=()=>false,maxSteps=settings.agent_max_steps??50) {
@@ -60,7 +66,7 @@ export class TaskAgent {
                 narrator.startThinking();
                 const [text,calls]=conversation
                     ?await this.agent.prompter.promptTools(history,definitions)
-                    :await this.agent.prompter.requestTools(history,prompt,definitions,null,this.model||this.agent.prompter.task_model||this.agent.prompter.chat_model);
+                    :await this.agent.prompter.requestTools(history,prompt,definitions,null,this.model||this.agent.prompter.task_model||this.agent.prompter.chat_model,'task',{fresh:this.fresh||[]});
                 narrator.endThinking();
                 if(this.cancelJob||shouldInterrupt()) break;
                 history.push(toolCallMessage(text,calls));
@@ -105,10 +111,29 @@ export class TaskAgent {
                         }
                     } catch(error) {result=toolResult('failed',error.message,error.code||'error');}
                     if(this.cancelJob||shouldInterrupt()) break;
+                    const currentModel = conversation ? this.agent.prompter.chat_model : (this.model || this.agent.prompter.task_model || this.agent.prompter.chat_model);
+                    if (visionSettings(this.agent.prompter.profile, settings).nativeVision && result.attachments?.length && !supportsToolImages(currentModel)) {
+                        const vision = this.agent.prompter.vision_model;
+                        // The same vision model the legacy look commands use: vision_model,
+                        // or the chat model when the profile names none.
+                        if (vision?.sendVisionRequest) {
+                            try {
+                                const image = await readFile(result.attachments[0].path);
+                                if(this.cancelJob||shouldInterrupt()) break;
+                                const description = await this._requestVision(vision, [], 'Describe this first-person Minecraft screenshot accurately.', image);
+                                result = {...result, text: `${result.text}\n[Screenshot described in text by the vision model]: ${description}`, attachments: []};
+                            } catch (error) { result = {...result, text:`${result.text}\n[Vision fallback failed: ${error.message}]`, attachments: []}; }
+                        } else result = {...result, text:`${result.text}\n[Image saved; this model has no configured native vision and no vision model can describe it.]`, attachments: []};
+                    }
+                    if(this.cancelJob||shouldInterrupt()) break;
                     const content=toolResultText(result);
-                    history.push({role:'tool',name:call.name,tool_call_id:call.id,content});
-                    await this.agent.history?.add('system',`${call.name}: ${content}`);
-                    this.lastResults.push({name:call.name,...result});this.lastResults=this.lastResults.slice(-8);
+                    const snapshot=visionSettings(this.agent.prompter.profile, settings).buildingTools && call.name === 'inspectBuilding' && result.status === 'ok' ? parseBuildingSnapshot(content, {summaries:true}) : null;
+                    const recordedContent=snapshot ? buildingSnapshotSummary(snapshot) : content;
+                    history.push({role:'tool',name:call.name,tool_call_id:call.id,content,
+                        ...(visionSettings(this.agent.prompter.profile, settings).nativeVision && result.attachments?.length ? {attachments:result.attachments} : {})});
+                    await this.agent.history?.add('system',`${call.name}: ${recordedContent}`);
+                    if(this.cancelJob||shouldInterrupt()) break;
+                    this.lastResults.push({name:call.name,...result,...(snapshot ? {text:recordedContent} : {})});this.lastResults=this.lastResults.slice(-8);
                     if(!control) await narrator.afterTool(result,call);
                     if(handoff) break;
                 }
@@ -139,7 +164,21 @@ export class TaskAgent {
     }
     cancelTask() {
         this.cancelJob=true;this.narrator?.close();
+        this.pendingVisionRequest?.cancel();
         if(this.requestRole) this.agent.prompter?.cancelPending?.(this.requestRole);
+    }
+    async _requestVision(vision, messages, systemMessage, imageBuffer) {
+        const prompter = this.agent.prompter;
+        if (prompter?.requestVision) return await prompter.requestVision(messages, systemMessage, imageBuffer, this.requestRole || 'task');
+        const controller = new AbortController();
+        let cancel;
+        const cancelled = new Promise((_, reject) => { cancel = () => reject(new Error('Request cancelled')); });
+        const request = Promise.resolve().then(() => vision.sendVisionRequest(messages, systemMessage, imageBuffer, controller.signal));
+        request.catch(() => {});
+        const entry = {cancel: () => { controller.abort(); cancel(); }};
+        this.pendingVisionRequest = entry;
+        try { return await Promise.race([request, cancelled]); }
+        finally { if (this.pendingVisionRequest === entry) this.pendingVisionRequest = null; }
     }
     _parseResponse(text) {return parseObject(text);}
 }
