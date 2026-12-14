@@ -8,7 +8,11 @@ test('filters positions whose chunks unload before blockAt resolves', () => {
         blockAt: pos => pos.x === 1 ? loaded : pos.x === 2 ? null : undefined };
     assert.deepEqual(getNearestBlocksWhere(bot, () => true, 8, 10), [loaded]);
 });
-test('returns an empty result if findBlocks throws', () => {
-    const bot = { findBlocks: () => { throw new Error('chunk unloaded'); } };
-    assert.deepEqual(getNearestBlocksWhere(bot, () => true, 8, 10), []);
+test('propagates findBlocks errors with their original cause', () => {
+    const cause = new Error('chunk unloaded');
+    const bot = { findBlocks: () => { throw cause; } };
+    assert.throws(
+        () => getNearestBlocksWhere(bot, () => true, 8, 10),
+        error => error.message === 'World block search failed: chunk unloaded' && error.cause === cause
+    );
 });
