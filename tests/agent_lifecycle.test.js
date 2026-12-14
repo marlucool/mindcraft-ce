@@ -92,7 +92,7 @@ test('a legacy stop ends the command chain and suppresses an already pending tur
     assert.equal(stops, 1);
     assert.ok(!replies.includes('Starting the earlier task.'));
 });
-test('cleanKill saves history and exits when the bot is already disconnected', t => {
+test('cleanKill saves history and exits when the bot is already disconnected', async t => {
     const agent = new Agent();
     const events = [];
     Object.assign(agent, {
@@ -107,7 +107,7 @@ test('cleanKill saves history and exits when the bot is already disconnected', t
     t.mock.method(console, 'error', () => {});
     t.mock.method(process, 'exit', code => events.push(['exit', code]));
 
-    agent.cleanKill('Connection closed', 0);
+    await agent.cleanKill('Connection closed', 0);
 
     assert.deepEqual(events, [
         'cancel',
@@ -117,7 +117,7 @@ test('cleanKill saves history and exits when the bot is already disconnected', t
     ]);
 });
 
-test('cleanKill saves history and exits when the disconnected bot chat throws', t => {
+test('cleanKill saves history and exits when the disconnected bot chat throws', async t => {
     const agent = new Agent();
     const events = [];
     Object.assign(agent, {
@@ -135,7 +135,7 @@ test('cleanKill saves history and exits when the disconnected bot chat throws', 
     t.mock.method(console, 'error', (...args) => errors.push(args));
     t.mock.method(process, 'exit', code => events.push(['exit', code]));
 
-    agent.cleanKill('Connection lost', 2);
+    await agent.cleanKill('Connection lost', 2);
 
     assert.deepEqual(events, [
         'cancel',
@@ -145,7 +145,7 @@ test('cleanKill saves history and exits when the disconnected bot chat throws', 
     ]);
     assert.ok(errors.some(args => String(args[0]).includes('failed to send exit message')));
 });
-test('cleanKill still sends the normal exit message when chat is available', t => {
+test('cleanKill still sends the normal exit message when chat is available', async t => {
     const agent = new Agent();
     const events = [];
     Object.assign(agent, {
@@ -160,7 +160,7 @@ test('cleanKill still sends the normal exit message when chat is available', t =
     t.mock.method(console, 'error', () => {});
     t.mock.method(process, 'exit', code => events.push(['exit', code]));
 
-    agent.cleanKill('Normal shutdown', 0);
+    await agent.cleanKill('Normal shutdown', 0);
 
     assert.deepEqual(events, [
         'cancel',
