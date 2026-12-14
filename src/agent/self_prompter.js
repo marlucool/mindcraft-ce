@@ -95,11 +95,14 @@ export class SelfPrompter {
             }
         } catch (error) {
             console.error('Self-prompt loop failed; stopping self-prompting:', error?.stack || error);
-            if (this.operationGeneration === operationGeneration) this.state = STOPPED;
+            if (this.operationGeneration === operationGeneration && this.state === ACTIVE) this.state = STOPPED;
         } finally {
             console.log('self prompt loop stopped');
             this.loop_active = false;
             this.interrupt = false;
+            if (this.pendingStopGeneration === this.operationGeneration && this.state === STOPPED) {
+                this.pendingStopGeneration = null;
+            }
             // Restart only when a newer goal superseded this loop while it was
             // unwinding. A stop/pause on the same generation must not restart.
             if (this.state === ACTIVE && this.operationGeneration !== operationGeneration) {
@@ -138,7 +141,7 @@ export class SelfPrompter {
         this.interrupt = true;
         // A command executed by the active self-prompt turn must request the stop,
         // not wait for the loop that is currently awaiting that same command.
-        if (selfPromptTurn.getStore() === this) return;
+        if (selfPromptTurn.getStore() === this || this.agent.agentSystem?.processing === true) return;
         while (this.loop_active && this.loopGeneration === loopGeneration) {
             await new Promise(resolve => setTimeout(resolve, 25));
         }
@@ -149,6 +152,8 @@ export class SelfPrompter {
         // Commit STOPPED before awaiting the current model turn. Otherwise update()
         // can restart the loop in the gap between loop teardown and this state write.
         const generation = ++this.operationGeneration;
+        const deferredToAgentSystem = this.agent.agentSystem?.processing === true &&
+            selfPromptTurn.getStore() !== this && this.loop_active;
         this.pendingStopGeneration = generation;
         this.state = STOPPED;
         this.interrupt = true;
@@ -158,27 +163,32 @@ export class SelfPrompter {
         } finally {
             if (generation === this.operationGeneration) {
                 this.state = STOPPED;
-                this.interrupt = false;
-                this.pendingStopGeneration = null;
+                if (!deferredToAgentSystem) {
+                    this.interrupt = false;
+                    this.pendingStopGeneration = null;
+                }
             }
         }
     }
 
     async pause() {
         const generation = this.operationGeneration;
+        const ownsSelfPromptTurn = selfPromptTurn.getStore() === this;
+        const deferredToAgentSystem = this.agent.agentSystem?.processing === true && !ownsSelfPromptTurn && this.loop_active;
         // Publish PAUSED before waiting for the active turn. Conversation-end
         // handlers must see it even when they run while the pause is in flight.
         this.state = PAUSED;
         this.interrupt = true;
         await this.agent.actions.stop();
         await this.stopLoop();
-        if (generation === this.operationGeneration && this.state === PAUSED) {
+        if (generation === this.operationGeneration && this.state === PAUSED &&
+            !ownsSelfPromptTurn && !deferredToAgentSystem) {
             this.interrupt = false;
         }
     }
 
     shouldInterrupt(is_self_prompt) { // to be called from handleMessage
-        return is_self_prompt && (this.state === ACTIVE || this.state === PAUSED) && this.interrupt;
+        return is_self_prompt && this.interrupt;
     }
 
     handleUserPromptedCmd(is_self_prompt, is_action) {
