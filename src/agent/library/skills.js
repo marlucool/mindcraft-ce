@@ -954,16 +954,17 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
      * await skills.placeBlock(bot, "oak_log", p.x + 2, p.y, p.x);
      * await skills.placeBlock(bot, "torch", p.x + 1, p.y, p.x, 'side');
      **/
+    blockType = mc.placedBlockName(blockType);
     const target_dest = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
 
-    if (blockType === 'air') {
+    if (mc.isAir(blockType)) {
         log(bot, `Placing air (removing block) at ${target_dest}.`);
         return await breakBlockAt(bot, x, y, z);
     }
 
     if (bot.modes.isOn('cheat') && !dontCheat) {
         if (bot.restrict_to_inventory) {
-            let block = bot.inventory.findInventoryItem(blockType);
+            let block = bot.inventory.findInventoryItem(mc.placingItemName(blockType));
             if (!block) {
                 log(bot, `Cannot place ${blockType}, you are restricted to your current inventory.`);
                 return false;
@@ -1023,15 +1024,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         return true;
     }
 
-    let item_name = blockType;
-    if (item_name == "redstone_wire")
-        item_name = "redstone";
-    else if (item_name === 'water') {
-        item_name = 'water_bucket';
-    }
-    else if (item_name === 'lava') {
-        item_name = 'lava_bucket';
-    }
+    const item_name = mc.placingItemName(blockType);
     let block_item = bot.inventory.findInventoryItem(item_name);
     if (!block_item && bot.game.gameMode === 'creative' && !bot.restrict_to_inventory) {
         await bot.creative.setInventorySlot(36, mc.makeItem(item_name, 1)); // 36 is first hotbar slot
@@ -1128,7 +1121,14 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     // will throw error if an entity is in the way, and sometimes even if the block was placed
     try {
         if (item_name.includes('bucket')) {
-            await useToolOnBlock(bot, item_name, buildOffBlock);
+            const used = await useToolOnBlock(bot, item_name, buildOffBlock);
+            if (!used) return false;
+            log(bot, `Used ${item_name} to place ${blockType} at ${target_dest}.`);
+            // placeBlockAt verifies the resulting block state after this action reports
+            // success. Bucket placement must return true here rather than fall through
+            // with undefined (which used to turn a successful water/lava placement into
+            // a failed tool result).
+            return true;
         }
         else {
             await bot.equip(block_item, 'hand');
