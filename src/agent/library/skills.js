@@ -2279,19 +2279,24 @@ export async function avoidEnemies(bot, distance=16) {
     }
 
     const flee = {};
+    const previousMovements = bot.pathfinder.movements;
+    const fleeMovements = createNonDestructiveMovements(bot);
     const clearFlee = () => {
         if (activeFlees.get(bot) !== flee) return;
         activeFlees.delete(bot);
         // Cleanup runs outside the cancelled action, before a replacement action starts.
         bot.pathfinder.stop();
+        if (previousMovements && bot.pathfinder.movements === fleeMovements) {
+            bot.pathfinder.setMovements(previousMovements);
+        }
     };
     activeFlees.set(bot, flee);
     const unregister = onActionCleanup(bot, clearFlee);
+    bot.pathfinder.setMovements(fleeMovements);
     try {
         let enemy = world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), distance);
         while (enemy && !bot.interrupt_code) {
             const follow = new pf.goals.GoalFollow(enemy, distance + 1);
-            bot.pathfinder.setMovements(new pf.Movements(bot));
             bot.pathfinder.setGoal(new pf.goals.GoalInvert(follow), true);
             await new Promise(resolve => setTimeout(resolve, 500));
             if (bot.interrupt_code) break;
