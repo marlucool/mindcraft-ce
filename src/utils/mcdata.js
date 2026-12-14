@@ -293,6 +293,33 @@ export function normalizeMinecraftName(name) {
         : name;
 }
 
+// The three air blocks Minecraft has. A substring check also catches non-air names such as stairs.
+const AIR_BLOCKS = new Set(['air', 'cave_air', 'void_air']);
+export const isAir = blockName => AIR_BLOCKS.has(normalizeMinecraftName(blockName));
+
+// Items that place a block with a different world name. Inventory checks use the item; world checks use the block.
+const PLACED_BLOCKS = {
+    redstone: 'redstone_wire',
+    string: 'tripwire',
+    wheat_seeds: 'wheat',
+    beetroot_seeds: 'beetroots',
+    carrot: 'carrots',
+    potato: 'potatoes',
+    melon_seeds: 'melon_stem',
+    pumpkin_seeds: 'pumpkin_stem',
+    torchflower_seeds: 'torchflower_crop',
+    pitcher_pod: 'pitcher_crop',
+    sweet_berries: 'sweet_berry_bush',
+    cocoa_beans: 'cocoa',
+    glow_berries: 'cave_vines',
+    water_bucket: 'water',
+    lava_bucket: 'lava',
+    powder_snow_bucket: 'powder_snow',
+};
+const PLACING_ITEMS = Object.fromEntries(Object.entries(PLACED_BLOCKS).map(([item, block]) => [block, item]));
+export const placedBlockName = name => PLACED_BLOCKS[normalizeMinecraftName(name)] ?? normalizeMinecraftName(name);
+export const placingItemName = name => PLACING_ITEMS[normalizeMinecraftName(name)] ?? normalizeMinecraftName(name);
+
 export function getItemId(itemName) {
     let item = mcdata.itemsByName[normalizeMinecraftName(itemName)];
     if (item) {
