@@ -14,6 +14,7 @@ export class SelfPrompter {
         this.idle_time = 0;
         this.cooldown = 2000;
         this.operationGeneration = 0;
+        this.loopGeneration = 0;
     }
 
     start(prompt) {
@@ -65,6 +66,8 @@ export class SelfPrompter {
         }
         console.log('starting self-prompt loop');
         this.loop_active = true;
+        const loopGeneration = ++this.loopGeneration;
+        const operationGeneration = this.operationGeneration;
         let no_command_count = 0;
         const MAX_NO_COMMAND = 3;
         try {
@@ -93,7 +96,11 @@ export class SelfPrompter {
             console.log('self prompt loop stopped');
             this.loop_active = false;
             this.interrupt = false;
-            if (this.state === ACTIVE) this.startLoop();
+            // Restart only when a newer goal superseded this loop while it was
+            // unwinding. A stop/pause on the same generation must not restart.
+            if (this.state === ACTIVE && this.operationGeneration !== operationGeneration) {
+                this.startLoop();
+            }
         }
     }
 
@@ -122,11 +129,12 @@ export class SelfPrompter {
         if (!this.interrupt)
             console.log('stopping self-prompt loop');
         const generation = this.operationGeneration;
+        const loopGeneration = this.loopGeneration;
         this.interrupt = true;
         // A command executed by the active self-prompt turn must request the stop,
         // not wait for the loop that is currently awaiting that same command.
         if (selfPromptTurn.getStore() === this) return;
-        while (this.loop_active) {
+        while (this.loop_active && this.loopGeneration === loopGeneration) {
             await new Promise(resolve => setTimeout(resolve, 25));
         }
         if (generation === this.operationGeneration) this.interrupt = false;
