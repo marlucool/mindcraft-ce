@@ -196,6 +196,45 @@ test('a self-prompt pause keeps its interrupt set until its own turn unwinds', a
     assert.equal(prompter.loop_active, false);
 });
 
+
+test('a replacement goal keeps the superseded turn interrupted after the shared flag resets', async () => {
+    const oldTurn = Promise.withResolvers();
+    const oldStarted = Promise.withResolvers();
+    const newTurn = Promise.withResolvers();
+    const newStarted = Promise.withResolvers();
+    let oldContinuation;
+    let calls = 0;
+    const prompter = new SelfPrompter({
+        handleMessage(_source, _message, _maxResponses, shouldContinue) {
+            calls++;
+            if (calls === 1) {
+                oldContinuation = shouldContinue;
+                oldStarted.resolve();
+                return oldTurn.promise;
+            }
+            newStarted.resolve();
+            return newTurn.promise;
+        },
+        openChat() {}
+    });
+    prompter.cooldown = 10000;
+    prompter.start('old goal');
+    const oldLoop = prompter.startLoop();
+    await oldStarted.promise;
+
+    prompter.start('replacement goal');
+    assert.equal(prompter.interrupt, false, 'new goal clears the shared interrupt flag');
+    assert.equal(oldContinuation(), false, 'old turn remains stale by operation generation');
+
+    oldTurn.resolve(false);
+    await newStarted.promise;
+    assert.equal(prompter.prompt, 'replacement goal');
+    const stopping = prompter.stop(false);
+    newTurn.resolve(false);
+    await Promise.all([oldLoop, stopping]);
+    assert.equal(prompter.state, 0);
+});
+
 test('a newer self-prompt goal survives an earlier loop turn failing while it stops', async () => {
     let finishOldTurn;
     let finishNewTurn;
