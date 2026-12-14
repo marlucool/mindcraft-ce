@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import manager from '../src/agent/conversation.js';
 
 function deferred() {
@@ -75,6 +76,55 @@ test('a newer message supersedes a slower response decision', async t => {
     const convo = manager._getConvo('OtherBot');
     assert.equal(convo.inMessageTimer, null);
     assert.deepEqual(convo.in_queue.map(pack => pack.message), ['first', 'second']);
+});
+
+test('a busy status message schedules a replacement response when the current action becomes idle', async t => {
+    let idle = false;
+    const bot = new EventEmitter();
+    const { agent, responses } = setup(t, {
+        bot,
+        isIdle: () => idle,
+        actions: { currentActionLabel: 'action:collectBlocks' },
+    });
+
+    await manager.receiveFromBot('OtherBot', {
+        message: '!collectBlocks',
+        start: true,
+    });
+
+    const convo = manager._getConvo('OtherBot');
+    assert.equal(convo.inMessageTimer, null, 'do not interrupt the active action with an immediate response');
+    assert.equal(typeof convo.deferredIdleListener, 'function', 'retain a continuation for when the action finishes');
+
+    idle = true;
+    agent.bot.emit('idle');
+    assert.ok(convo.inMessageTimer, 'the deferred message receives a new response timer');
+
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.deepEqual(responses, [{
+        sender: 'OtherBot',
+        message: '(FROM OTHER BOT)!collectBlocks'
+    }]);
+});
+
+test('ending a conversation removes its deferred idle continuation', async t => {
+    let idle = false;
+    const bot = new EventEmitter();
+    const { agent } = setup(t, {
+        bot,
+        isIdle: () => idle,
+        actions: { currentActionLabel: 'action:collectBlocks' },
+    });
+
+    await manager.receiveFromBot('OtherBot', { message: '!collectBlocks', start: true });
+    const convo = manager._getConvo('OtherBot');
+    assert.equal(typeof convo.deferredIdleListener, 'function');
+
+    manager.endConversation('OtherBot');
+    idle = true;
+    agent.bot.emit('idle');
+    assert.equal(convo.inMessageTimer, null);
+    assert.equal(convo.deferredIdleListener, null);
 });
 
 test('ending during a self-prompter pause cannot schedule an inbound response', async t => {
