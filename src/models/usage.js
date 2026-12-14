@@ -106,49 +106,66 @@ export class UsageMeter {
         if(!model||this.instrumented.has(model)) return model;
         this.instrumented.add(model);
         for(const key of ['sendRequest','sendVisionRequest','embed','embedMany']) {
-            const original=model[key];if(typeof original!=='function') continue;
+            const original=model[key];
+            if(typeof original!=='function') continue;
             const meter=this;
             model[key]=async function(...args) {
-                if (key === 'embed' || key === 'embedMany') {
-                    return await roles.run('embedding', async () => {
-                        meter.assertAvailable();
-                // Public methods may delegate to another instrumented method
-                // (for example sendVisionRequest -> sendRequest). Share the active
-                // request context so one API call is not recorded twice.
-                const request=requests.getStore()||{recorded:false};
-                return await requests.run(request,async()=>{
-                    const start=meter.now();
-                    try {
-                        const result=await original.apply(this,args);
-                        if(!request.recorded) meter.record(result&&typeof result==='object'?result:{},roles.getStore()||'text',pricing,meter.now()-start);
-                        return result;
-                    } catch(error) {
-                        if(!request.recorded&&!String(error?.code||'').startsWith('budget_')) meter.record({},roles.getStore()||'text',pricing,meter.now()-start);
-                        throw error;
-                    }
-                });
+                const invoke = async () => {
+                    meter.assertAvailable();
+                    // Public methods may delegate to another instrumented method
+                    // (for example sendVisionRequest -> sendRequest). Share the active
+                    // request context so one API call is not recorded twice.
+                    const request=requests.getStore()||{recorded:false};
+                    return await requests.run(request,async()=>{
+                        const start=meter.now();
+                        try {
+                            const result=await original.apply(this,args);
+                            if(!request.recorded) meter.record(result&&typeof result==='object'?result:{},roles.getStore()||'text',pricing,meter.now()-start);
+                            return result;
+                        } catch(error) {
+                            if(!request.recorded&&!String(error?.code||'').startsWith('budget_'))
+                                meter.record({},roles.getStore()||'text',pricing,meter.now()-start);
+                            throw error;
+                        }
                     });
-                }
-                meter.assertAvailable();[[model,'send'],[model,'sendToolRequest'],[model.openai?.chat?.completions,'create'],[model.openai?.responses,'create'],[model.openai?.embeddings,'create'],[model.groq?.chat?.completions,'create'],
+                };
+                // Embedding methods are public API boundaries; callers should not
+                // need to know about UsageMeter's AsyncLocalStorage role context.
+                return key === 'embed' || key === 'embedMany'
+                    ? await roles.run('embedding', invoke)
+                    : await invoke();
+            };
+        }
+        const targets=[
+            [model,'send'],[model,'sendToolRequest'],
+            [model.openai?.chat?.completions,'create'],[model.openai?.responses,'create'],
+            [model.openai?.embeddings,'create'],[model.groq?.chat?.completions,'create'],
             [model.client?.chat?.completions,'create'],[model.vllm?.chat?.completions,'create'],
-            [model.anthropic?.messages,'create'],[model.genAI?.models,'generateContent'],[model.genAI?.models,'embedContent'],[model.huggingface,'chatCompletion']];
+            [model.anthropic?.messages,'create'],[model.genAI?.models,'generateContent'],
+            [model.genAI?.models,'embedContent'],[model.huggingface,'chatCompletion']
+        ];
         for(const [target,key] of targets) {
-            const original=target?.[key];if(typeof original!=='function') continue;
+            const original=target?.[key];
+            if(typeof original!=='function') continue;
             const meter=this;
             target[key]=async function(...args) {
-                const invoke = async () => {
-                meter.assertAvailable();const start=meter.now();
-                let response;
-                try {
-                    response=await original.apply(this,args);
-                } catch(error) {
-                    if(!String(error?.code||'').startsWith('budget_'))
-                        meter.record({},roles.getStore()||'text',pricing,meter.now()-start);
-                    throw error;
-                }
-                meter.record(response,roles.getStore()||'text',pricing,meter.now()-start);return response;
+                const invoke=async()=>{
+                    meter.assertAvailable();
+                    const start=meter.now();
+                    let response;
+                    try {
+                        response=await original.apply(this,args);
+                    } catch(error) {
+                        if(!String(error?.code||'').startsWith('budget_'))
+                            meter.record({},roles.getStore()||'text',pricing,meter.now()-start);
+                        throw error;
+                    }
+                    meter.record(response,roles.getStore()||'text',pricing,meter.now()-start);
+                    return response;
                 };
-                return key === 'embedContent' ? await roles.run('embedding', invoke) : await invoke();
+                return key==='embedContent'
+                    ? await roles.run('embedding',invoke)
+                    : await invoke();
             };
         }
         return model;
