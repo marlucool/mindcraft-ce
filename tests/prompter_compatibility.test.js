@@ -95,6 +95,49 @@ test('cancellation during cooldown prevents a late provider request from startin
     await assert.rejects(pending,/cancelled/);assert.equal(calls,0);
 });
 
+
+test('native-tool conversations use the compatible backup after three primary failures', async () => {
+    const prompter = create();
+    let primaryCalls = 0;
+    let backupCalls = 0;
+    const primary = {
+        constructor: { prefix: 'test-provider' },
+        model_name: 'primary',
+        async sendToolRequest() { primaryCalls++; throw new Error('primary tool endpoint unavailable'); }
+    };
+    const backup = {
+        constructor: { prefix: 'test-provider' },
+        model_name: 'backup',
+        async sendToolRequest() { backupCalls++; return ['backup response', []]; }
+    };
+    prompter.backup_model = backup;
+    prompter.backup_model_purposes = new Set(['conversation']);
+    const [text, calls] = await prompter.requestTools([], 'prompt', [], null, primary, 'conversation');
+    assert.equal(text, 'backup response');
+    assert.deepEqual(calls, []);
+    assert.equal(primaryCalls, 3);
+    assert.equal(backupCalls, 1);
+});
+
+test('native-tool requests never use a backup outside its configured purpose scope', async () => {
+    const prompter = create();
+    let backupCalls = 0;
+    const primary = {
+        constructor: { prefix: 'test-provider' },
+        model_name: 'primary',
+        async sendToolRequest() { throw new Error('primary unavailable'); }
+    };
+    const backup = {
+        constructor: { prefix: 'test-provider' },
+        model_name: 'backup',
+        async sendToolRequest() { backupCalls++; return ['must not run', []]; }
+    };
+    prompter.backup_model = backup;
+    prompter.backup_model_purposes = new Set(['conversation']);
+    await assert.rejects(prompter.requestTools([], 'prompt', [], null, primary, 'coding'), AggregateError);
+    assert.equal(backupCalls, 0);
+});
+
 test('default role models honor explicit pricing and delegated vision is billed once', async t => {
     const rates = n => ({input_per_million: n, output_per_million: n});
     const prompter = create({
