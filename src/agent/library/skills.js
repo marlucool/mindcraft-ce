@@ -795,7 +795,6 @@ export async function pickupNearbyItems(bot, allowDig=false) {
      * @example
      * await skills.pickupNearbyItems(bot);
      **/
-    const previous = bot.pathfinder.movements;
     // Every attempt goes through goToGoal's non-destructive-first search. The
     // second attempt may dig only when the caller allows it and the fresh safe
     // A* search definitively returns noPath; timeouts and missing search APIs
@@ -811,8 +810,6 @@ export async function pickupNearbyItems(bot, allowDig=false) {
     };
     const canObserveCollections = typeof bot.on === 'function';
     if (canObserveCollections) bot.on('playerCollect', onCollect);
-    const restore = () => { if (previous) bot.pathfinder.setMovements(previous); };
-    const unregister = onActionCleanup(bot, restore);
     try {
         // The block update can arrive before the drop entity; do not leave immediately.
         await new Promise(resolve => setTimeout(resolve, 350));
@@ -853,9 +850,7 @@ export async function pickupNearbyItems(bot, allowDig=false) {
             }
         }
     } finally {
-        unregister();
         if (canObserveCollections) bot.off?.('playerCollect', onCollect);
-        if (!actionContext(bot)?.signal.aborted) restore();
     }
     if (pickedUp > 0 && !bot.interrupt_code) {
         log(bot, `Picked up ${pickedUp} item entities.`);
