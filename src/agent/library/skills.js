@@ -2535,6 +2535,15 @@ export async function goToBed(bot) {
     const unregister = onActionCleanup(bot, getUp);
     try {
         await bot.sleep(bed);
+        if (sleep.cancelled) {
+            // A newer bot.sleep() may be resolving from the same server event.
+            // Yield one microtask so its continuation can claim ownership first.
+            await Promise.resolve();
+            if (sleep.superseded) return false;
+            getUp();
+            log(bot, 'You got out of bed: the sleep was stopped.');
+            return false;
+        }
         sleep.accepted = true;
         sleep.pending = false;
         // A newer accepted sleep owns the bed now. The older cancelled request
@@ -2554,10 +2563,10 @@ export async function goToBed(bot) {
         }
         log(bot, 'You are in bed.');
         bot.modes.pause('unstuck');
-        while (bot.isSleeping && !bot.interrupt_code) {
+        while (bot.isSleeping && !bot.interrupt_code && !sleep.cancelled) {
             await new Promise(resolve => setTimeout(resolve, 500));
         }
-        if (bot.interrupt_code) {
+        if (bot.interrupt_code || sleep.cancelled) {
             getUp();
             log(bot, 'You got out of bed: the sleep was stopped.');
             return false;
