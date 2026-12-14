@@ -80,9 +80,15 @@ export function getNearestFreeSpace(bot, width=1, distance=8, depth=width, clear
                 // be empty so a new build cannot clear trees, walls or old structures.
                 for (let layer = 0; layer < clearanceHeight; layer++) {
                     const relativeY = verticalOffset + layer;
-                    if (relativeY < 0) continue;
                     const volumeCell = new Vec3(origin.x + x, origin.y + relativeY, origin.z + z);
-                    if (!EMPTY_BUILD_CELLS.has(bot.blockAt(volumeCell)?.name) || bodyTakes(volumeCell)) {
+                    if (bodyTakes(volumeCell)) {
+                        suitable = false;
+                        break;
+                    }
+                    // Negative-offset cells are intentionally excavated, but they
+                    // still must not intersect the bot's own collision volume.
+                    if (relativeY < 0) continue;
+                    if (!EMPTY_BUILD_CELLS.has(bot.blockAt(volumeCell)?.name)) {
                         suitable = false;
                         break;
                     }
