@@ -138,6 +138,23 @@ test('build-site clearance preserves intentional underground excavation', () => 
 
 
 
+
+test('a negative-offset build site accepts underground cells that are already air', () => {
+    const candidate = new Vec3(4, 64, 4);
+    const bot = {
+        entity: { position: new Vec3(-4, 64, -4) },
+        findBlocks: ({ matching }) => matching({ name: 'air' }) ? [candidate] : [],
+        blockAt: pos => {
+            if (pos.y === 63) return {
+                name: 'dirt', boundingBox: 'block',
+                shapes: [[0, 0, 0, 1, 1, 1]], diggable: true,
+            };
+            return { name: 'air', boundingBox: 'empty', shapes: [], diggable: false };
+        },
+    };
+    assert.deepEqual(world.getNearestFreeSpace(bot, 1, 8, 1, 3, -2), candidate);
+});
+
 test('a negative-offset build site rejects bedrock in the required excavation volume', () => {
     const candidate = new Vec3(4, 64, 4);
     const bot = {
