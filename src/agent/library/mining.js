@@ -17,37 +17,63 @@ const SAFE_SCAFFOLDING_NAMES = new Set([
  * Fresh movement settings for a mining approach. Tower movement is bounded by
  * the whitelist of full-cube scaffold items actually carried by the bot.
  */
-export function createMiningMovements(bot) {
+export function createMiningMovements(bot, {
+    allowDigging = true,
+    allowScaffolding = true,
+    allowParkour = true,
+} = {}) {
     const movements = new pf.Movements(bot);
     movements.dontCreateFlow = true;
-    // Parkour handles gaps, while ordinary one-block rises use the normal jump-up edge.
-    // That edge costs 2; make placing a scaffold block more expensive so a valid jump wins.
-    movements.allowParkour = true;
+    // Prefer normal jumps and safe routes. Digging/scaffolding are fallback
+    // capabilities and are disabled for the first approach search.
+    movements.canDig = allowDigging;
+    movements.allowParkour = allowParkour;
     movements.placeCost = 4;
-    movements.allow1by1towers = true;
+    movements.digCost = 10;
+    movements.allow1by1towers = allowScaffolding;
 
-    const scaffoldIds = new Set(movements.scafoldingBlocks);
-    for (const item of bot.inventory?.items?.() ?? []) {
-        const name = item?.name;
-        const isCommonWoodBlock = typeof name === 'string' &&
-            (name.endsWith('_planks') || name.endsWith('_log') ||
-             name.endsWith('_stem') || name.endsWith('_hyphae'));
-        if (!SAFE_SCAFFOLDING_NAMES.has(name) && !isCommonWoodBlock) continue;
+    const scaffoldIds = new Set(allowScaffolding ? movements.scafoldingBlocks : []);
+    if (allowScaffolding) {
+        for (const item of bot.inventory?.items?.() ?? []) {
+            const name = item?.name;
+            const isCommonWoodBlock = typeof name === 'string' &&
+                (name.endsWith('_planks') || name.endsWith('_log') ||
+                 name.endsWith('_stem') || name.endsWith('_hyphae'));
+            if (!SAFE_SCAFFOLDING_NAMES.has(name) && !isCommonWoodBlock) continue;
 
-        const block = bot.registry?.blocksByName?.[name];
-        const itemInfo = bot.registry?.itemsByName?.[name];
-        if (!block || !itemInfo || block.boundingBox !== 'block') continue;
-        scaffoldIds.add(item.type);
+            const block = bot.registry?.blocksByName?.[name];
+            const itemInfo = bot.registry?.itemsByName?.[name];
+            if (!block || !itemInfo || block.boundingBox !== 'block') continue;
+            scaffoldIds.add(item.type);
+        }
     }
     movements.scafoldingBlocks = [...scaffoldIds];
     return movements;
 }
 
+/** Search a mining approach in slices so the game loop can continue between A* ticks. */
+async function searchMiningPath(bot, movements, goal, timeoutMs) {
+    movements.updateLavaAvoidance?.();
+    let last = null;
+    for (const {result} of bot.pathfinder.getPathFromTo(
+        movements, bot.entity.position, goal, {timeout: timeoutMs}
+    )) {
+        assertActionOwner(bot);
+        last = result;
+        if (result.status !== 'partial' || bot.interrupt_code) break;
+        await new Promise(resolve => setImmediate(resolve));
+        assertActionOwner(bot);
+        if (bot.interrupt_code) break;
+    }
+    return last;
+}
+
 /**
- * Report real navigation progress to the action watchdog. A timer alone is not
- * progress: only a measurable change in position refreshes the action deadline.
+ * Navigate to a mining target without altering the world when an ordinary route
+ * exists. Digging and whitelisted scaffolding are considered only after A* has
+ * definitively exhausted the non-destructive search (status: noPath).
  */
-async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
+export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
     let lastPosition = bot.entity?.position?.clone();
     const progressTimer = setInterval(() => {
         const position = bot.entity?.position;
@@ -56,11 +82,48 @@ async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
         report(`Moving toward ${label}; current position ${position.floored()}.`);
     }, 1000);
 
+    const previousMovements = bot.pathfinder.movements;
+    const allowParkour = previousMovements?.allowParkour !== false;
+    const safeMovements = createMiningMovements(bot, {
+        allowDigging: false,
+        allowScaffolding: false,
+        allowParkour,
+    });
+    let selectedMovements = safeMovements;
+
     try {
+        const safePath = await searchMiningPath(bot, safeMovements, goal, Math.min(timeoutMs, 3000));
+        assertActionOwner(bot);
+        if (bot.interrupt_code) return false;
+
+        if (safePath?.status === 'noPath') {
+            const fallbackMovements = createMiningMovements(bot, {
+                allowDigging: true,
+                allowScaffolding: true,
+                allowParkour,
+            });
+            const fallbackPath = await searchMiningPath(bot, fallbackMovements, goal, Math.min(timeoutMs, 3000));
+            assertActionOwner(bot);
+            if (bot.interrupt_code) return false;
+            if (fallbackPath?.status === 'noPath') {
+                throw Object.assign(new Error(`No route to ${label}, even with the permitted mining fallback movements.`), {name: 'NoPath'});
+            }
+            selectedMovements = fallbackMovements;
+            report(`No non-destructive route to ${label}; using the restricted mining fallback.`);
+        } else if (safePath?.status !== 'success') {
+            // Timeout/partial results are inconclusive and must never enable edits.
+            report(`Non-destructive route search for ${label} was inconclusive; continuing without digging or scaffolding.`);
+        }
+
+        bot.pathfinder.setMovements(selectedMovements);
         return await cancellable(bot, () => bot.pathfinder.goto(goal), timeoutMs,
             () => bot.pathfinder.setGoal(null));
     } finally {
         clearInterval(progressTimer);
+        // Restore only our own profile; a newer action may already own the pathfinder.
+        if (previousMovements && bot.pathfinder.movements === selectedMovements) {
+            bot.pathfinder.setMovements(previousMovements);
+        }
     }
 }
 
