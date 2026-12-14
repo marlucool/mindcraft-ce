@@ -232,7 +232,7 @@ export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
         positions = bot.findBlocks({matching: predicate, maxDistance: distance, count});
     } catch (error) {
         console.warn('findBlocks failed:', error?.message || error);
-        return [];
+        throw new Error(`World block search failed: ${error?.message || error}`, { cause: error });
     }
     const blocks = (Array.isArray(positions) ? positions : [])
         .map(position => position ? bot.blockAt(position) : null)
