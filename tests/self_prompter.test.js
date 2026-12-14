@@ -149,6 +149,34 @@ test('stop cancels an active cooldown timer immediately without waiting for cool
     assert.equal(prompter.isStopped(), true);
 });
 
+test('pause cancels an active cooldown timer immediately without waiting for cooldown expiry', async t => {
+    t.mock.method(console, 'log', () => {});
+
+    let turns = 0;
+    const agent = createAgent({
+        handleMessage: () => {
+            turns++;
+            return Promise.resolve(true);
+        },
+    });
+    const prompter = new SelfPrompter(agent);
+    prompter.cooldown = 60_000;
+
+    prompter.start('patrol base');
+    while (turns < 1) {
+        await Promise.resolve();
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(prompter.cooldownWait, 'the loop should be waiting in its cooldown');
+
+    const startedAt = Date.now();
+    await prompter.pause();
+    assert.ok(Date.now() - startedAt < 1000, 'pause() should cancel cooldown sleep immediately');
+    assert.equal(prompter.loop_active, false);
+    assert.equal(prompter.interrupt, false);
+    assert.equal(prompter.isPaused(), true);
+});
+
 test('shouldInterrupt stops the active self-prompt turn after stop() sets state to STOPPED, including re-entrant !endGoal', async t => {
     t.mock.method(console, 'log', () => {});
 
