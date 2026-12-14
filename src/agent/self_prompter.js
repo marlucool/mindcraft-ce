@@ -81,7 +81,7 @@ export class SelfPrompter {
                         const out = `Agent did not use command in the last ${MAX_NO_COMMAND} auto-prompts. Stopping auto-prompting.`;
                         await this.agent.openChat(out);
                         console.warn(out);
-                        this.state = STOPPED;
+                        if (this.operationGeneration === operationGeneration) this.state = STOPPED;
                         break;
                     }
                 } else {
@@ -91,7 +91,7 @@ export class SelfPrompter {
             }
         } catch (error) {
             console.error('Self-prompt loop failed; stopping self-prompting:', error?.stack || error);
-            this.state = STOPPED;
+            if (this.operationGeneration === operationGeneration) this.state = STOPPED;
         } finally {
             console.log('self prompt loop stopped');
             this.loop_active = false;
