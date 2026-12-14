@@ -23,6 +23,7 @@ import { DecisionService } from './decisions.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
 import { pushPositionIfMoved } from './topography/service.js';
 import { Feed } from './topography/feed.js';
+import { installFairPlay } from './fairplay/install.js';
 
 /** The chat command that applies a profile's skin, or null when the profile doesn't set one. */
 export function skinCommand(profile) {
@@ -87,21 +88,9 @@ export class Agent {
         this.seen = this.feed.seen;
         try { this.feed.attach(this.bot); } catch (e) { console.warn('[topography] chunk feed:', e?.message || e); }
         
-        // Connection Handler
-        const onDisconnect = (event, reason) => {
-            if (this._disconnectHandled) return;
-            this._disconnectHandled = true;
-
-            // Log and Analyze
-            // handleDisconnection handles logging to console and server
-            const { type } = handleDisconnection(this.name, reason);
-     
-            process.exit(1);
-        };
-        
-        // Bind events
-        this.bot.once('kicked', (reason) => onDisconnect('Kicked', reason));
-        this.bot.once('end', (reason) => onDisconnect('Disconnected', reason));
+        // Process the first connection termination once. cleanKill persists history before exiting.
+        this.bot.once('kicked', reason => this.onDisconnect('Kicked', reason));
+        this.bot.once('end', reason => this.onDisconnect('Disconnected', reason));
         this.bot.on('error', (err) => {
             if (String(err).includes('Duplicate') || String(err).includes('ECONNREFUSED')) {
                  onDisconnect('Error', err);
@@ -111,6 +100,7 @@ export class Agent {
         });
 
         initModes(this);
+        installFairPlay(this);
 
         this.bot.on('login', () => {
             console.log(this.name, 'logged in!');
@@ -682,22 +672,49 @@ export class Agent {
     }
     
 
-    cleanKill(msg='Killing agent process...', code=1) {
-        this.agentSystem?.cancelTask();
-        console.error(`[cleanKill] ${this.name}: ${msg} (exit code ${code})`);
-        this.history.add('system', msg);
-        // The connection may already be gone when cleanKill runs from an 'end'/'kicked'
-        // handler. A failed chat must not prevent history persistence or process exit.
+    onDisconnect(event, reason) {
+        if (this._disconnectHandled) return;
+        this._disconnectHandled = true;
+        let message = `Minecraft connection ended (${event}).`;
         try {
-            if (typeof this.bot?.chat === 'function') {
-                this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
-            }
+            const result = handleDisconnection(this.name, reason);
+            if (result?.msg) message = result.msg;
         } catch (error) {
-            console.error(`[cleanKill] ${this.name}: failed to send exit message`, error?.message || error);
+            console.error(`[onDisconnect] ${this.name}: could not classify disconnect`, error?.message || error);
         }
-        this.history.save();
-        process.exit(code);
+        void this.cleanKill(message, 1).catch(error => {
+            console.error(`[onDisconnect] ${this.name}: shutdown failed`, error?.stack || error);
+            process.exit(1);
+        });
     }
+
+    cleanKill(msg='Killing agent process...', code=1) {
+        if (this._cleanKillPromise) return this._cleanKillPromise;
+        this._cleanKillPromise = (async () => {
+            this.agentSystem?.cancelTask();
+            console.error(`[cleanKill] ${this.name}: ${msg} (exit code ${code})`);
+            try {
+                await this.history?.add('system', msg);
+            } catch (error) {
+                console.error(`[cleanKill] ${this.name}: failed to append shutdown history`, error?.message || error);
+            }
+            try {
+                if (typeof this.bot?.chat === 'function') {
+                    this.bot.chat(code > 1 ? 'Restarting.' : 'Exiting.');
+                }
+            } catch (error) {
+                console.error(`[cleanKill] ${this.name}: failed to send exit message`, error?.message || error);
+            }
+            try {
+                await this.history?.save();
+            } catch (error) {
+                console.error(`[cleanKill] ${this.name}: failed to persist shutdown history`, error?.stack || error);
+            }
+            process.exit(code);
+        })();
+        return this._cleanKillPromise;
+    }
+
     async checkTaskDone() {
         if (this.task.data) {
             let res = this.task.isDone();
