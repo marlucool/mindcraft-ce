@@ -92,7 +92,7 @@ function botWaitingForTheServer() {
     bot.modes.pause = name => events.push(`pause ${name}`);
     const server = {
         putsToBed: () => { bot.isSleeping = true; bot.emit('sleep'); },
-        getsUp: () => { bot.isSleeping = false; },
+        getsUp: () => { bot.isSleeping = false; bot.emit('wake'); },
     };
     guardBotActions(bot);
     return { bot, events, server };
@@ -166,6 +166,52 @@ test('a rejected newer sleep request preserves the prior pending wake cleanup', 
     assert.deepEqual(events, ['sleep', 'sleep rejected before click', 'wake'],
         'the first request still wakes on its late server acknowledgement');
     server.getsUp();
+});
+
+
+test('a later cancelled sleep adopts pending wake cleanup after the older token expires', async () => {
+    const { bot, events, server } = botWaitingForTheServer();
+    const actions = manager(bot);
+    const originalSetTimeout = globalThis.setTimeout;
+    const originalClearTimeout = globalThis.clearTimeout;
+    const pendingTimers = [];
+    let expired = false;
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        const id = originalSetTimeout(callback, delay, ...args);
+        if (delay === 15000) pendingTimers.push({callback, args, id});
+        return id;
+    };
+    try {
+        const first = actions.runAction('sleep', () => goToBed(bot));
+        await until(() => events.length === 1);
+        await actions.stop();
+        assert.equal((await first).status, 'cancelled');
+
+        const expiry = pendingTimers[0];
+        assert.ok(expiry, 'the cancelled first sleep retains a bounded late-ack cleanup');
+        // Expire the original ownership token while no newer accepted sleep owns the bed.
+        expiry.callback(...expiry.args);
+        expired = true;
+
+        const second = actions.runAction('sleep', () => goToBed(bot));
+        await until(() => events.length === 2);
+        await actions.stop();
+        assert.equal((await second).status, 'cancelled');
+
+        // The second request's listener must adopt the late acknowledgement now that
+        // the old token has expired, and issue exactly one wake request.
+        server.putsToBed();
+        await ticks();
+        assert.deepEqual(events, ['sleep', 'sleep', 'wake']);
+        server.getsUp();
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+        globalThis.clearTimeout = originalClearTimeout;
+        if (!expired) {
+            for (const timer of pendingTimers) originalClearTimeout(timer.id);
+        }
+        server.getsUp();
+    }
 });
 
 test('a stop racing the server sleep acknowledgement wakes the bot only once', async () => {
