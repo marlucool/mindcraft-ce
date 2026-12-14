@@ -108,8 +108,8 @@ export function createNonDestructiveMovements(bot, {
     movements.placeCost = 4;
     if (!allowDoorInteraction) movements.canOpenDoors = false;
     for (const name of ['glass', 'glass_pane']) {
-        const id = mc.getBlockId(name);
-        if (id != null) movements.blocksCantBreak.add(id);
+        const id = bot.registry?.blocksByName?.[name]?.id;
+        if (Number.isInteger(id)) movements.blocksCantBreak.add(id);
     }
     return movements;
 }
@@ -2371,6 +2371,12 @@ export async function useDoor(bot, door_pos=null) {
 
     const previousMovements = bot.pathfinder.movements;
     const doorMovements = createNonDestructiveMovements(bot);
+    const restoreMovements = () => {
+        if (previousMovements && bot.pathfinder.movements === doorMovements) {
+            bot.pathfinder.setMovements(previousMovements);
+        }
+    };
+    const unregisterRestore = onActionCleanup(bot, restoreMovements);
     bot.pathfinder.setMovements(doorMovements);
     try {
         // A raw setGoal plus a fixed delay can leave this action running after another
@@ -2436,9 +2442,8 @@ export async function useDoor(bot, door_pos=null) {
         log(bot, `Used door at ${door_pos}.`);
         return true;
     } finally {
-        if (previousMovements && bot.pathfinder.movements === doorMovements) {
-            bot.pathfinder.setMovements(previousMovements);
-        }
+        restoreMovements();
+        unregisterRestore();
     }
 }
 
