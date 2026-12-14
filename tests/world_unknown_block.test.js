@@ -1,7 +1,18 @@
-import test from 'node:test';
+import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 import Vec3 from 'vec3';
+import settings from '../settings.js';
+import { setSettings } from '../src/agent/settings.js';
+import { initBot } from '../src/utils/mcdata.js';
 import { getBlockAtPosition, getSurroundingBlocks, getFirstBlockAboveHead } from '../src/agent/library/world.js';
+
+before(() => {
+    setSettings({ ...settings, minecraft_version: '1.21.11', host: '127.0.0.1', port: 1, auth: 'offline' });
+    const loader = initBot('WorldScanTest');
+    loader.on('error', () => {});
+    loader.emit('login');
+    loader.end();
+});
 
 const botWithNoBlocks = () => ({
     entity: { position: new Vec3(0.5, 64, 0.5) },
