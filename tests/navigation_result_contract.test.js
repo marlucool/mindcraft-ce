@@ -18,7 +18,7 @@ test.before(() => {
     mc.initializeMinecraftData(VERSION);
 });
 
-function makeBot({ gotoReject = true, onGoto = () => {}, searchStatuses = ['noPath', 'noPath'] } = {}) {
+function makeBot({ gotoReject = true, onGoto = () => {}, searchStatuses = ['success'] } = {}) {
     const bot = new EventEmitter();
     Object.assign(bot, {
         username: 'bot',
@@ -74,20 +74,33 @@ function makeBot({ gotoReject = true, onGoto = () => {}, searchStatuses = ['noPa
     return bot;
 }
 
-test('nearest-block navigation returns false when its route cannot be completed', async () => {
-    const bot = makeBot();
+test('nearest-block navigation returns false when live goto rejects', async () => {
+    let gotoCalls = 0;
+    const bot = makeBot({ searchStatuses: ['success'], onGoto: () => { gotoCalls++; } });
     assert.equal(await goToNearestBlock(bot, 'oak_log'), false);
+    assert.equal(gotoCalls, 1);
 });
 
-test('nearest-entity navigation returns false when its route cannot be completed', async () => {
-    const bot = makeBot();
+test('nearest-entity navigation returns false when live goto rejects', async () => {
+    let gotoCalls = 0;
+    const bot = makeBot({ searchStatuses: ['success'], onGoto: () => { gotoCalls++; } });
     assert.equal(await goToNearestEntity(bot, 'zombie'), false);
+    assert.equal(gotoCalls, 1);
 });
 
-test('player navigation returns false on an ordinary route failure', async () => {
-    const bot = makeBot();
+test('player navigation returns false when live goto rejects', async () => {
+    let gotoCalls = 0;
+    const bot = makeBot({ searchStatuses: ['success'], onGoto: () => { gotoCalls++; } });
     assert.equal(await goToPlayer(bot, 'target'), false);
+    assert.equal(gotoCalls, 1);
     assert.match(bot.output, /Could not reach target/);
+});
+
+test('nearest-block navigation does not attempt live goto after a definitive preflight NoPath', async () => {
+    let gotoCalls = 0;
+    const bot = makeBot({ searchStatuses: ['noPath', 'noPath'], onGoto: () => { gotoCalls++; } });
+    assert.equal(await goToNearestBlock(bot, 'oak_log'), false);
+    assert.equal(gotoCalls, 0);
 });
 
 test('player navigation returns true after a successful goto', async () => {
