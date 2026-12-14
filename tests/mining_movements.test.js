@@ -163,6 +163,31 @@ test('mining does not start a destructive route when both searches return noPath
 });
 
 
+
+test('mining live goto receives the remaining overall timeout after safe preflight', async () => {
+    const state = miningNavigationBot(['success']);
+    state.bot.pathfinder.goto = () => new Promise(() => {});
+    const controller = new AbortController();
+    const owner = {bot: state.bot, signal: controller.signal, cleanups: new Set()};
+    const originalSetTimeout = globalThis.setTimeout;
+    let liveTimeout = null;
+    globalThis.setTimeout = (callback, delay, ...args) => {
+        if (delay > 3000) liveTimeout = delay;
+        return originalSetTimeout(callback, delay, ...args);
+    };
+    try {
+        const running = withAction(owner, () => gotoMiningGoal(
+            state.bot, {isEnd: () => false, heuristic: () => 1}, 20000, () => {}, 'test ore'
+        ));
+        await new Promise(resolve => setImmediate(resolve));
+        assert.ok(liveTimeout > 10000, `expected live navigation to receive the remaining deadline, got ${liveTimeout}`);
+        controller.abort(new Error('test cancellation'));
+        await assert.rejects(running, /test cancellation/);
+    } finally {
+        globalThis.setTimeout = originalSetTimeout;
+    }
+});
+
 test('plant collection restrictions survive a failed safe route', async () => {
     const plantMovements = {
         name: 'plant-only',
