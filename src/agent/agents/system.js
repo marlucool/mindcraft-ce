@@ -17,7 +17,7 @@ export class AgentSystem {
     constructor(agent,{now=Date.now}={}) {
         this.agent=agent;this.now=now;this.queue=new MessageQueue();this.brain=new BrainAgent(agent,this.queue);
         this.rp=new RPAgent(agent);this.task=new TaskAgent(agent,this.queue);agent.taskAgent=this.task;
-        this.pending=Promise.resolve();this.activeTask=null;this.generation=0;this.currentDirective=null;this.lastDirective=null;
+        this.pending=Promise.resolve();this.pendingCount=0;this.processing=false;this.activeTask=null;this.generation=0;this.currentDirective=null;this.lastDirective=null;
         this.ready=false;this.lastCheck=now();this.retasks=0;this.lastFingerprint='';this.lastSaid=null;
     }
     cancelTask() {
@@ -40,8 +40,11 @@ export class AgentSystem {
         }
         const generation=this.generation;
         const interrupted=()=>generation!==this.generation||shouldInterrupt();
+        this.pendingCount++;
+        this.processing=true;
         const operation=this.pending.then(async()=>{
-            if(interrupted()) return false;
+            try {
+                if(interrupted()) return false;
             const supervision = message.startsWith('[Supervision event]');
             if (!supervision) {
                 this.retasks = 0;
@@ -81,6 +84,10 @@ export class AgentSystem {
                     await this.say(source,responseProblem(error));
                 }
                 return false;
+            }
+            } finally {
+                this.pendingCount = Math.max(0, this.pendingCount - 1);
+                this.processing = this.pendingCount > 0;
             }
         });
         this.pending=operation.catch(()=>{});
