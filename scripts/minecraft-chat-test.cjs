@@ -28,7 +28,9 @@ function readArg(name) {
 
 const presetName = readArg('preset') || 'findvillage';
 const customMessage = readArg('message');
-const messages = customMessage ? [customMessage] : presets[presetName];
+const messages = customMessage
+  ? [customMessage]
+  : (Object.hasOwn(presets, presetName) ? presets[presetName] : undefined);
 if (!messages || messages.some(message => typeof message !== 'string' || !message.trim())) {
   console.error('Unknown preset. Available presets: ' + Object.keys(presets).join(', '));
   process.exit(2);

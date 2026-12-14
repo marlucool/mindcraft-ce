@@ -198,3 +198,37 @@ test('a newer self-prompt goal survives an earlier loop turn failing while it st
     assert.equal(prompter.loop_active, false);
     assert.equal(prompter.interrupt, false);
 });
+
+test('a superseded third no-command turn does not announce a stop for the replacement goal', async () => {
+    const oldTurn = Promise.withResolvers();
+    const oldStarted = Promise.withResolvers();
+    const replacementTurn = Promise.withResolvers();
+    const announcements = [];
+    const prompts = [];
+    const prompter = new SelfPrompter({
+        async handleMessage(_source, message) {
+            prompts.push(message);
+            if (prompts.length === 3) {
+                oldStarted.resolve();
+                return oldTurn.promise;
+            }
+            if (prompts.length === 4) return replacementTurn.promise;
+            return false;
+        },
+        openChat: async message => { announcements.push(message); }
+    });
+    prompter.prompt = 'old goal';
+    const oldLoop = prompter.startLoop();
+    await oldStarted.promise;
+
+    prompter.start('replacement goal');
+    oldTurn.resolve(false);
+    await oldLoop;
+
+    assert.deepEqual(announcements, []);
+    assert.match(prompts[3], /replacement goal/);
+    assert.equal(prompter.isActive(), true);
+    const stopping = prompter.stop(false);
+    replacementTurn.resolve(false);
+    await stopping;
+});

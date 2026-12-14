@@ -94,3 +94,57 @@ test('cancellation during cooldown prevents a late provider request from startin
     prompter.cancelPending('task');release();
     await assert.rejects(pending,/cancelled/);assert.equal(calls,0);
 });
+
+test('default role models honor explicit pricing and delegated vision is billed once', async t => {
+    const rates = n => ({input_per_million: n, output_per_million: n});
+    const prompter = create({
+        embedding: false, model_pricing: rates(1), code_pricing: rates(2),
+        vision_pricing: rates(3), brain_pricing: rates(4), task_pricing: rates(5), rp_pricing: rates(6)
+    });
+    prompter.replaceStrings = prompt => Promise.resolve(prompt);
+    const fetchMock = t.mock.method(globalThis, 'fetch', async request => {
+        const body = await request.json();
+        assert.equal(body.model, 'test');
+        return Response.json({message: {content: 'ok'}, prompt_eval_count: 7, eval_count: 3});
+    });
+
+    await prompter.requestTools([], 'prompt', [], null, prompter.chat_model, 'conversation');
+    await prompter.promptCoding([]);
+    await prompter.promptVision([], Buffer.from('image'));
+    for (const role of ['brain', 'task', 'rp'])
+        await prompter.requestTools([], 'prompt', [], null, prompter[`${role}_model`], role);
+
+    const usage = prompter.usage.snapshot();
+    assert.equal(fetchMock.mock.callCount(), 6);
+    assert.equal(usage.calls, 6);
+    for (const [i, role] of ['conversation', 'coding', 'vision', 'brain', 'task', 'rp'].entries()) {
+        assert.equal(usage.roles[role].calls, 1);
+        assert.equal(usage.roles[role].cost, (i + 1) * 10 / 1_000_000);
+    }
+});
+
+test('budgeted profiles skip explicit and implicit Gemini embeddings before startup requests', async t => {
+    const originalKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'test-only';
+    t.after(() => {
+        if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = originalKey;
+    });
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => {
+        throw new Error('unexpected network request');
+    });
+    for (const profile of [
+        {embedding: 'google/gemini-embedding-001', usage_budget: {tokens_per_hour: 100}},
+        {model: 'google/gemini-2.5-flash', usage_budget: {usd_per_day: 1}}
+    ]) {
+        const prompter = create(profile);
+        assert.equal(prompter.embedding_model, null);
+        await prompter.initExamples();
+        assert.equal(prompter.usage.snapshot().calls, 0);
+        prompter.usage.assertAvailable();
+    }
+
+    const unbudgeted = create({embedding: 'google/gemini-embedding-001', usage_budget: {tokens_per_hour: null}});
+    assert.equal(unbudgeted.embedding_model.constructor.prefix, 'google');
+    assert.equal(fetchMock.mock.callCount(), 0);
+});

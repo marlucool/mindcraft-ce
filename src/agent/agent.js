@@ -363,11 +363,15 @@ export class Agent {
                 }
                 if (['!stop', '!restart', '!clearChat'].includes(user_command_name)) this.agentSystem?.cancelTask();
                 if (user_command_name === '!stop' && !this.agentSystem) this.legacyStopGeneration++;
-                try {
-                    await this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
-                } catch (error) {
-                    console.warn('Could not announce forced command; executing it anyway:', error?.message || error);
-                }
+                const announce = async () => {
+                    try {
+                        await this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
+                    } catch (error) {
+                        console.warn('Could not announce forced command:', error?.message || error);
+                    }
+                };
+                if (user_command_name === '!stop') void announce();
+                else await announce();
                 if (user_command_name === '!newAction') {
                     // All user-initiated commands are ignored except this one; persist the
                     // preceding request before code generation reads the conversation.

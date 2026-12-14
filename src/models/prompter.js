@@ -117,9 +117,14 @@ export class Prompter {
             throw new Error('backup_model_purposes must be an array of non-empty purpose names');
         }
         this.backup_model_purposes = new Set(backupPurposes);
+        // A shared model keeps the primary rates captured by its usage wrappers.
+        // Explicit role rates need their own instance of the same model.
+        const defaultModelFor = role =>
+            (this.profile[`${role}_pricing`] ?? this.profile[`${role}_model_pricing`]) != null
+                ? createModel(structuredClone(chat_model_profile)) : this.chat_model;
         for (const role of ['brain','task','rp']) {
             const configured = this.profile[`${role}_model`] ?? settings[`${role}_model`];
-            this[`${role}_model`] = configured ? createModel(selectAPI(structuredClone(configured))) : this.chat_model;
+            this[`${role}_model`] = configured ? createModel(selectAPI(structuredClone(configured))) : defaultModelFor(role);
         }
         this.model_selection = this.profile.model_selection ?? settings.model_selection ?? {enabled:false};
         if (this.model_selection.enabled) {
@@ -174,7 +179,7 @@ export class Prompter {
             this.code_model = createModel(code_model_profile);
         }
         else {
-            this.code_model = this.chat_model;
+            this.code_model = defaultModelFor('code');
         }
 
         if (this.profile.vision_model) {
@@ -182,7 +187,7 @@ export class Prompter {
             this.vision_model = createModel(vision_model_profile);
         }
         else {
-            this.vision_model = this.chat_model;
+            this.vision_model = defaultModelFor('vision');
         }
         this.usage.instrument(this.code_model, pricingFor('code', this.profile.code_model));
         this.usage.instrument(this.vision_model, pricingFor('vision', this.profile.vision_model));
@@ -196,7 +201,14 @@ export class Prompter {
                 embedding_model_profile = null;
             }
         }
+        const budget = this.usage.config;
+        const hasUsageBudget = ['usd_per_session', 'usd_per_day', 'tokens_per_hour'].some(key => budget[key] != null);
         if (this.profile.embedding === false) {
+            this.embedding_model = null;
+        }
+        else if (hasUsageBudget && (embedding_model_profile?.api ?? chat_model_profile.api) === 'google') {
+            // Gemini embeddings do not reliably report billable token counts.
+            // Skip optional requests before they can leave a budget with unknown usage.
             this.embedding_model = null;
         }
         else if (embedding_model_profile) {

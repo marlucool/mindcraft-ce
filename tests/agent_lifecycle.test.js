@@ -217,3 +217,37 @@ test('restart conversation rejection is logged instead of becoming unhandled', a
         String(call.arguments[0]).includes('Failed to resume the previous bot conversation')
     ));
 });
+
+test('a forced stop completes cleanup while its announcement is pending', async t => {
+    const agent = new Agent();
+    const events = [];
+    const warnings = t.mock.method(console, 'warn', () => {});
+    let rejectAnnouncement;
+    const pendingAnnouncement = new Promise((_, reject) => { rejectAnnouncement = reject; });
+    const bot = new EventEmitter();
+    bot.on('idle', () => events.push('idle'));
+    Object.assign(agent, {
+        name: 'Andy',
+        bot,
+        checkTaskDone: async () => {},
+        actions: {
+            stop: async () => { events.push('stop'); },
+            cancelResume: () => events.push('cancel resume')
+        },
+        self_prompter: { isActive: () => false },
+        routeResponse: (_source, text) => text.startsWith('*')
+            ? pendingAnnouncement : events.push(text)
+    });
+
+    try {
+        // Give the command's promise chain time to run while keeping the announcement pending.
+        const stopped = agent.handleMessage('Player', '!stop');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(events, ['stop', 'cancel resume', 'idle', 'Agent stopped.']);
+        assert.equal(await stopped, true);
+    } finally {
+        rejectAnnouncement(new Error('chat unavailable'));
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    assert.ok(warnings.mock.calls.some(call => call.arguments[1] === 'chat unavailable'));
+});
