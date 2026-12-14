@@ -197,6 +197,31 @@ test('a self-prompt pause keeps its interrupt set until its own turn unwinds', a
 });
 
 
+
+test('starting or pausing a replacement goal clears stale accumulated idle time', async () => {
+    let finishTurn;
+    let started;
+    const turnStarted = new Promise(resolve => { started = resolve; });
+    const prompter = new SelfPrompter({
+        handleMessage() {
+            started();
+            return new Promise(resolve => { finishTurn = resolve; });
+        },
+        openChat() {}
+    });
+    prompter.idle_time = 1800;
+    prompter.start('replacement goal');
+    assert.equal(prompter.idle_time, 0);
+    await turnStarted;
+    const stopping = prompter.stop(false);
+    finishTurn(false);
+    await stopping;
+
+    prompter.idle_time = 1800;
+    prompter.setPromptPaused('paused replacement');
+    assert.equal(prompter.idle_time, 0);
+});
+
 test('a replacement goal keeps the superseded turn interrupted after the shared flag resets', async () => {
     const oldTurn = Promise.withResolvers();
     const oldStarted = Promise.withResolvers();
