@@ -61,7 +61,7 @@ test('stop waits for an in-flight self-prompt response before marking the loop s
     await new Promise(resolve => setImmediate(resolve));
 
     assert.equal(prompter.loop_active, true);
-    assert.equal(prompter.state, 1);
+    assert.equal(prompter.state, 0, 'stop commits before waiting for the active turn');
     assert.equal(prompter.shouldInterrupt(true), true);
 
     finishTurn(false);
@@ -94,7 +94,7 @@ test('pause waits for an in-flight self-prompt response before marking the loop 
     await new Promise(resolve => setImmediate(resolve));
 
     assert.equal(prompter.loop_active, true);
-    assert.equal(prompter.state, 1);
+    assert.equal(prompter.state, 2, 'pause is visible while the active turn unwinds');
     assert.equal(prompter.shouldInterrupt(true), true);
 
     finishTurn(false);
@@ -146,6 +146,53 @@ test('a self-prompt command can pause its own loop without waiting on itself', a
     ]);
 
     assert.equal(prompter.state, 2);
+    assert.equal(prompter.loop_active, false);
+});
+
+
+test('stop does not join a self-prompt turn queued behind an AgentSystem request', async () => {
+    let finishTurn;
+    let started;
+    const turnStarted = new Promise(resolve => { started = resolve; });
+    const prompter = new SelfPrompter({
+        handleMessage() {
+            started();
+            return new Promise(resolve => { finishTurn = resolve; });
+        },
+        openChat() {}
+    });
+    prompter.agent.agentSystem = { processing: true };
+    prompter.state = 1;
+    prompter.prompt = 'continue the task';
+    const loop = prompter.startLoop();
+    await turnStarted;
+    await prompter.stop(false);
+    assert.equal(prompter.state, 0);
+    assert.equal(prompter.loop_active, true);
+    assert.equal(prompter.interrupt, true, 'the queued turn remains marked for cancellation');
+    finishTurn(false);
+    await loop;
+    assert.equal(prompter.loop_active, false);
+    assert.equal(prompter.interrupt, false);
+});
+
+test('a self-prompt pause keeps its interrupt set until its own turn unwinds', async () => {
+    let prompter;
+    prompter = new SelfPrompter({
+        async handleMessage() {
+            await prompter.pause();
+            assert.equal(prompter.state, 2);
+            assert.equal(prompter.interrupt, true, 'the active turn must still be interrupted');
+            return false;
+        },
+        openChat() {},
+        actions: { async stop() {} }
+    });
+    prompter.state = 1;
+    prompter.prompt = 'pause this goal';
+    await prompter.startLoop();
+    assert.equal(prompter.state, 2);
+    assert.equal(prompter.interrupt, false);
     assert.equal(prompter.loop_active, false);
 });
 
