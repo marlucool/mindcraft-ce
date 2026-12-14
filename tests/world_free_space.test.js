@@ -135,3 +135,19 @@ test('build-site clearance preserves intentional underground excavation', () => 
 
     assert.deepEqual(world.getNearestFreeSpace(bot, 1, 8, 1, 4, -2), candidate);
 });
+
+
+test('a negative-offset build site cannot overlap the bot in an upper structure cell', () => {
+    const candidate = new Vec3(4, 63, 4);
+    const bot = {
+        entity: {position: new Vec3(4.5, 64, 4.5), width: 0.6, height: 1.8},
+        findBlocks: ({matching}) => matching({name: 'air'}) ? [candidate] : [],
+        blockAt: pos => pos.y === 62
+            ? {name: 'bedrock', boundingBox: 'block', shapes: [[0, 0, 0, 1, 1, 1]]}
+            : {name: 'air', boundingBox: 'empty', shapes: []},
+    };
+
+    // The support/anchor cell is below the bot's feet, but the proposed
+    // structure extends upward through the cell the bot currently occupies.
+    assert.equal(world.getNearestFreeSpace(bot, 1, 8, 1, 4, -1), null);
+});
