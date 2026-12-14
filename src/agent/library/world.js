@@ -21,7 +21,7 @@ function hasFullBuildSupport(block) {
     );
 }
 
-export function getNearestFreeSpace(bot, width=1, distance=8, depth=width) {
+export function getNearestFreeSpace(bot, width=1, distance=8, depth=width, clearanceHeight=1, verticalOffset=0) {
     /**
      * Find the nearest rectangular footprint of empty cells, each supported by
      * a full top face. The bot's current collision volume is never a build site.
@@ -32,7 +32,9 @@ export function getNearestFreeSpace(bot, width=1, distance=8, depth=width) {
      * @returns {Vec3|null} The south-west corner of a complete build site.
      */
     if (!Number.isSafeInteger(width) || width < 1 ||
-        !Number.isSafeInteger(depth) || depth < 1) return null;
+        !Number.isSafeInteger(depth) || depth < 1 ||
+        !Number.isSafeInteger(clearanceHeight) || clearanceHeight < 1 ||
+        !Number.isSafeInteger(verticalOffset)) return null;
     if (!bot || typeof bot.findBlocks !== 'function' || typeof bot.blockAt !== 'function') return null;
 
     if (!Number.isFinite(distance) || distance <= 0) return null;
@@ -66,12 +68,26 @@ export function getNearestFreeSpace(bot, width=1, distance=8, depth=width) {
             for (let z = 0; z < depth; z++) {
                 const candidate = new Vec3(origin.x + x, origin.y, origin.z + z);
                 const supportPosition = new Vec3(origin.x + x, origin.y - 1, origin.z + z);
-                const top = bot.blockAt(candidate);
                 const support = bot.blockAt(supportPosition);
-                if (!EMPTY_BUILD_CELLS.has(top?.name) || !hasFullBuildSupport(support) || bodyTakes(candidate)) {
+                if (!EMPTY_BUILD_CELLS.has(bot.blockAt(candidate)?.name) ||
+                    !hasFullBuildSupport(support) || bodyTakes(candidate)) {
                     suitable = false;
                     break;
                 }
+
+                // Negative-offset templates intentionally excavate below the ground.
+                // Require all above-ground layers of the actual building volume to
+                // be empty so a new build cannot clear trees, walls or old structures.
+                for (let layer = 0; layer < clearanceHeight; layer++) {
+                    const relativeY = verticalOffset + layer;
+                    if (relativeY < 0) continue;
+                    const volumeCell = new Vec3(origin.x + x, origin.y + relativeY, origin.z + z);
+                    if (!EMPTY_BUILD_CELLS.has(bot.blockAt(volumeCell)?.name)) {
+                        suitable = false;
+                        break;
+                    }
+                }
+                if (!suitable) break;
             }
         }
         if (suitable) return new Vec3(origin.x, origin.y, origin.z);
