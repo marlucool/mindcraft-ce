@@ -97,9 +97,19 @@ export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
         if (bot.interrupt_code) return false;
 
         if (safePath?.status === 'noPath') {
+            // Respect the profile selected by the caller. In particular, plant
+            // collection deliberately forbids terrain edits and jumps through crops.
+            const allowDiggingFallback = previousMovements?.canDig !== false;
+            const allowScaffoldingFallback =
+                previousMovements?.allow1by1towers !== false &&
+                (previousMovements == null ||
+                    (Array.isArray(previousMovements.scafoldingBlocks) && previousMovements.scafoldingBlocks.length > 0));
+            if (!allowDiggingFallback && !allowScaffoldingFallback) {
+                throw Object.assign(new Error(`No non-destructive route to ${label}; the current action forbids digging and scaffolding.`), {name: 'NoPath'});
+            }
             const fallbackMovements = createMiningMovements(bot, {
-                allowDigging: true,
-                allowScaffolding: true,
+                allowDigging: allowDiggingFallback,
+                allowScaffolding: allowScaffoldingFallback,
                 allowParkour,
             });
             const fallbackPath = await searchMiningPath(bot, fallbackMovements, goal, Math.min(timeoutMs, 3000));
@@ -109,7 +119,7 @@ export async function gotoMiningGoal(bot, goal, timeoutMs, report, label) {
                 throw Object.assign(new Error(`No route to ${label}, even with the permitted mining fallback movements.`), {name: 'NoPath'});
             }
             selectedMovements = fallbackMovements;
-            report(`No non-destructive route to ${label}; using the restricted mining fallback.`);
+            report(`No non-destructive route to ${label}; using the permitted mining fallback (digging=${allowDiggingFallback}, scaffolding=${allowScaffoldingFallback}).`);
         } else if (safePath?.status !== 'success') {
             // Timeout/partial results are inconclusive and must never enable edits.
             report(`Non-destructive route search for ${label} was inconclusive; continuing without digging or scaffolding.`);
