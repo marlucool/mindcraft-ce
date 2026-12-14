@@ -65,10 +65,17 @@ function _getWords(text) {
 }
 
 export function wordOverlapScore(text1, text2) {
-    const words1 = _getWords(text1);
-    const words2 = _getWords(text2);
-    const intersection = words1.filter(word => words2.includes(word));
-    return intersection.length / (words1.length + words2.length - intersection.length);
+    // Jaccard similarity over unique, non-empty tokens. Counting duplicate words
+    // inflated scores above 1 and made an empty query look like a perfect match.
+    const words1 = new Set(_getWords(String(text1 ?? '')).filter(Boolean));
+    const words2 = new Set(_getWords(String(text2 ?? '')).filter(Boolean));
+    if (words1.size === 0 || words2.size === 0) return 0;
+    let intersection = 0;
+    for (const word of words1) {
+        if (words2.has(word)) intersection++;
+    }
+    const union = words1.size + words2.size - intersection;
+    return union === 0 ? 0 : intersection / union;
 }
 
 // ensures stricter turn order and roles:
