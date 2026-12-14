@@ -145,9 +145,12 @@ export function itemSatisfied(bot, item, quantity=1) {
 }
 
 
+// Map a coordinate in the rotated footprint back to the source template.
+// Odd orientations swap the output width/depth, so use the source depth for a
+// clockwise turn and the source width for a counter-clockwise turn.
 export function rotateXZ(x, z, orientation, sizex, sizez) {
     if (orientation === 0) return [x, z];
-    if (orientation === 1) return [z, sizex-x-1];
-    if (orientation === 2) return [sizex-x-1, sizez-z-1];
-    if (orientation === 3) return [sizez-z-1, x];
+    if (orientation === 1) return [z, sizez - x - 1];
+    if (orientation === 2) return [sizex - x - 1, sizez - z - 1];
+    if (orientation === 3) return [sizex - z - 1, x];
 }
