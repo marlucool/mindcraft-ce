@@ -26,6 +26,8 @@ function makePlacementBot(blockMap, itemName) {
         },
         equip: async () => {},
         lookAt: async () => {},
+        getControlState: () => false,
+        setControlState: () => {},
         placeBlock: async (block, faceVec) => {
             placed.push({name: block.name, face: [faceVec.x, faceVec.y, faceVec.z]});
         },
