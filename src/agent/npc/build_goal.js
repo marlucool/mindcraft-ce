@@ -52,7 +52,7 @@ export class BuildGoal {
         const width = orientation % 2 === 1 ? sizez : sizex;
         const depth = orientation % 2 === 1 ? sizex : sizez;
         if (!position) {
-            position = world.getNearestFreeSpace(this.agent.bot, width, 16, depth);
+            position = world.getNearestFreeSpace(this.agent.bot, width, 16, depth, sizey, offset);
             if (!position) {
                 return {
                     missing: {},
