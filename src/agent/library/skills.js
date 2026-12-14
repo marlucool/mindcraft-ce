@@ -1615,8 +1615,14 @@ export async function giveToPlayer(bot, itemType, username, num=1, options={}) {
 // described to the model as skills, and this is a helper, not a skill.
 export async function searchPath(bot, movements, goal, timeoutMs) {
     movements.updateLavaAvoidance?.(); // getPathTo does this before searching; keep the same behavior
+    const getPathFromTo = bot.pathfinder?.getPathFromTo;
+    // Some embedded/test pathfinder adapters expose goto() but not the optional
+    // A* inspection API. Treat that as inconclusive and keep the safe profile.
+    if (typeof getPathFromTo !== 'function') return null;
+    const search = getPathFromTo.call(bot.pathfinder, movements, bot.entity.position, goal, { timeout: timeoutMs });
+    if (!search || typeof search[Symbol.iterator] !== 'function') return null;
     let last = null;
-    for (const { result } of bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout: timeoutMs })) {
+    for (const { result } of search) {
         last = result;
         if (result.status !== 'partial' || bot.interrupt_code) break;
         await new Promise(resolve => setImmediate(resolve));
