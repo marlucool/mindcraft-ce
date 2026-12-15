@@ -419,6 +419,9 @@ export class Agent {
             behavior_log = 'Recent behaviors log: \n' + behavior_log;
             await this.history.add('system', behavior_log);
         }
+        // A conversation may end while behavior-log compaction is awaiting the model.
+        // Recheck the lifecycle boundary before recording the drained inbound message.
+        if (externalInputGuard && !externalInputGuard()) return false;
 
         // Handle other user messages
         await this.history.add(source, message);

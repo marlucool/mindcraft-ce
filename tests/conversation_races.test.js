@@ -94,13 +94,12 @@ test('a busy status message schedules a replacement response when the current ac
 
     const convo = manager._getConvo('OtherBot');
     assert.equal(convo.inMessageTimer, null, 'do not interrupt the active action with an immediate response');
-    assert.equal(typeof convo.deferredIdleListener, 'function', 'retain a continuation for when the action finishes');
+    assert.ok(convo.deferredIdleTimer, 'retain a timer that checks when the full agent becomes idle');
 
     idle = true;
-    agent.bot.emit('idle');
+    // TaskAgent completion does not guarantee a Mineflayer idle event.
+    await new Promise(resolve => setTimeout(resolve, 350));
     assert.ok(convo.inMessageTimer, 'the deferred message receives a new response timer');
-
-    await new Promise(resolve => setTimeout(resolve, 250));
     assert.deepEqual(responses, [{
         sender: 'OtherBot',
         message: '(FROM OTHER BOT)!collectBlocks'
@@ -118,13 +117,13 @@ test('ending a conversation removes its deferred idle continuation', async t => 
 
     await manager.receiveFromBot('OtherBot', { message: '!collectBlocks', start: true });
     const convo = manager._getConvo('OtherBot');
-    assert.equal(typeof convo.deferredIdleListener, 'function');
+    assert.ok(convo.deferredIdleTimer);
 
     manager.endConversation('OtherBot');
     idle = true;
-    agent.bot.emit('idle');
+    await new Promise(resolve => setTimeout(resolve, 150));
     assert.equal(convo.inMessageTimer, null);
-    assert.equal(convo.deferredIdleListener, null);
+    assert.equal(convo.deferredIdleTimer, null);
 });
 
 test('ending during a self-prompter pause cannot schedule an inbound response', async t => {
