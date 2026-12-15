@@ -323,10 +323,12 @@ export class Agent {
     async handleMessage(source, message, max_responses=null, externalInterrupt=null, externalInputGuard=externalInterrupt) {
         const legacyStopGeneration = this.legacyStopGeneration;
         const historyClearEpoch = this.history?.clearEpoch;
+        const directPlayerStop = source !== 'system' && source !== this.name &&
+            !convoManager.isOtherAgent(source) && containsCommand(message) === '!stop';
         await this.checkTaskDone();
-        // Forced commands also belong to the captured chat generation. A clear
-        // or conversation end while task checks are pending must discard them.
-        if (this.history?.clearEpoch !== historyClearEpoch ||
+        // A valid direct stop outranks a concurrent history clear: clearing history
+        // must never suppress the user's request to halt an active action.
+        if ((!directPlayerStop && this.history?.clearEpoch !== historyClearEpoch) ||
             (externalInputGuard && !externalInputGuard())) return false;
         if (!source || !message) {
             console.warn('Received empty message from', source);
@@ -454,8 +456,14 @@ export class Agent {
 
             if (command_name) { // contains query or command
                 res = truncCommandMessage(res); // everything after the command is ignored
-                await this.history.add(this.name, res);
-                await this.history.save();
+                // Capture ActionRuntime ownership before the first await. If a player starts
+                // a replacement action while this model-selected stop is being announced,
+                // the stale stop must not cancel the replacement.
+                const stopOwner = command_name === '!stop' ? this.actions?.owner : undefined;
+                await this.history.add(this.name, res, { compact: command_name !== '!stop' });
+                // A stop is an operational safety command, not a transcript write. Do not
+                // make dispatch depend on a potentially failing disk save.
+                if (command_name !== '!stop') await this.history.save();
                 
                 if (!commandExists(command_name)) {
                     if (checkInterrupt()) break;
@@ -489,16 +497,33 @@ export class Agent {
                 // A stop/clear can complete while outbound translation or chat delivery is
                 // pending. Re-authorize the model-selected action immediately before dispatch.
                 if (checkInterrupt()) break;
-                // Stop this command chain as well as any legacy turn awaiting a reply.
-                if (command_name === '!stop') this.legacyStopGeneration++;
+                if (command_name === '!stop') {
+                    if (this.actions?.owner !== stopOwner) {
+                        console.warn('Ignoring stale model-selected !stop because a replacement action now owns ActionRuntime.');
+                        break;
+                    }
+                    // Stop this command chain as well as any legacy turn awaiting a reply.
+                    this.legacyStopGeneration++;
+                }
                 let execute_res = await executeCommand(this, res);
 
                 console.log('Agent executed:', command_name, 'and got:', execute_res);
                 used_command = true;
 
-                if (execute_res)
+                if (execute_res) {
+                    if (command_name === '!stop') {
+                        // Persist the result after the stop has completed; storage failure
+                        // must not prevent or undo the stop itself.
+                        try {
+                            await this.history.add('system', execute_res, { compact: false });
+                            await this.history.save();
+                        } catch (error) {
+                            console.warn('Stop completed but its transcript could not be saved:', error?.message || error);
+                        }
+                        break;
+                    }
                     await this.history.add('system', execute_res);
-                else {
+                } else {
                     await this.history.save();
                     break;
                 }

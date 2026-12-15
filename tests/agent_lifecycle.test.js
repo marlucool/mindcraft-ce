@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { Agent } from '../src/agent/agent.js';
 import { AgentSystem } from '../src/agent/agents/system.js';
 import convoManager from '../src/agent/conversation.js';
+import settings from '../src/agent/settings.js';
 
 test('a native agent records its death without starting a new action loop', async t => {
     const agent = new Agent();
@@ -250,4 +251,121 @@ test('a forced stop completes cleanup while its announcement is pending', async 
         await new Promise(resolve => setImmediate(resolve));
     }
     assert.ok(warnings.mock.calls.some(call => call.arguments[1] === 'chat unavailable'));
+});
+
+
+test('a direct !stop is not discarded when a concurrent history clear advances the epoch', async () => {
+    const agent = new Agent();
+    const events = [];
+    let releaseTaskCheck;
+    const taskCheck = new Promise(resolve => { releaseTaskCheck = resolve; });
+    const bot = new EventEmitter();
+    Object.assign(agent, {
+        name: 'Andy',
+        bot,
+        legacyStopGeneration: 0,
+        checkTaskDone: () => taskCheck,
+        history: { clearEpoch: 1 },
+        actions: {
+            stop: async () => { events.push('stop'); },
+            cancelResume() { events.push('cancel resume'); }
+        },
+        self_prompter: { isActive: () => false },
+        clearBotLogs() { events.push('clear logs'); },
+        routeResponse: async (_source, text) => { events.push(text); }
+    });
+
+    const pending = agent.handleMessage('Player', '!stop');
+    agent.history.clearEpoch++;
+    releaseTaskCheck();
+    await pending;
+
+    assert.ok(events.includes('stop'), 'direct stop must still reach ActionRuntime');
+    assert.equal(agent.legacyStopGeneration, 1);
+});
+
+test('a model-selected !stop does not cancel a replacement action started during its announcement', async t => {
+    const agent = new Agent();
+    const oldOwner = { id: 1 };
+    const replacementOwner = { id: 2 };
+    let releaseAnnouncement;
+    let announceStarted;
+    const announcementStarted = new Promise(resolve => { announceStarted = resolve; });
+    const announcement = new Promise(resolve => { releaseAnnouncement = resolve; });
+    let stopCalls = 0;
+    const previousSyntax = settings.show_command_syntax;
+    settings.show_command_syntax = 'full';
+    t.after(() => { settings.show_command_syntax = previousSyntax; });
+
+    Object.assign(agent, {
+        name: 'Andy',
+        bot: Object.assign(new EventEmitter(), { modes: { flushBehaviorLog: () => '' } }),
+        checkTaskDone: async () => {},
+        legacyStopGeneration: 0,
+        actions: {
+            owner: oldOwner,
+            stop: async () => { stopCalls++; },
+            cancelResume() {}
+        },
+        self_prompter: {
+            isActive: () => false,
+            shouldInterrupt: () => false,
+            handleUserPromptedCmd() {}
+        },
+        history: { add: async () => {}, save: async () => {}, getHistory: () => [] },
+        prompter: { promptConvo: async () => '!stop' },
+        routeResponse: async () => {
+            announceStarted();
+            await announcement;
+        },
+        clearBotLogs() {},
+    });
+
+    const pending = agent.handleMessage('Player', 'Please stop.', 1);
+    await announcementStarted;
+    agent.actions.owner = replacementOwner;
+    releaseAnnouncement();
+    await pending;
+
+    assert.equal(stopCalls, 0, 'the delayed stop must not cancel the replacement action');
+    assert.equal(agent.actions.owner, replacementOwner);
+});
+
+test('a model-selected !stop runs even when the transcript cannot be saved', async t => {
+    const agent = new Agent();
+    let stopCalls = 0;
+    const warnings = t.mock.method(console, 'warn', () => {});
+    const previousSyntax = settings.show_command_syntax;
+    settings.show_command_syntax = 'none';
+    t.after(() => { settings.show_command_syntax = previousSyntax; });
+
+    Object.assign(agent, {
+        name: 'Andy',
+        bot: Object.assign(new EventEmitter(), { modes: { flushBehaviorLog: () => '' } }),
+        checkTaskDone: async () => {},
+        legacyStopGeneration: 0,
+        actions: {
+            owner: null,
+            stop: async () => { stopCalls++; },
+            cancelResume() {}
+        },
+        self_prompter: {
+            isActive: () => false,
+            shouldInterrupt: () => false,
+            handleUserPromptedCmd() {}
+        },
+        history: {
+            add: async () => {},
+            save: async () => { throw new Error('disk full'); },
+            getHistory: () => []
+        },
+        prompter: { promptConvo: async () => '!stop' },
+        routeResponse: async () => {},
+        clearBotLogs() {},
+    });
+
+    await agent.handleMessage('Player', 'Stop now.', 1);
+
+    assert.equal(stopCalls, 1, 'transcript storage failure must not block a stop');
+    assert.ok(warnings.mock.calls.some(call => String(call.arguments[0]).includes('transcript could not be saved')));
 });
