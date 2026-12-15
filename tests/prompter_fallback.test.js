@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Prompter, resolveBackupModelPurposes } from '../src/models/prompter.js';
+import { UsageMeter } from '../src/models/usage.js';
 
 function makePrompter(primary, backup = null) {
     const prompter = Object.create(Prompter.prototype);
@@ -343,4 +344,34 @@ test('backup purpose sharing is disabled unless explicitly allowed in the profil
     assert.deepEqual([...resolveBackupModelPurposes({})], []);
     assert.deepEqual([...resolveBackupModelPurposes({backup_model_purposes:['conversation']})], ['conversation']);
     assert.throws(() => resolveBackupModelPurposes({backup_model_purposes:'conversation'}), /must be an array/);
+});
+
+
+test('an unpriced backup is blocked before dispatch through the real fallback path', async () => {
+    const meter = new UsageMeter({ usd_per_session: 1 });
+    let backupCalls = 0;
+    const primary = {
+        maxPrompterAttempts: 1,
+        async sendRequest() { throw new Error('primary unavailable'); }
+    };
+    const backup = {
+        maxPrompterAttempts: 1,
+        async sendRequest() {
+            backupCalls++;
+            return 'backup must not be dispatched';
+        }
+    };
+    meter.instrument(backup, null);
+    const prompter = makePrompter(primary, backup);
+    prompter.usage = meter;
+    prompter.backup_model_purposes = new Set(['conversation']);
+
+    await assert.rejects(
+        prompter._sendWithFallback([], 'private conversation', primary, 'conversation'),
+        error => error instanceof AggregateError &&
+            error.errors.some(item => item.code === 'budget_unpriced')
+    );
+    assert.equal(backupCalls, 0, 'unpriced backup must be blocked before reaching its provider');
+    assert.equal(meter.snapshot().calls, 0);
+    assert.equal(meter.snapshot().unpriced_calls, 0);
 });

@@ -438,8 +438,11 @@ export class Prompter {
                 if (shouldContinue && !shouldContinue()) return '';
                 try {
                     const request = () => candidate.model.sendRequest(messages, prompt, undefined, requestOptions);
+                    // Keep backup-provider accounting separate from the prompt purpose.
+                    // UsageMeter uses this role to enforce explicit backup pricing before dispatch.
+                    const usageRole = candidate.model === this.backup_model ? 'backup' : purpose;
                     const rawGeneration = this.usage?.run
-                        ? await this.usage.run(purpose, request)
+                        ? await this.usage.run(usageRole, request)
                         : await request();
                     // The default conversation template defines a literal tab as a
                     // deliberate quiet turn. Preserve it; it is not a failed completion.
