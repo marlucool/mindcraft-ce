@@ -555,7 +555,7 @@ export class Prompter {
                     }
                     let abort;
                     try {
-                        const response = await this.usage.run(role, () => Promise.race([
+                        const response = await this.usage.run(candidate.model === this.backup_model ? 'backup' : role, () => Promise.race([
                             sendToolRequest(candidate.model, requestMessages, prompt, tools, response_format, { signal, role, nativeVision: vision.nativeVision, buildingTools: vision.buildingTools, maxContextImages: vision.maxContextImages, maxContextBuildingInspections: vision.maxContextBuildingInspections }),
                             new Promise((_, reject) => {
                                 abort = () => reject(signal.reason);
