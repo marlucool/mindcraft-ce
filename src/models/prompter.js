@@ -34,6 +34,14 @@ const PROVIDER_FAILURE_RESPONSES = new Set([
     'i thought too hard, sorry, try again.'
 ]);
 
+export function resolveBackupModelPurposes(profile = {}) {
+    const purposes = profile.backup_model_purposes ?? [];
+    if (!Array.isArray(purposes) || purposes.some(p => typeof p !== 'string' || !p.trim())) {
+        throw new Error('backup_model_purposes must be an array of non-empty purpose names');
+    }
+    return new Set(purposes);
+}
+
 function isProviderFailureResponse(value) {
     return typeof value === 'string' && PROVIDER_FAILURE_RESPONSES.has(value.trim().toLowerCase());
 }
@@ -117,14 +125,10 @@ export class Prompter {
                 console.warn('Could not load configured backup model:', error?.message || error);
             }
         }
-        // A backup endpoint is a separate trust boundary. By default it may receive
-        // ordinary conversation/classification prompts only; explicitly allow other
-        // purposes in the profile before sending coding or memory content to it.
-        const backupPurposes = this.profile.backup_model_purposes ?? ['conversation', 'bot responder'];
-        if (!Array.isArray(backupPurposes) || backupPurposes.some(p => typeof p !== 'string' || !p.trim())) {
-            throw new Error('backup_model_purposes must be an array of non-empty purpose names');
-        }
-        this.backup_model_purposes = new Set(backupPurposes);
+        // A backup endpoint is a separate trust boundary. Conversation and bot-responder
+        // prompts can contain saved summaries and player-provided data, so sharing is off
+        // unless the operator explicitly allows each purpose in the profile.
+        this.backup_model_purposes = resolveBackupModelPurposes(this.profile);
         // A shared model keeps the primary rates captured by its usage wrappers.
         // Explicit role rates need their own instance of the same model.
         const defaultModelFor = role =>
@@ -453,6 +457,9 @@ export class Prompter {
                         `Model request failed (${candidate.name}, ${purpose}, attempt ${attempt}/${maxAttempts}):`,
                         error?.message || error
                     );
+                    // A local budget rejection is deterministic for this request.
+                    // Do not repeat an inference that the meter has refused.
+                    if (String(error?.code || '').startsWith('budget_')) break;
                 }
             }
 

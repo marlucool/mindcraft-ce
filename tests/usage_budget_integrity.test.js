@@ -81,13 +81,28 @@ test('instrumented embedding methods are recorded as embedding requests without 
     assert.equal(meter.snapshot().tokens_last_hour, 30);
 });
 
-test('backup models do not inherit primary model pricing without explicit backup rates', async () => {
+test('an unpriced backup is blocked before its first request when a USD budget is active', async () => {
     const meter = new UsageMeter({usd_per_session:1});
-    const model = {async sendRequest(){return {usage:{prompt_tokens:10,completion_tokens:5}};}};
+    let providerCalls = 0;
+    const model = {async sendRequest(){providerCalls++;return {usage:{prompt_tokens:10,completion_tokens:5}};}};
     meter.instrument(model, null);
-    await model.sendRequest([]);
-    assert.equal(meter.snapshot().unpriced_calls, 1);
-    assert.throws(() => meter.assertAvailable(), error => error.code === 'budget_unpriced');
+    await assert.rejects(
+        meter.run('backup', () => model.sendRequest([])),
+        error => error.code === 'budget_unpriced'
+    );
+    assert.equal(providerCalls, 0, 'no billable backup request should be dispatched');
+    assert.equal(meter.snapshot().calls, 0);
+    assert.equal(meter.snapshot().unpriced_calls, 0);
+});
+
+test('a backup with explicit pricing is admitted under a USD budget', async () => {
+    const meter = new UsageMeter({usd_per_session:1});
+    let providerCalls = 0;
+    const model = {async sendRequest(){providerCalls++;return {usage:{prompt_tokens:10,completion_tokens:5}};}};
+    meter.instrument(model, {input_per_million:1,output_per_million:2});
+    await meter.run('backup', () => model.sendRequest([]));
+    assert.equal(providerCalls, 1);
+    assert.equal(meter.snapshot().unpriced_calls, 0);
 });
 
 test('local unsupported embedding capability does not poison provider usage budgets', async () => {

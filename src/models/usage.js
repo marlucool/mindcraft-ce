@@ -52,9 +52,16 @@ export class UsageMeter {
         if(this.day!==this.dayKey()) {this.day=this.dayKey();this.dayCost=0;this.dayUnpriced=0;}
         this.events=this.events.filter(e=>this.now()-e.at<3600000);
     }
-    assertAvailable() {
+    assertAvailable(role=roles.getStore(), pricing=null) {
         this.refresh();
         const c=this.config;
+        const hasUsdBudget=c.usd_per_session!=null||c.usd_per_day!=null;
+        if(role==='backup'&&hasUsdBudget) {
+            const canPrice=pricing&&Number.isFinite(pricing.input_per_million)&&pricing.input_per_million>=0&&
+                Number.isFinite(pricing.output_per_million)&&pricing.output_per_million>=0;
+            if(!canPrice)
+                throw Object.assign(new Error('Backup model is disabled by the USD usage budget until explicit backup_pricing is configured.'),{code:'budget_unpriced'});
+        }
         if(this.restoreError&&(c.usd_per_day!=null||c.tokens_per_hour!=null))
             throw Object.assign(new Error('Saved usage state could not be restored; refusing daily/hourly-budgeted requests until the usage file is repaired or deliberately reset.'),{code:'budget_state_unavailable'});
         if((this.unpricedCalls&&c.usd_per_session!=null)||(this.dayUnpriced&&c.usd_per_day!=null))
@@ -111,7 +118,7 @@ export class UsageMeter {
             const meter=this;
             model[key]=async function(...args) {
                 const invoke = async () => {
-                    meter.assertAvailable();
+                    meter.assertAvailable(roles.getStore()||'text',pricing);
                     // Public methods may delegate to another instrumented method
                     // (for example sendVisionRequest -> sendRequest). Share the active
                     // request context so one API call is not recorded twice.
@@ -154,7 +161,7 @@ export class UsageMeter {
             const meter=this;
             target[key]=async function(...args) {
                 const invoke=async()=>{
-                    meter.assertAvailable();
+                    meter.assertAvailable(roles.getStore()||'text',pricing);
                     const start=meter.now();
                     let response;
                     try {

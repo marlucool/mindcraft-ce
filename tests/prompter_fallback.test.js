@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Prompter } from '../src/models/prompter.js';
+import { Prompter, resolveBackupModelPurposes } from '../src/models/prompter.js';
 
 function makePrompter(primary, backup = null) {
     const prompter = Object.create(Prompter.prototype);
@@ -336,4 +336,11 @@ test('conversation fallback does not start another provider after the caller inv
     assert.equal(result, '');
     assert.equal(primaryCalls, 1);
     assert.equal(backupCalls, 0);
+});
+
+
+test('backup purpose sharing is disabled unless explicitly allowed in the profile', () => {
+    assert.deepEqual([...resolveBackupModelPurposes({})], []);
+    assert.deepEqual([...resolveBackupModelPurposes({backup_model_purposes:['conversation']})], ['conversation']);
+    assert.throws(() => resolveBackupModelPurposes({backup_model_purposes:'conversation'}), /must be an array/);
 });

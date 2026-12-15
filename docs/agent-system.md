@@ -166,7 +166,13 @@ cached input, latency and available costs are exposed through MindServer.
 Provider errors may omit usage. Unknown prices stay unknown.
 
 `model_pricing` supplies `input_per_million`, `output_per_million` and optional
-`cached_input_per_million` in USD for default role models. Roster entries and
+`cached_input_per_million` in USD for default role models. Backup endpoints are
+separate recipients: `backup_model_purposes` defaults to an empty array, so no
+prompt is shared with a backup until explicitly allowed. A `conversation` or
+`bot responder` purpose can include saved summaries and player-provided text;
+only enable it for a provider you trust with that content. With a USD budget,
+backup requests also require explicit `backup_pricing` (or pricing inside the
+backup model object) before dispatch. Roster entries and
 decisions accept their own `pricing`. Use accurate rates for configured models.
 With a USD cap, an unpriced response blocks subsequent inference rather than
 pretending it was free. Limits are checked before requests; a completed or
