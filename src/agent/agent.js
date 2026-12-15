@@ -541,17 +541,26 @@ export class Agent {
                     if (responseTurn) this.history.remove(responseTurn);
                     break;
                 }
-                await this.history.save();
+                try {
+                    await this.history.save();
+                } catch (error) {
+                    if (responseTurn) this.history.remove(responseTurn);
+                    throw error;
+                }
                 if (checkInterrupt()) {
                     if (responseTurn) {
                         this.history.remove(responseTurn);
-                        await this.history.save();
+                        try {
+                            await this.history.save();
+                        } catch (error) {
+                            console.error('Could not persist rollback of an interrupted reply:', error?.message || error);
+                        }
                     }
                     break;
                 }
                 await this.routeResponse(source, res);
-                await this.history.compactHistory?.();
-                await this.history.save();
+                const compacted = await this.history.compactHistory?.();
+                if (compacted) await this.history.save();
                 break;
             }
 
