@@ -529,11 +529,29 @@ export class Agent {
                 }
             }
             else { // conversation response
-                await this.history.add(this.name, res);
-                if (checkInterrupt()) break;
+                // Append without compaction so an interruption cannot strand an unsent
+                // assistant turn inside a pending summary. Keep its identity for rollback.
+                let responseTurn = null;
+                if (typeof this.history.append === 'function') {
+                    responseTurn = this.history.append(this.name, res);
+                } else {
+                    await this.history.add(this.name, res, { compact: false });
+                }
+                if (checkInterrupt()) {
+                    if (responseTurn) this.history.remove(responseTurn);
+                    break;
+                }
                 await this.history.save();
-                if (checkInterrupt()) break;
+                if (checkInterrupt()) {
+                    if (responseTurn) {
+                        this.history.remove(responseTurn);
+                        await this.history.save();
+                    }
+                    break;
+                }
                 await this.routeResponse(source, res);
+                await this.history.compactHistory?.();
+                await this.history.save();
                 break;
             }
 

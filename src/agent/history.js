@@ -156,7 +156,7 @@ export class History {
         this.full_history_fp = historyPath;
     }
 
-    async add(name, content, { compact = true } = {}) {
+    append(name, content) {
         let role = 'assistant';
         if (name === 'system') {
             role = 'system';
@@ -165,11 +165,24 @@ export class History {
             role = 'user';
             content = `${name}: ${content}`;
         }
-        this.turns.push({role, content});
+        const turn = { role, content };
+        this.turns.push(turn);
+        return turn;
+    }
 
+    remove(turn) {
+        const index = this.turns.indexOf(turn);
+        if (index < 0) return false;
+        this.turns.splice(index, 1);
+        return true;
+    }
+
+    async add(name, content, { compact = true } = {}) {
+        const turn = this.append(name, content);
         if (compact && this.turns.length >= this.max_messages) {
             await this.compactHistory();
         }
+        return turn;
     }
 
     async save() {

@@ -369,3 +369,55 @@ test('a model-selected !stop runs even when the transcript cannot be saved', asy
     assert.equal(stopCalls, 1, 'transcript storage failure must not block a stop');
     assert.ok(warnings.mock.calls.some(call => String(call.arguments[0]).includes('transcript could not be saved')));
 });
+
+
+test('an interrupted legacy reply is removed before it can be persisted as assistant history', async () => {
+    const agent = new Agent();
+    const turns = [];
+    let saveCalls = 0;
+    let delivered = 0;
+    Object.assign(agent, {
+        name: 'Andy',
+        bot: Object.assign(new EventEmitter(), { modes: { flushBehaviorLog: () => '' } }),
+        legacyStopGeneration: 0,
+        checkTaskDone: async () => {},
+        history: {
+            clearEpoch: 0,
+            turns,
+            add: async (name, content) => {
+                turns.push({ role: name === 'system' ? 'system' : 'user', content });
+            },
+            append: (name, content) => {
+                const turn = { role: 'assistant', content };
+                turns.push(turn);
+                return turn;
+            },
+            remove: turn => {
+                const index = turns.indexOf(turn);
+                if (index < 0) return false;
+                turns.splice(index, 1);
+                return true;
+            },
+            save: async () => {
+                saveCalls++;
+                if (saveCalls === 2) agent.legacyStopGeneration++;
+            },
+            getHistory: () => turns,
+            compactHistory: async () => {}
+        },
+        self_prompter: {
+            isActive: () => false,
+            shouldInterrupt: () => false
+        },
+        prompter: {
+            promptConvo: async () => 'A reply that must not be delivered.'
+        },
+        routeResponse: async () => { delivered++; }
+    });
+
+    await agent.handleMessage('Player', 'Hello.', 1);
+
+    assert.ok(turns.some(turn => turn.role === 'user' && String(turn.content).includes('Hello.')));
+    assert.ok(!turns.some(turn => turn.role === 'assistant' && turn.content.includes('must not be delivered')));
+    assert.equal(delivered, 0);
+});
