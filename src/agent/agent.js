@@ -323,7 +323,8 @@ export class Agent {
     async handleMessage(source, message, max_responses=null, externalInterrupt=null, externalInputGuard=externalInterrupt) {
         const legacyStopGeneration = this.legacyStopGeneration;
         const historyClearEpoch = this.history?.clearEpoch;
-        const directPlayerStop = source !== 'system' && source !== this.name &&
+        const directPlayerStop = Boolean(source) && typeof message === 'string' &&
+            source !== 'system' && source !== this.name &&
             !convoManager.isOtherAgent(source) && containsCommand(message) === '!stop';
         await this.checkTaskDone();
         // A valid direct stop outranks a concurrent history clear: clearing history
