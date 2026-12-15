@@ -85,10 +85,29 @@ export class GPT {
             }
             // otherwise, use responses
             else {
+                const toResponsesContent = content => {
+                    const stopped = appendStopSequence(content, stop_seq);
+                    if (!Array.isArray(stopped)) return stopped;
+                    return stopped.map(block => {
+                        if (block?.type === 'text')
+                            return { ...block, type: 'input_text' };
+                        if (block?.type === 'image_url') {
+                            const imageUrl = typeof block.image_url === 'string'
+                                ? block.image_url
+                                : block.image_url?.url;
+                            return {
+                                type: 'input_image',
+                                image_url: imageUrl,
+                                ...(block.detail ? { detail: block.detail } : {})
+                            };
+                        }
+                        return block;
+                    });
+                };
                 let messages = strictFormat(turns);
                 messages = messages.map(message => ({
                     ...message,
-                    content: appendStopSequence(message.content, stop_seq)
+                    content: toResponsesContent(message.content)
                 }));
                 const response = await this.openai.responses.create({
                     model: model,

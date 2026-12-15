@@ -20,7 +20,7 @@ export class Conversation {
         this.blocked = false;
         this.in_queue = [];
         this.inMessageTimer = null;
-        this.deferredIdleListener = null;
+        this.deferredIdleTimer = null;
         this.responseGeneration = 0;
         // Only explicit reset/end invalidates admitted input; ordinary new messages only supersede replies.
         this.lifecycleGeneration = 0;
@@ -33,10 +33,9 @@ export class Conversation {
             clearTimeout(this.inMessageTimer);
             this.inMessageTimer = null;
         }
-        if (this.deferredIdleListener) {
-            agent?.bot?.off?.('idle', this.deferredIdleListener);
-            agent?.bot?.removeListener?.('idle', this.deferredIdleListener);
-            this.deferredIdleListener = null;
+        if (this.deferredIdleTimer) {
+            clearTimeout(this.deferredIdleTimer);
+            this.deferredIdleTimer = null;
         }
     }
 
@@ -328,24 +327,23 @@ async function _scheduleProcessInMessage(sender, received, convo, generation) {
         }, delay);
     };
     const scheduleWhenIdle = () => {
-        if (convo.responseGeneration !== generation || convo.ignore_until_start || convo.deferredIdleListener)
+        if (convo.responseGeneration !== generation || convo.ignore_until_start || convo.deferredIdleTimer)
             return;
-        const onIdle = () => {
+        const checkIdle = () => {
             if (convo.responseGeneration !== generation || convo.ignore_until_start) {
-                convo.deferredIdleListener = null;
+                convo.deferredIdleTimer = null;
                 return;
             }
             if (!agent.isIdle()) {
-                // An intermediate idle event may belong to a sub-action. Keep waiting
-                // for the action manager's final idle notification.
-                agent.bot?.once?.('idle', onIdle);
+                // TaskAgent can finish without emitting another Mineflayer idle event.
+                // Poll at a low frequency so queued conversation messages cannot stall.
+                convo.deferredIdleTimer = setTimeout(checkIdle, 100);
                 return;
             }
-            convo.deferredIdleListener = null;
+            convo.deferredIdleTimer = null;
             scheduleResponse(fastDelay);
         };
-        convo.deferredIdleListener = onIdle;
-        agent.bot?.once?.('idle', onIdle);
+        convo.deferredIdleTimer = setTimeout(checkIdle, 100);
     };
 
     if (!agent.isIdle() && otherAgentBusy) {

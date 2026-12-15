@@ -20,7 +20,8 @@ export class Grok {
         this.openai = new OpenAIApi(config);
     }
 
-    async sendRequest(turns, systemMessage) {
+    async sendRequest(turns, systemMessage, requestOptions = {}) {
+        const signal = requestOptions?.signal;
         let messages = [{'role': 'system', 'content': systemMessage}].concat(turns);
 
         const pack = {
@@ -33,16 +34,17 @@ export class Grok {
         try {
             console.log('Awaiting xai api response...')
             ///console.log('Messages:', messages);
-            let completion = await this.openai.chat.completions.create(pack);
+            let completion = await this.openai.chat.completions.create(pack, signal ? { signal } : undefined);
             if (completion.choices[0].finish_reason == 'length')
                 throw new Error('Context length exceeded'); 
             console.log('Received.')
             res = completion.choices[0].message.content;
         }
         catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if ((err.message == 'Context length exceeded' || err.code == 'context_length_exceeded') && turns.length > 1) {
                 console.log('Context length exceeded, trying again with shorter context.');
-                return await this.sendRequest(turns.slice(1), systemMessage);
+                return await this.sendRequest(turns.slice(1), systemMessage, requestOptions);
             } else if (err.message.includes('The model expects a single `text` element per message.')) {
                 console.log(err);
                 res = 'Vision is only supported by certain models.';
@@ -55,7 +57,7 @@ export class Grok {
         return res.replace(/<\|separator\|>/g, '*no response*');
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, signal) {
         const imageMessages = [...messages];
         imageMessages.push({
             role: "user",
@@ -70,7 +72,7 @@ export class Grok {
             ]
         });
         
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, { signal });
     }
     
     async embed(text) {

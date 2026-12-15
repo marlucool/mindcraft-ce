@@ -320,9 +320,10 @@ test('startLoop resets loop_active and interrupt if handleMessage rejects', asyn
     prompter.state = 1;
     prompter.prompt = 'test error cleanup';
 
-    await assert.rejects(prompter.startLoop(), /boom/);
+    await prompter.startLoop();
     assert.equal(prompter.loop_active, false);
     assert.equal(prompter.interrupt, false);
+    assert.equal(prompter.isActive(), false, 'a handled loop failure must leave self-prompting stopped');
 });
 
 

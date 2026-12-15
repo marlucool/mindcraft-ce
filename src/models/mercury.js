@@ -18,7 +18,8 @@ export class Mercury {
         this.openai = new OpenAIApi(config);
     }
 
-    async sendRequest(turns, systemMessage, stop_seq='***') {
+    async sendRequest(turns, systemMessage, stop_seq='***', requestOptions = {}) {
+        const signal = requestOptions?.signal;
         if (typeof stop_seq === 'string') {
             stop_seq = [stop_seq];
         } else if (!Array.isArray(stop_seq)) {
@@ -39,16 +40,17 @@ export class Mercury {
         try {
             console.log('Awaiting mercury api response from model', this.model_name)
             // console.log('Messages:', messages);
-            let completion = await this.openai.chat.completions.create(pack);
+            let completion = await this.openai.chat.completions.create(pack, signal ? { signal } : undefined);
             if (completion.choices[0].finish_reason == 'length')
                 throw new Error('Context length exceeded'); 
             console.log('Received.')
             res = completion.choices[0].message.content;
         }
         catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if ((err.message == 'Context length exceeded' || err.code == 'context_length_exceeded') && turns.length > 1) {
                 console.log('Context length exceeded, trying again with shorter context.');
-                return await this.sendRequest(turns.slice(1), systemMessage, stop_seq);
+                return await this.sendRequest(turns.slice(1), systemMessage, stop_seq, requestOptions);
             } else if (err.message.includes('image_url')) {
                 console.log(err);
                 res = 'Vision is only supported by certain models.';
@@ -60,7 +62,7 @@ export class Mercury {
         return res;
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, signal) {
         const imageMessages = [...messages];
         imageMessages.push({
             role: "user",
@@ -75,7 +77,7 @@ export class Mercury {
             ]
         });
         
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, '***', { signal });
     }
 
     async embed(text) {

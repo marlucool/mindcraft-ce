@@ -21,7 +21,8 @@ export class OpenRouter {
         this.openai = new OpenAIApi(config);
     }
 
-    async sendRequest(turns, systemMessage, stop_seq='*') {
+    async sendRequest(turns, systemMessage, stop_seq='*', requestOptions = {}) {
+        const signal = requestOptions?.signal;
         let messages = [{ role: 'system', content: systemMessage }, ...turns];
         messages = strictFormat(messages);
 
@@ -35,7 +36,7 @@ export class OpenRouter {
         let res = null;
         try {
             console.log('Awaiting openrouter api response...');
-            let completion = await this.openai.chat.completions.create(pack);
+            let completion = await this.openai.chat.completions.create(pack, signal ? { signal } : undefined);
             if (!completion?.choices?.[0]) {
                 console.error('No completion or choices returned:', completion);
                 return 'No response received.';
@@ -46,6 +47,7 @@ export class OpenRouter {
             console.log('Received.');
             res = completion.choices[0].message.content;
         } catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             console.error('Error while awaiting response:', err);
             // If the error indicates a context-length problem, we can slice the turns array, etc.
             res = 'My brain disconnected, try again.';
@@ -53,7 +55,7 @@ export class OpenRouter {
         return res;
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, signal) {
         const imageMessages = [...messages];
         imageMessages.push({
             role: "user",
@@ -68,7 +70,7 @@ export class OpenRouter {
             ]
         });
         
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, '*', { signal });
     }
 
     async embed(text) {

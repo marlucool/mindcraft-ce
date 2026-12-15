@@ -2637,6 +2637,8 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
         beetroot_seeds: 'beetroots',
         melon_seeds: 'melon_stem',
         pumpkin_seeds: 'pumpkin_stem',
+        carrot: 'carrots',
+        potato: 'potatoes',
         carrots: 'carrots',
         potatoes: 'potatoes',
         nether_wart: 'nether_wart',

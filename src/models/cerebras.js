@@ -13,7 +13,8 @@ export class Cerebras {
         this.client = new CerebrasSDK({ apiKey: getKey('CEREBRAS_API_KEY') });
     }
 
-    async sendRequest(turns, systemMessage, stop_seq = '***') {
+    async sendRequest(turns, systemMessage, stop_seq = '***', requestOptions = {}) {
+        const signal = requestOptions?.signal;
         // Format messages array
         const messages = strictFormat(turns);
         messages.unshift({ role: 'system', content: systemMessage });
@@ -27,17 +28,18 @@ export class Cerebras {
 
         let res;
         try {
-            const completion = await this.client.chat.completions.create(pack);
+            const completion = await this.client.chat.completions.create(pack, signal ? { signal } : undefined);
             // OpenAI-compatible shape
             res = completion.choices?.[0]?.message?.content || '';
         } catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             console.error('Cerebras API error:', err);
             res = 'My brain disconnected, try again.';
         }
         return res;
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, signal) {
         const imageMessages = [...messages];
         imageMessages.push({
             role: "user",
@@ -52,7 +54,7 @@ export class Cerebras {
             ]
         });
         
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, '***', { signal });
     }
     
     async embed(text) {
