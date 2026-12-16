@@ -3,6 +3,23 @@ import { actionContext, assertActionOwner, onActionCleanup, cancellable } from '
 import { toolResult } from '../tool_result.js';
 
 const failures = new WeakMap();
+
+// Restore temporary movement profiles even when an action is cancelled. ActionManager
+// runs registered cleanup callbacks outside the aborted AsyncLocalStorage context.
+function installMovementProfile(bot, movements) {
+    const previous = bot.pathfinder.movements;
+    const restore = () => {
+        if (bot.pathfinder.movements === movements && previous) {
+            bot.pathfinder.setMovements(previous);
+        }
+    };
+    const unregister = onActionCleanup(bot, restore);
+    bot.pathfinder.setMovements(movements);
+    return () => {
+        restore();
+        unregister();
+    };
+}
 const counts = bot => Object.fromEntries(bot.inventory.items().map(i => [i.name,
     bot.inventory.items().filter(x => x.name === i.name).reduce((sum, x) => sum + x.count, 0)]));
 
@@ -316,23 +333,22 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                 // casts, so that goal was never met and every walk to one timed out. Standing near is enough:
                 // nothing hides a plant from the bot standing beside it. And the walk neither digs, places nor
                 // leaps: a plant never needs it, and in a field a dug or jumped-on cell takes the crops with it.
-                const previous = bot.pathfinder.movements;
                 const walking = new pf.Movements(bot);
                 walking.canDig = false;
                 walking.allowParkour = false;
                 walking.allow1by1towers = false;
                 walking.scafoldingBlocks = [];
-                bot.pathfinder.setMovements(walking);
+                const restoreWalking = installMovementProfile(bot, walking);
                 try {
                     await gotoMiningGoal(bot,
                         new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 2),
                         20000, report, `${type} at ${key}`);
-                } finally { if (previous) bot.pathfinder.setMovements(previous); }
+                } finally { restoreWalking(); }
             } else {
                 // Do not inherit a previous action's restricted movements. This restores
                 // safe tower approaches for elevated blocks, using only carried, whitelisted blocks.
-                const previousMovements = bot.pathfinder.movements;
-                bot.pathfinder.setMovements(createMiningMovements(bot));
+                const miningMovements = createMiningMovements(bot);
+                const restoreMining = installMovementProfile(bot, miningMovements);
                 try {
                     const goal = new pf.goals.GoalLookAtBlock(target.position, bot.world, {reach: 4.0});
                     try {
@@ -346,7 +362,7 @@ export async function collectBlocks(bot, type, requested, {find, pickup, liquid,
                         await gotoMiningGoal(bot, goal, 15000, report, `${type} at ${key}`);
                     }
                 } finally {
-                    bot.pathfinder.setMovements(previousMovements || new pf.Movements(bot));
+                    restoreMining();
                 }
             }
             if (type !== 'water' && type !== 'lava') {
