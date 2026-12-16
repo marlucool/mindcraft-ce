@@ -640,17 +640,44 @@ export async function attackEntity(bot, entity, kill=true) {
         return true;
     }
     else {
-        bot.pvp.attack(entity);
-        while (world.getNearbyEntities(bot, 24).includes(entity)) {
-            await new Promise(resolve => setTimeout(resolve, 1000));
-            if (bot.interrupt_code) {
-                bot.pvp.stop();
-                return false;
+        let pvpStopped = false;
+        const stopPvp = () => {
+            if (pvpStopped) return;
+            pvpStopped = true;
+            bot.pvp.stop();
+        };
+        const unregisterCleanup = onActionCleanup(bot, stopPvp);
+        try {
+            bot.pvp.attack(entity);
+            while (true) {
+                if (bot.interrupt_code) return false;
+                const nearby = world.getNearbyEntities(bot, 24);
+                if (nearby.includes(entity)) {
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                    continue;
+                }
+
+                // Visibility can be narrower than Mineflayer's entity registry (fair-play
+                // providers do this), and an entity can also move beyond the search radius.
+                // A same-ID stand-in is a remembered sighting, not proof of death.
+                const stillTracked = Object.values(bot.entities || {}).includes(entity);
+                const rememberedStandIn = nearby.some(candidate => candidate !== entity &&
+                    entity.id != null && candidate?.id === entity.id);
+                if (stillTracked || rememberedStandIn) {
+                    log(bot, `Lost sight of ${entity.username || entity.name}; it may still be alive.`);
+                    return false;
+                }
+                break;
             }
+
+            stopPvp();
+            log(bot, `Successfully killed ${entity.username || entity.name}.`); // a player by name, not as "player"
+            await pickupNearbyItems(bot);
+            return true;
+        } finally {
+            stopPvp();
+            unregisterCleanup();
         }
-        log(bot, `Successfully killed ${entity.username || entity.name}.`); // a player by name, not as "player"
-        await pickupNearbyItems(bot);
-        return true;
     }
 }
 
@@ -952,7 +979,7 @@ export function placementMatches(actual, expected) {
         actual.replace('_wall_', '_') === expected;
 }
 
-export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dontCheat=false) {
+export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dontCheat=false, desiredProperties = {}) {
     assertActionOwner(bot);
     /**
      * Place the given block type at the given position. It will build off from any adjacent blocks. Will fail if there is a block in the way or nothing to build off of.
@@ -1147,6 +1174,57 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         }
         else {
             await bot.equip(block_item, 'hand');
+            if (blockType.endsWith('_stairs') && desiredProperties?.facing) {
+                const yawByFacing = {
+                    north: 0,
+                    east: -Math.PI / 2,
+                    south: Math.PI,
+                    west: Math.PI / 2,
+                };
+                const yaw = yawByFacing[desiredProperties.facing];
+                const placeWithOptions = bot._placeBlockWithOptions || bot._genericPlace;
+                if (yaw === undefined || typeof placeWithOptions !== 'function') {
+                    throw new Error('Directional stair placement is unavailable on this Mineflayer bot.');
+                }
+
+                // Set the requested facing first. The generic placement helper must not
+                // turn toward the support block afterwards, or the stair faces the wrong way.
+                await bot.look(yaw, 0, false);
+                assertActionOwner(bot);
+                const wasSneaking = Boolean(bot.getControlState?.('sneak'));
+                const sneakForSupport = !wasSneaking && mc.actsWhenClicked(buildOffBlock.name);
+                let sneakRestored = false;
+                const restoreSneak = () => {
+                    if (!sneakForSupport || sneakRestored) return;
+                    sneakRestored = true;
+                    try {
+                        bot.setControlState('sneak', false);
+                    } catch (error) {
+                        if (!actionContext(bot)?.signal.aborted) throw error;
+                    }
+                };
+                const unregisterSneakCleanup = sneakForSupport ? onActionCleanup(bot, restoreSneak) : () => {};
+                try {
+                    if (sneakForSupport) {
+                        bot.setControlState('sneak', true);
+                        if (bot.waitForTicks) await bot.waitForTicks(1);
+                        else await new Promise(resolve => setTimeout(resolve, 50));
+                        assertActionOwner(bot);
+                    }
+                    await placeWithOptions.call(bot, buildOffBlock, faceVec, {
+                        forceLook: 'ignore',
+                        half: desiredProperties.half,
+                    });
+                    reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
+                } finally {
+                    restoreSneak();
+                    unregisterSneakCleanup();
+                }
+                log(bot, `Placed ${blockType} at ${target_dest}.`);
+                await new Promise(resolve => setTimeout(resolve, 200));
+                return true;
+            }
+
             await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
             const wasSneaking = Boolean(bot.getControlState?.('sneak'));
             const sneak = !wasSneaking && mc.actsWhenClicked(buildOffBlock.name);
