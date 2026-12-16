@@ -299,6 +299,7 @@ test('generated augment requests use the coding backup purpose', async t => {
 
     assert.equal(result.name, 'testAugment');
     assert.equal(requests[0][5], 'coding');
+    assert.equal(requests[0][6].cancelRole, 'task', 'task cancellation must still abort native augment generation');
 });
 
 test('brain task replacement waits for cancellation and never runs two task loops', async () => {

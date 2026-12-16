@@ -522,15 +522,15 @@ export class Prompter {
     }
 
     async requestTools(messages, prompt, tools = [], response_format = null, model = this.chat_model, role = 'task',
-        { fresh = [], examples = null, allowFallback = true } = {}) {
-        const epoch = this.cancelEpoch, roleEpoch = this.roleEpochs.get(role) || 0;
+        { fresh = [], examples = null, allowFallback = true, cancelRole = role } = {}) {
+        const epoch = this.cancelEpoch, roleEpoch = this.roleEpochs.get(cancelRole) || 0;
         await this.checkCooldown();
         const requestMessages = await this.withFresh(messages, freshParts(fresh, TOOL_STATE), examples);
-        if (epoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) throw new Error('Request cancelled');
+        if (epoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(cancelRole) || 0)) throw new Error('Request cancelled');
         const seconds = this.profile.request_timeout_seconds ?? settings.request_timeout_seconds ?? 120;
         if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('request_timeout_seconds must be positive');
         const controller = new AbortController();
-        controller.role = role;
+        controller.role = cancelRole;
         this.pendingControllers.add(controller);
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(seconds * 1000)]);
         let text, calls, selectedModel = null;
@@ -550,7 +550,7 @@ export class Prompter {
                 const maxAttempts = candidate.model.maxPrompterAttempts ?? 3;
                 for (let attempt = 1; attempt <= maxAttempts; attempt++) {
                     if (signal.aborted || epoch !== this.cancelEpoch ||
-                        roleEpoch !== (this.roleEpochs.get(role) || 0)) {
+                        roleEpoch !== (this.roleEpochs.get(cancelRole) || 0)) {
                         throw Object.assign(new Error('Request cancelled'), {code: 'cancelled'});
                     }
                     let abort;
@@ -574,7 +574,7 @@ export class Prompter {
                         break;
                     } catch (error) {
                         if (signal.aborted || epoch !== this.cancelEpoch ||
-                            roleEpoch !== (this.roleEpochs.get(role) || 0) ||
+                            roleEpoch !== (this.roleEpochs.get(cancelRole) || 0) ||
                             String(error?.code || '').startsWith('budget_')) {
                             throw error;
                         }
@@ -740,7 +740,7 @@ export class Prompter {
         });
         try {
             await Promise.race([this.checkCooldown(), aborted]);
-            if (cancelEpoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) {
+            if (cancelEpoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(cancelRole) || 0)) {
                 throw Object.assign(new Error('Vision request cancelled'), { name: 'AbortError' });
             }
             if (!this.vision_model || typeof this.vision_model.sendVisionRequest !== 'function') {
@@ -762,7 +762,7 @@ export class Prompter {
             );
             request.catch(() => {});
             const response = await Promise.race([request, aborted]);
-            if (cancelEpoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) {
+            if (cancelEpoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(cancelRole) || 0)) {
                 throw Object.assign(new Error('Vision request cancelled'), { name: 'AbortError' });
             }
             const cleanResponse = stripThinking(response);
