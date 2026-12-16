@@ -43,6 +43,8 @@ export class TaskAgent {
         if(!Number.isSafeInteger(maxSteps)||maxSteps<1) throw new Error('agent_max_steps must be a positive integer');
         let usedTool=false,noTools=0;
         let executed=0;
+        let conversationModel=this.agent.prompter.chat_model;
+        let exchangeStarted=false;
         const callLimit=settings.agent_max_tool_calls??80;
         const batchLimit=settings.max_tool_calls_per_response??12;
         if(!Number.isSafeInteger(callLimit)||callLimit<1||!Number.isSafeInteger(batchLimit)||batchLimit<1) throw new Error('Tool call limits must be positive integers');
@@ -64,9 +66,16 @@ export class TaskAgent {
                 const definitions=available.filter(t=>!this.allowedTools||this.allowedTools.has(t.function.name)||!isToolAction(this.agent,t.function.name));
                 if(!conversation) definitions.push(...controls);
                 narrator.startThinking();
-                const [text,calls]=conversation
-                    ?await this.agent.prompter.promptTools(history,definitions)
-                    :await this.agent.prompter.requestTools(history,prompt,definitions,null,this.model||this.agent.prompter.task_model||this.agent.prompter.chat_model,'task',{fresh:this.fresh||[]});
+                const [text,calls,selectedModel]=conversation
+                    ?await this.agent.prompter.promptTools(history,definitions,conversationModel,{allowFallback:!exchangeStarted})
+                    :await this.agent.prompter.requestTools(history,prompt,definitions,null,this.model||this.agent.prompter.task_model||this.agent.prompter.chat_model,'task',{fresh:this.fresh||[],allowFallback:!exchangeStarted});
+                if(selectedModel) {
+                    if(conversation) conversationModel=selectedModel;
+                    else this.model=selectedModel;
+                }
+                // Provider-specific native tool-call metadata is now in history. Do not
+                // switch providers on later turns of this exchange; fail closed instead.
+                if(calls.length) exchangeStarted=true;
                 narrator.endThinking();
                 if(this.cancelJob||shouldInterrupt()) break;
                 history.push(toolCallMessage(text,calls));
@@ -111,7 +120,7 @@ export class TaskAgent {
                         }
                     } catch(error) {result=toolResult('failed',error.message,error.code||'error');}
                     if(this.cancelJob||shouldInterrupt()) break;
-                    const currentModel = conversation ? this.agent.prompter.chat_model : (this.model || this.agent.prompter.task_model || this.agent.prompter.chat_model);
+                    const currentModel = conversation ? conversationModel : (this.model || this.agent.prompter.task_model || this.agent.prompter.chat_model);
                     if (visionSettings(this.agent.prompter.profile, settings).nativeVision && result.attachments?.length && !supportsToolImages(currentModel)) {
                         const vision = this.agent.prompter.vision_model;
                         // The same vision model the legacy look commands use: vision_model,

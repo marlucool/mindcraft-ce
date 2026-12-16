@@ -479,12 +479,12 @@ export class Prompter {
 
     // Only experimental callers use the structured contract. Text/vision/memory callers
     // retain develop's string return value and provider behavior.
-    async handleRequest(source, messages = [], tools = [], response_format = null) {
+    async handleRequest(source, messages = [], tools = [], response_format = null, modelOverride = null, requestOptions = {}) {
         const templates = { brain: 'brain_agent', rp: 'rp_agent', conversation: 'conversing' };
         const key = templates[source];
         if (!key) throw new Error(`Unknown request source: ${source}`);
         const examples = this.use_tools ? {createExampleMessage: () => Promise.resolve('Use the native function interface, not inline !commands.')} : this.convo_examples;
-        const model = source === 'brain' ? this.brain_model : source === 'rp' ? this.rp_model : this.chat_model;
+        const model = modelOverride || (source === 'brain' ? this.brain_model : source === 'rp' ? this.rp_model : this.chat_model);
         // Examples are static for this native-tool request, so keep that one section in the system prompt.
         const layout = await this.layoutRequest(this.profile[key] || '', messages, examples,
             { keep: this.use_tools ? ['$EXAMPLES'] : [] });
@@ -505,7 +505,7 @@ export class Prompter {
         if (source === 'brain' && this.model_selection.enabled) prompt += '\nTask model choices: ' + JSON.stringify(
             (this.model_selection.models || []).filter(m => m.enabled !== false).map(m => ({id:m.id,notes:m.notes,scores:m.scores})));
         return await this.requestTools(messages, prompt, tools, response_format, model, source,
-            { fresh: layout.fresh, examples });
+            { fresh: layout.fresh, examples, ...requestOptions });
     }
 
     selectTaskModel(id) {
@@ -522,7 +522,7 @@ export class Prompter {
     }
 
     async requestTools(messages, prompt, tools = [], response_format = null, model = this.chat_model, role = 'task',
-        { fresh = [], examples = null } = {}) {
+        { fresh = [], examples = null, allowFallback = true } = {}) {
         const epoch = this.cancelEpoch, roleEpoch = this.roleEpochs.get(role) || 0;
         await this.checkCooldown();
         const requestMessages = await this.withFresh(messages, freshParts(fresh, TOOL_STATE), examples);
@@ -535,7 +535,7 @@ export class Prompter {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(seconds * 1000)]);
         let text, calls, selectedModel = null;
         const candidates = [{model, name: 'primary model'}];
-        if (this.backup_model && this.backup_model !== model &&
+        if (allowFallback && this.backup_model && this.backup_model !== model &&
             this.backup_model_purposes?.has(role) && supportsNativeTools(this.backup_model)) {
             candidates.push({model: this.backup_model, name: 'backup model'});
         }
@@ -600,11 +600,11 @@ export class Prompter {
             ? compactBuildingInspections(structuredClone(messages), 0, { summaries: true })
             : messages;
         await this._saveLog(prompt, logMessages, JSON.stringify({ text, calls }), 'tools');
-        return [stripThinking(text), calls];
+        return [stripThinking(text), calls, selectedModel];
     }
 
-    async promptTools(messages, tools) {
-        return await this.handleRequest('conversation', messages, tools);
+    async promptTools(messages, tools, model = this.chat_model, options = {}) {
+        return await this.handleRequest('conversation', messages, tools, null, model, options);
     }
 
     cancelPending(role = null) {

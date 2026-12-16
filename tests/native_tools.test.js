@@ -233,6 +233,74 @@ test('generated augments require explicit code permission and registries are bot
     assert.equal(getAugmentRegistry(second).has('example'), false);
 });
 
+test('native conversation pins the selected provider for the rest of a tool exchange', async t => {
+    setSettings({agent_max_steps: 3});
+    const query = getCommand('!stats');
+    const original = query.perform;
+    query.perform = () => 'Position: 1,64,2';
+    t.after(() => { query.perform = original; });
+    const primary = {name: 'primary'};
+    const backup = {name: 'backup'};
+    const requests = [];
+    const agent = {
+        name: 'TestBot',
+        prompter: {
+            profile: {},
+            chat_model: primary,
+            promptTools: async (_history, _tools, model, options) => {
+                requests.push({model, options});
+                if (requests.length === 1) {
+                    return ['', [{id: 'stats-1', name: 'stats', arguments: {}}], backup];
+                }
+                return ['Done', [], model];
+            }
+        },
+        history: {add: () => Promise.resolve(), save: () => Promise.resolve()},
+        routeResponse: () => Promise.resolve()
+    };
+    const task = new TaskAgent(agent);
+    const result = await task.runLoop([...input], null, true, () => false, 3);
+
+    assert.deepEqual(requests.map(request => request.model), [primary, backup]);
+    assert.equal(requests[0].options.allowFallback, true);
+    assert.equal(requests[1].options.allowFallback, false);
+    assert.equal(result.work_done, true);
+    assert.equal(result.usedTool, true);
+});
+
+test('generated augment requests use the coding backup purpose', async t => {
+    setSettings({allow_insecure_coding: true});
+    t.after(() => setSettings({allow_insecure_coding: false}));
+    const model = {name: 'code-model'};
+    const requests = [];
+    const agent = {
+        name: 'TestBot',
+        bot: {interrupt_code: false},
+        prompter: {
+            code_model: model,
+            chat_model: model,
+            profile: {},
+            requestTools: async (...args) => {
+                requests.push(args);
+                return ['{"is_complete":true,"function_body":"return true;"}', []];
+            }
+        }
+    };
+    const codeAgent = new CodeAgent(agent);
+    codeAgent._buildMessages = async () => [
+        {role: 'system', content: 'Generate code safely.'},
+        {role: 'user', content: 'Build a test augment.'}
+    ];
+    codeAgent._saveAndRegister = async () => ({name: 'testAugment'});
+
+    const result = await codeAgent.generateAugment({
+        augment_name: 'testAugment', description: 'A test augment', parameters: [], task_context: 'test'
+    });
+
+    assert.equal(result.name, 'testAugment');
+    assert.equal(requests[0][5], 'coding');
+});
+
 test('brain task replacement waits for cancellation and never runs two task loops', async () => {
     setSettings({agent_max_steps: 3});
     const agent = {name: 'TestBot', prompter: {use_brain: true},

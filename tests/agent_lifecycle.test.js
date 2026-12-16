@@ -340,7 +340,10 @@ test('a model-selected !stop does not cancel a replacement action started during
     assert.equal(agent.actions.owner, replacementOwner);
 });
 
-test('a legacy model-selected command is not dispatched after a stop during its announcement', async () => {
+test('a legacy model-selected command is not dispatched after a stop during its announcement', async t => {
+    const previousSyntax = settings.show_command_syntax;
+    settings.show_command_syntax = 'full';
+    t.after(() => { settings.show_command_syntax = previousSyntax; });
     const agent = new Agent();
     const historyAdds = [];
     let releaseAnnouncement;
