@@ -2476,7 +2476,9 @@ export async function goToBed(bot) {
         const { part, occupied } = block.getProperties?.() ?? {};
         return part !== 'foot' && occupied !== true;
     };
-    const [loc] = bot.findBlocks({ matching: freeBed, maxDistance: 32, count: 1 });
+    // Use the shared world-query provider so strict FairPlay applies its visibility filter.
+    const [bedBlock] = world.getNearestBlocksWhere(bot, freeBed, 32, 1);
+    const loc = bedBlock?.position;
     if (!loc) {
         log(bot, 'Could not find a bed to sleep in.');
         return false;
