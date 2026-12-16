@@ -75,6 +75,12 @@ export class CodeAgent {
             let response;
             try {
                 const messages = await this._buildMessages(spec);
+                // Prompt preparation can await skill-document retrieval. Task cancellation
+                // during that wait must prevent admission of a new primary/backup request.
+                if (isCancelled()) {
+                    log.info('Generation cancelled during prompt preparation.');
+                    return null;
+                }
                 const model = this.agent.prompter.code_model || this.agent.prompter.chat_model;
                 const [generation] = await this.agent.prompter.requestTools(
                     messages.slice(1), messages[0].content, [], codeAgentResponseFormat, model, 'coding', {cancelRole: 'task'}
