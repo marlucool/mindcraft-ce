@@ -20,6 +20,7 @@ export class ExecutorCodeAgent {
         log.info(`Task: ${task}`);
 
         let lastError = null;
+        const taskCancelled = () => this.agent.bot.interrupt_code || this.agent.taskAgent?.cancelJob === true;
         const isCancelled = error => Boolean(error && (
             error.name === 'AbortError' || error.code === 'ABORT_ERR' || error.code === 'cancelled' ||
             /request cancelled|operation cancelled/i.test(error.message || '') ||
@@ -27,7 +28,7 @@ export class ExecutorCodeAgent {
         ));
 
         for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
-            if (this.agent.bot.interrupt_code) {
+            if (taskCancelled()) {
                 log.info('Interrupted.');
                 return 'Code execution interrupted.';
             }
@@ -37,15 +38,16 @@ export class ExecutorCodeAgent {
             let response;
             try {
                 const messages = await this._buildMessages(task, context, lastError);
-                if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
+                if (taskCancelled()) return 'Code execution interrupted.';
                 const model = this.agent.prompter.code_model || this.agent.prompter.chat_model;
                 const [generation] = await this.agent.prompter.requestTools(
-                    messages.slice(1), messages[0].content, [], executorCodeAgentResponseFormat, model
+                    messages.slice(1), messages[0].content, [], executorCodeAgentResponseFormat, model,
+                    'coding', { cancelRole: 'task' }
                 );
-                if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
+                if (taskCancelled()) return 'Code execution interrupted.';
                 response = this._parseResponse(generation);
             } catch (error) {
-                if (this.agent.bot.interrupt_code || isCancelled(error)) {
+                if (taskCancelled() || isCancelled(error)) {
                     log.info('Code generation interrupted; not retrying.');
                     return 'Code execution interrupted.';
                 }
@@ -66,7 +68,7 @@ export class ExecutorCodeAgent {
                 continue;
             }
 
-            if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
+            if (taskCancelled()) return 'Code execution interrupted.';
 
             try {
                 const result = await this._executeCode(response.function_body);
@@ -119,7 +121,7 @@ export class ExecutorCodeAgent {
 
     async _executeCode(functionBody) {
         if (!settings.allow_insecure_coding) throw new Error('Code execution is disabled');
-        if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
+        if (taskCancelled()) return 'Code execution interrupted.';
         const agent = this.agent;
         const bot = agent.bot;
 
