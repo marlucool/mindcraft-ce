@@ -91,7 +91,8 @@ export class CodeAgent {
                 }
                 response = this._parseResponse(generation);
             } catch (error) {
-                if (error?.code === 'cancelled' || error?.name === 'AbortError') {
+                if (isCancelled() || error?.code === 'cancelled' || error?.name === 'AbortError' ||
+                    /request cancelled|operation cancelled/i.test(error?.message || '')) {
                     log.info('Generation cancelled.');
                     return null;
                 }

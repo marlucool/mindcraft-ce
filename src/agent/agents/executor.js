@@ -71,7 +71,7 @@ export class ExecutorCodeAgent {
             if (taskCancelled()) return 'Code execution interrupted.';
 
             try {
-                const result = await this._executeCode(response.function_body);
+                const result = await this._executeCode(response.function_body, taskCancelled);
                 if (visionSettings(this.agent.prompter.profile, settings).buildingTools && result?.status && !['ok', 'partial'].includes(result.status)) {
                     log.warn('Execution stopped:', result.text);
                     return result;
@@ -119,7 +119,7 @@ export class ExecutorCodeAgent {
         ];
     }
 
-    async _executeCode(functionBody) {
+    async _executeCode(functionBody, taskCancelled = () => false) {
         if (!settings.allow_insecure_coding) throw new Error('Code execution is disabled');
         if (taskCancelled()) return 'Code execution interrupted.';
         const agent = this.agent;
@@ -132,6 +132,12 @@ export class ExecutorCodeAgent {
 
         let result;
         const actionFn = async () => {
+            // Task cancellation can arrive while ActionManager is waiting for its
+            // serialized start slot. Recheck at admission, before generated code runs.
+            if (taskCancelled()) {
+                result = 'Code execution interrupted.';
+                return;
+            }
             result = await wrappedFn(agent, bot, skills, world, Vec3, skills.log);
         };
 
@@ -145,7 +151,7 @@ export class ExecutorCodeAgent {
         // Do not retry here: the code may already have changed the world.
         if (visionSettings(this.agent.prompter.profile, settings).buildingTools && code_return.status && !['ok', 'partial'].includes(code_return.status))
             return code_return;
-        if (code_return.interrupted && !code_return.timedout)
+        if (taskCancelled() || (code_return.interrupted && !code_return.timedout))
             return 'Code execution was interrupted.';
 
         return result || code_return.message || 'Code executed.';

@@ -33,3 +33,32 @@ test('augment generation does not dispatch a coding request after Task cancellat
     assert.equal(result,null);
     assert.equal(requests,0);
 });
+
+
+test('augment generation treats ordinary Prompter cancellation errors as cancellation', async () => {
+    setSettings({allow_insecure_coding:true});
+    let requests=0;
+    const agent={
+        name:'CancellationTest',
+        bot:{interrupt_code:false},
+        taskAgent:{cancelJob:false},
+        prompter:{
+            profile:{},
+            code_model:{},
+            chat_model:{},
+            requestTools:()=>{
+                requests++;
+                return Promise.reject(new Error('Request cancelled'));
+            },
+        },
+    };
+
+    const result=await new CodeAgent(agent).generateAugment({
+        augment_name:'cancelledRequest',
+        description:'A test augment.',
+        parameters:[],
+        task_context:'Test context.',
+    });
+    assert.equal(result,null);
+    assert.equal(requests,1);
+});

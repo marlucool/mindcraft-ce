@@ -40,3 +40,32 @@ test('code execution does not dispatch a provider request after its owning Task 
     assert.equal(requests,0);
     assert.equal(executions,0);
 });
+
+
+test('code execution runs generated code with a scoped Task cancellation check', async () => {
+    setSettings({building_tools:true,allow_insecure_coding:true});
+    let requests=0, executions=0;
+    const agent={
+        bot:{interrupt_code:false},
+        taskAgent:{cancelJob:false},
+        prompter:{
+            profile:{},
+            requestTools:()=>{
+                requests++;
+                return Promise.resolve([JSON.stringify({is_complete:true,function_body:'return "generated code ran";'}),[]]);
+            },
+        },
+        actions:{
+            runAction:async (_label, action) => {
+                executions++;
+                await action();
+                return {status:'ok',text:'action completed'};
+            },
+        },
+    };
+
+    const result=await new ExecutorCodeAgent(agent).executeTask('run a harmless code result','');
+    assert.equal(result,'generated code ran');
+    assert.equal(requests,1);
+    assert.equal(executions,1);
+});
