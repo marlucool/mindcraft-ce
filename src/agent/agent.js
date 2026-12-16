@@ -395,7 +395,13 @@ export class Agent {
                     // All user-initiated commands are ignored except this one; persist the
                     // preceding request before code generation reads the conversation.
                     await this.history.add(source, message);
-                    await this.history.save();
+                    try {
+                        await this.history.save();
+                    } catch (error) {
+                        // The request is already present in in-memory history. Storage failure
+                        // must not prevent an explicitly requested new coding action from running.
+                        console.warn('Could not persist new-action context; continuing with in-memory history:', error?.message || error);
+                    }
                     if (!commandStillCurrent()) return false;
                 }
                 if (!commandExecuted) execute_res = await executeCommand(this, message);
@@ -528,22 +534,28 @@ export class Agent {
                     }
                 }
                 else {
-                    if (settings.show_command_syntax === "full") {
-                        await this.routeResponse(source, res);
-                    }
-                    else if (settings.show_command_syntax === "shortened") {
-                        // show only "used !commandname"
-                        let pre_message = res.substring(0, res.indexOf(command_name)).trim();
-                        let chat_message = `*used ${command_name.substring(1)}*`;
-                        if (pre_message.length > 0)
-                            chat_message = `${pre_message}  ${chat_message}`;
-                        await this.routeResponse(source, chat_message);
-                    }
-                    else {
-                        // no command at all
-                        let pre_message = res.substring(0, res.indexOf(command_name)).trim();
-                        if (pre_message.trim().length > 0)
-                            await this.routeResponse(source, pre_message);
+                    try {
+                        if (settings.show_command_syntax === "full") {
+                            await this.routeResponse(source, res);
+                        }
+                        else if (settings.show_command_syntax === "shortened") {
+                            // show only "used !commandname"
+                            let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                            let chat_message = `*used ${command_name.substring(1)}*`;
+                            if (pre_message.length > 0)
+                                chat_message = `${pre_message}  ${chat_message}`;
+                            await this.routeResponse(source, chat_message);
+                        }
+                        else {
+                            // no command at all
+                            let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                            if (pre_message.trim().length > 0)
+                                await this.routeResponse(source, pre_message);
+                        }
+                    } catch (error) {
+                        // Announcement failure must not suppress an authorised command.
+                        // The interruption check below still prevents a stale command from running.
+                        console.warn('Could not announce model-selected command; continuing execution:', error?.message || error);
                     }
                 }
                 if (command_name !== '!stop') {

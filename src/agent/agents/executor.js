@@ -162,7 +162,7 @@ export class ExecutorCodeAgent {
         if (visionSettings(this.agent.prompter.profile, settings).buildingTools && code_return.status && !['ok', 'partial'].includes(code_return.status))
             return code_return;
         if (taskCancelled() || (code_return.interrupted && !code_return.timedout))
-            return 'Code execution was interrupted.';
+            return 'Code execution interrupted.'
 
         return result || code_return.message || 'Code executed.';
     }

@@ -63,28 +63,28 @@ test('augment generation treats ordinary Prompter cancellation errors as cancell
     assert.equal(requests,1);
 });
 
+  
 
-test('augment generation treats ordinary Prompter cancellation errors as cancellation', async () => {
+test('augment generation does not repeat an exhausted primary and backup provider sequence', async () => {
     setSettings({allow_insecure_coding:true});
     let requests=0;
-    const taskAgent={cancelJob:false,operationGeneration:4};
     const agent={
-        name:'CancellationTest',
+        name:'ProviderExhaustionTest',
         bot:{interrupt_code:false},
-        taskAgent,
+        taskAgent:{cancelJob:false,operationGeneration:1},
         prompter:{
             profile:{},
             code_model:{},
             chat_model:{},
             requestTools:()=>{
                 requests++;
-                return Promise.reject(new Error('Request cancelled'));
+                return Promise.reject(new AggregateError([new Error('provider unavailable')],'All provider attempts failed'));
             },
         },
     };
 
     const result=await new CodeAgent(agent).generateAugment({
-        augment_name:'cancelledRequest',
+        augment_name:'providerFailure',
         description:'A test augment.',
         parameters:[],
         task_context:'Test context.',

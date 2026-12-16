@@ -551,3 +551,76 @@ test('an interrupted legacy reply is removed before it can be persisted as assis
     assert.ok(!turns.some(turn => turn.role === 'assistant' && turn.content.includes('must not be delivered')));
     assert.equal(delivered, 0);
 });
+
+
+test('a legacy model-selected command still executes when its announcement fails', async t => {
+    const previousSyntax = settings.show_command_syntax;
+    settings.show_command_syntax = 'full';
+    t.after(() => { settings.show_command_syntax = previousSyntax; });
+    const warnings = t.mock.method(console, 'warn', () => {});
+    const agent = new Agent();
+    const history = [];
+    const remembered = [];
+    Object.assign(agent, {
+        name: 'Andy',
+        bot: Object.assign(new EventEmitter(), {
+            modes: {flushBehaviorLog: () => ''},
+            entity: {position: {x:1,y:64,z:2}},
+        }),
+        checkTaskDone: async () => {},
+        history: {
+            clearEpoch: 0,
+            add: async (role, content) => { history.push({role,content}); },
+            save: async () => {},
+            getHistory: () => history,
+        },
+        self_prompter: {
+            isActive: () => false,
+            shouldInterrupt: () => false,
+            handleUserPromptedCmd() {},
+        },
+        prompter: {profile:{},promptConvo:async () => '!rememberHere("camp")'},
+        memory_bank: {rememberPlace: (...args) => remembered.push(args)},
+        routeResponse: async () => { throw new Error('chat delivery failed'); },
+    });
+
+    await agent.handleMessage('Player', 'Remember this location.', 1);
+
+    assert.deepEqual(remembered, [['camp',1,64,2]]);
+    assert.ok(history.some(turn => turn.role === 'system' && turn.content === 'Location saved as "camp".'));
+    assert.ok(warnings.mock.calls.some(call => String(call.arguments[0]).includes('continuing execution')));
+});
+
+test('a failed transcript save does not block an explicit new-action request', async t => {
+    const previousCoding = settings.allow_insecure_coding;
+    settings.allow_insecure_coding = true;
+    t.after(() => { settings.allow_insecure_coding = previousCoding; });
+    const warnings = t.mock.method(console, 'warn', () => {});
+    const agent = new Agent();
+    const history = [];
+    let generated = 0;
+    Object.assign(agent, {
+        name: 'Andy',
+        legacyStopGeneration: 0,
+        checkTaskDone: async () => {},
+        history: {
+            clearEpoch: 0,
+            add: async (role, content) => { history.push({role,content}); },
+            save: async () => { throw new Error('disk full'); },
+            getHistory: () => history,
+        },
+        actions: {runAction: async (_label, action) => { await action(); return {status:'ok',message:'finished'}; }},
+        coder: {generateCode: async receivedHistory => {
+            assert.equal(receivedHistory, agent.history);
+            generated++;
+            return 'Generated a safe test result.';
+        }},
+        routeResponse: async () => {},
+    });
+
+    await agent.handleMessage('Player', '!newAction("Do a harmless test task")');
+
+    assert.equal(generated, 1);
+    assert.ok(history.some(turn => turn.role === 'Player' && turn.content.includes('!newAction')));
+    assert.ok(warnings.mock.calls.some(call => String(call.arguments[0]).includes('in-memory history')));
+});

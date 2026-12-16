@@ -149,7 +149,21 @@ async function startHungAgent(t, name, nodeOptions, env = {}) {
     }
     const agentProcess = mindcraft.getAgentProcess(name);
     const child = agentProcess.process;
-    t.after(() => { if (!hasExited(child)) child.kill('SIGKILL'); });
+    t.after(async () => {
+        const children = new Set([child, agentProcess.process].filter(Boolean));
+        agentProcess.stop_grace_ms = 200;
+        mindcraft.destroyAgent(name); // Cancels pending restarts and stops the current child.
+        for (const managedChild of children) {
+            if (hasExited(managedChild)) continue;
+            const exited = once(managedChild, 'exit');
+            await Promise.race([exited, sleep(1500)]);
+            if (!hasExited(managedChild)) {
+                const killed = once(managedChild, 'exit');
+                managedChild.kill('SIGKILL');
+                await Promise.race([killed, sleep(1500)]);
+            }
+        }
+    });
     return { agentProcess, child };
 }
 

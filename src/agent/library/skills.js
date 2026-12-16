@@ -1110,6 +1110,11 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         log(bot, `Unknown placeOn value "${placeOn}". Defaulting to bottom.`);
     }
     dirs.push(...Object.values(dir_map).filter(d => !dirs.includes(d)));
+    // Stair half is determined by the vertical click position on a horizontal face.
+    // A top/bottom face click cannot reliably produce the requested half.
+    if (blockType.endsWith('_stairs') && desiredProperties?.half) {
+        dirs = dirs.filter(d => d.y === 0);
+    }
     if (item_name.endsWith('torch')) dirs = dirs.filter(d => d.y !== 1);
 
     // Prefer a plain support block; clicking an interactive block uses it unless the bot sneaks.
@@ -1174,24 +1179,26 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         }
         else {
             await bot.equip(block_item, 'hand');
-            if (blockType.endsWith('_stairs') && desiredProperties?.facing) {
-                // Minecraft yaw 0 faces south; π faces north.
+            if (blockType.endsWith('_stairs') && (desiredProperties?.facing || desiredProperties?.half)) {
+                // Mineflayer 4.39.0 lookAt convention: 0 faces north; PI faces south.
                 const yawByFacing = {
-                    north: Math.PI,
+                    north: 0,
                     east: -Math.PI / 2,
-                    south: 0,
+                    south: Math.PI,
                     west: Math.PI / 2,
                 };
-                const yaw = yawByFacing[desiredProperties.facing];
+                const yaw = desiredProperties.facing ? yawByFacing[desiredProperties.facing] : undefined;
                 const placeWithOptions = bot._placeBlockWithOptions || bot._genericPlace;
-                if (yaw === undefined || typeof placeWithOptions !== 'function') {
-                    throw new Error('Directional stair placement is unavailable on this Mineflayer bot.');
+                if ((desiredProperties.facing && yaw === undefined) || typeof placeWithOptions !== 'function') {
+                    throw new Error('Stateful stair placement is unavailable on this Mineflayer bot.');
                 }
 
-                // Set the requested facing first. The generic placement helper must not
-                // turn toward the support block afterwards, or the stair faces the wrong way.
-                await bot.look(yaw, 0, false);
-                assertActionOwner(bot);
+                // Facing is explicit only when supplied. For half-only requests, Mineflayer
+                // must look at the half-offset point on the selected horizontal support face.
+                if (desiredProperties.facing) {
+                    await bot.look(yaw, 0, false);
+                    assertActionOwner(bot);
+                }
                 const wasSneaking = Boolean(bot.getControlState?.('sneak'));
                 const sneakForSupport = !wasSneaking && mc.actsWhenClicked(buildOffBlock.name);
                 let sneakRestored = false;
@@ -1213,7 +1220,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
                         assertActionOwner(bot);
                     }
                     await placeWithOptions.call(bot, buildOffBlock, faceVec, {
-                        forceLook: 'ignore',
+                        forceLook: desiredProperties.facing ? 'ignore' : true,
                         half: desiredProperties.half,
                     });
                     reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);

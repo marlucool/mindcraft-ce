@@ -70,6 +70,12 @@ export class CodeAgent {
             taskAgent.operationGeneration !== taskGeneration
         ));
 
+        const isCancellationError = error => Boolean(error && (
+            error.name === 'AbortError' || error.code === 'ABORT_ERR' || error.code === 'cancelled' ||
+            /request cancelled|operation cancelled/i.test(error.message || '') ||
+            (error instanceof AggregateError && [...error.errors].some(isCancellationError))
+        ));
+
         for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
             if (isCancelled()) {
                 log.info('Interrupted.');
@@ -97,12 +103,15 @@ export class CodeAgent {
                 }
                 response = this._parseResponse(generation);
             } catch (error) {
-                if (isCancelled() || error?.code === 'cancelled' || error?.name === 'AbortError' ||
-                    /request cancelled|operation cancelled/i.test(error?.message || '')) {
+                if (isCancelled() || isCancellationError(error)) {
                     log.info('Generation cancelled.');
                     return null;
                 }
                 log.error(`LLM call failed (attempt ${attempt}):`, error.message);
+                // requestTools already exhausted its bounded provider/backup attempts.
+                // Retrying it here multiplies provider dispatches; only invalid generated
+                // output should consume another augment-correction attempt.
+                if (error instanceof AggregateError) return null;
                 continue;
             }
 
