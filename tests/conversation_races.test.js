@@ -99,7 +99,8 @@ test('a busy status message schedules a replacement response when the current ac
     idle = true;
     // TaskAgent completion does not guarantee a Mineflayer idle event.
     await new Promise(resolve => setTimeout(resolve, 350));
-    assert.ok(convo.inMessageTimer, 'the deferred message receives a new response timer');
+    assert.equal(convo.inMessageTimer, null, 'the response timer is cleared after dispatch');
+    assert.equal(convo.deferredIdleTimer, null, 'the deferred idle timer is cleared after dispatch');
     assert.deepEqual(responses, [{
         sender: 'OtherBot',
         message: '(FROM OTHER BOT)!collectBlocks'
