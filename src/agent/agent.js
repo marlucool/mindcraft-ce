@@ -477,27 +477,12 @@ export class Agent {
                 if (checkInterrupt()) break;
                 this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command_name));
 
-                if (settings.show_command_syntax === "full") {
-                    await this.routeResponse(source, res);
-                }
-                else if (settings.show_command_syntax === "shortened") {
-                    // show only "used !commandname"
-                    let pre_message = res.substring(0, res.indexOf(command_name)).trim();
-                    let chat_message = `*used ${command_name.substring(1)}*`;
-                    if (pre_message.length > 0)
-                        chat_message = `${pre_message}  ${chat_message}`;
-                    await this.routeResponse(source, chat_message);
-                }
-                else {
-                    // no command at all
-                    let pre_message = res.substring(0, res.indexOf(command_name)).trim();
-                    if (pre_message.trim().length > 0)
-                        await this.routeResponse(source, pre_message);
-                }
-
-                // A stop/clear can complete while outbound translation or chat delivery is
-                // pending. Re-authorize the model-selected action immediately before dispatch.
+                // A stop is an operational safety command. Dispatch it before any
+                // optional announcement/translation so chat delivery cannot delay or
+                // prevent cancellation. Other model-selected commands retain their
+                // existing announce-before-execute behaviour.
                 if (checkInterrupt()) break;
+                let execute_res;
                 if (command_name === '!stop') {
                     if (this.actions?.owner !== stopOwner) {
                         console.warn('Ignoring stale model-selected !stop because a replacement action now owns ActionRuntime.');
@@ -505,8 +490,48 @@ export class Agent {
                     }
                     // Stop this command chain as well as any legacy turn awaiting a reply.
                     this.legacyStopGeneration++;
+                    execute_res = await executeCommand(this, res);
+                    try {
+                        if (settings.show_command_syntax === "full") {
+                            await this.routeResponse(source, res);
+                        }
+                        else if (settings.show_command_syntax === "shortened") {
+                            let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                            let chat_message = `*used ${command_name.substring(1)}*`;
+                            if (pre_message.length > 0)
+                                chat_message = `${pre_message}  ${chat_message}`;
+                            await this.routeResponse(source, chat_message);
+                        }
+                        else {
+                            const pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                            if (pre_message.length > 0)
+                                await this.routeResponse(source, pre_message);
+                        }
+                    } catch (error) {
+                        console.warn('Stop was dispatched but its optional announcement failed:', error?.message || error);
+                    }
                 }
-                let execute_res = await executeCommand(this, res);
+                else {
+                    if (settings.show_command_syntax === "full") {
+                        await this.routeResponse(source, res);
+                    }
+                    else if (settings.show_command_syntax === "shortened") {
+                        // show only "used !commandname"
+                        let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                        let chat_message = `*used ${command_name.substring(1)}*`;
+                        if (pre_message.length > 0)
+                            chat_message = `${pre_message}  ${chat_message}`;
+                        await this.routeResponse(source, chat_message);
+                    }
+                    else {
+                        // no command at all
+                        let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                        if (pre_message.trim().length > 0)
+                            await this.routeResponse(source, pre_message);
+                    }
+                }
+                if (command_name !== '!stop')
+                    execute_res = await executeCommand(this, res);
 
                 console.log('Agent executed:', command_name, 'and got:', execute_res);
                 used_command = true;
