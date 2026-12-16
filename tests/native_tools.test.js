@@ -360,7 +360,8 @@ test('new brain request after stop waits for the cancelled task rather than inje
     await active;
 });
 
-test('task cancellation terminates augment generation instead of retrying',async()=>{
+test('task cancellation terminates augment generation instead of retrying',async t=>{
+    t.after(()=>setSettings({allow_insecure_coding:false}));
     setSettings({allow_insecure_coding:true});
     let requests=0;
     const agent={bot:{interrupt_code:false},taskAgent:{cancelJob:false},prompter:{
@@ -371,5 +372,4 @@ test('task cancellation terminates augment generation instead of retrying',async
     const result=await code.generateAugment({augment_name:'cancelledAugment',description:'test',parameters:[],task_context:'test'});
     assert.equal(result,null);
     assert.equal(requests,1);
-    setSettings({allow_insecure_coding:false});
 });
