@@ -62,8 +62,10 @@ export class CodeAgent {
         const { augment_name, description, parameters, task_context } = spec;
         log.info(`Generating augment: ${augment_name}`);
 
+        const isCancelled = () => this.agent.bot.interrupt_code || this.agent.taskAgent?.cancelJob === true;
+
         for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
-            if (this.agent.bot.interrupt_code) {
+            if (isCancelled()) {
                 log.info('Interrupted.');
                 return null;
             }
@@ -77,6 +79,10 @@ export class CodeAgent {
                 const [generation] = await this.agent.prompter.requestTools(
                     messages.slice(1), messages[0].content, [], codeAgentResponseFormat, model, 'coding', {cancelRole: 'task'}
                 );
+                if (isCancelled()) {
+                    log.info('Generation cancelled.');
+                    return null;
+                }
                 response = this._parseResponse(generation);
             } catch (error) {
                 if (error?.code === 'cancelled' || error?.name === 'AbortError') {
@@ -97,6 +103,10 @@ export class CodeAgent {
             );
 
             try {
+                if (isCancelled()) {
+                    log.info('Generation cancelled before augment registration.');
+                    return null;
+                }
                 const tool = await this._saveAndRegister(augment_name, source);
                 log.info(`Generated augment: ${augment_name}`);
                 return tool;
