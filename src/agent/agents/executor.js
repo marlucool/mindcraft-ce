@@ -20,6 +20,11 @@ export class ExecutorCodeAgent {
         log.info(`Task: ${task}`);
 
         let lastError = null;
+        const isCancelled = error => Boolean(error && (
+            error.name === 'AbortError' || error.code === 'ABORT_ERR' || error.code === 'cancelled' ||
+            /request cancelled|operation cancelled/i.test(error.message || '') ||
+            (error instanceof AggregateError && [...error.errors].some(isCancelled))
+        ));
 
         for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
             if (this.agent.bot.interrupt_code) {
@@ -40,11 +45,17 @@ export class ExecutorCodeAgent {
                 if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
                 response = this._parseResponse(generation);
             } catch (error) {
-                if (this.agent.bot.interrupt_code || error?.name === 'AbortError' || error?.code === 'ABORT_ERR') {
+                if (this.agent.bot.interrupt_code || isCancelled(error)) {
                     log.info('Code generation interrupted; not retrying.');
                     return 'Code execution interrupted.';
                 }
                 log.error(`LLM call failed (attempt ${attempt}):`, error.message);
+                // requestTools already exhausts its bounded primary/backup attempts.
+                // Restarting it here multiplies provider dispatches without improving
+                // the code-correction attempt, so surface provider exhaustion directly.
+                if (error instanceof AggregateError) {
+                    return `Code generation failed: ${error.message}`;
+                }
                 lastError = `LLM call failed: ${error.message}`;
                 continue;
             }
