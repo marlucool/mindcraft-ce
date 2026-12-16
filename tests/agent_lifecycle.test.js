@@ -340,6 +340,82 @@ test('a model-selected !stop does not cancel a replacement action started during
     assert.equal(agent.actions.owner, replacementOwner);
 });
 
+test('a legacy model-selected command is not dispatched after a stop during its announcement', async () => {
+    const agent = new Agent();
+    const historyAdds = [];
+    let releaseAnnouncement;
+    let announcementStarted;
+    const announcementStartedPromise = new Promise(resolve => { announcementStarted = resolve; });
+    const pendingAnnouncement = new Promise(resolve => { releaseAnnouncement = resolve; });
+    Object.assign(agent, {
+        name: 'Andy',
+        bot: Object.assign(new EventEmitter(), { modes: { flushBehaviorLog: () => '' } }),
+        checkTaskDone: async () => {},
+        legacyStopGeneration: 0,
+        blocked_actions: [],
+        history: {
+            clearEpoch: 0,
+            add: async (role, content) => { historyAdds.push({role, content}); },
+            save: async () => {},
+            getHistory: () => []
+        },
+        self_prompter: {
+            isActive: () => false,
+            shouldInterrupt: () => false,
+            handleUserPromptedCmd() {}
+        },
+        prompter: { profile: {}, promptConvo: async () => '!help' },
+        routeResponse: async () => {
+            announcementStarted();
+            await pendingAnnouncement;
+        }
+    });
+
+    const pending = agent.handleMessage('Player', 'Show help.', 1);
+    await announcementStartedPromise;
+    agent.legacyStopGeneration++;
+    releaseAnnouncement();
+    await pending;
+
+    assert.ok(!historyAdds.some(entry =>
+        entry.role === 'system' && String(entry.content).includes('*COMMAND DOCS')
+    ), 'the interrupted command must not execute after its announcement');
+});
+
+test('a direct new-action request is discarded if history is cleared during its announcement', async () => {
+    const agent = new Agent();
+    const historyAdds = [];
+    let releaseAnnouncement;
+    let announcementStarted;
+    const announcementStartedPromise = new Promise(resolve => { announcementStarted = resolve; });
+    const pendingAnnouncement = new Promise(resolve => { releaseAnnouncement = resolve; });
+    Object.assign(agent, {
+        name: 'Andy',
+        bot: new EventEmitter(),
+        checkTaskDone: async () => {},
+        legacyStopGeneration: 0,
+        history: {
+            clearEpoch: 1,
+            add: async (...args) => { historyAdds.push(args); },
+            save: async () => {},
+            getHistory: () => []
+        },
+        routeResponse: async () => {
+            announcementStarted();
+            await pendingAnnouncement;
+        }
+    });
+
+    const pending = agent.handleMessage('Player', '!newAction');
+    await announcementStartedPromise;
+    agent.history.clearEpoch++;
+    releaseAnnouncement();
+    const result = await pending;
+
+    assert.equal(result, false, 'the pre-clear new-action request must be rejected');
+    assert.deepEqual(historyAdds, [], 'pre-clear input must not be written into the replacement history');
+});
+
 test('a model-selected !stop runs even when the transcript cannot be saved', async t => {
     const agent = new Agent();
     let stopCalls = 0;

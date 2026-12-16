@@ -75,7 +75,7 @@ export class CodeAgent {
                 const messages = await this._buildMessages(spec);
                 const model = this.agent.prompter.code_model || this.agent.prompter.chat_model;
                 const [generation] = await this.agent.prompter.requestTools(
-                    messages.slice(1), messages[0].content, [], codeAgentResponseFormat, model
+                    messages.slice(1), messages[0].content, [], codeAgentResponseFormat, model, 'coding'
                 );
                 response = this._parseResponse(generation);
             } catch (error) {

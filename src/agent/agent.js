@@ -362,9 +362,18 @@ export class Agent {
                 // stop/restart/clear superseded it while its chat announcement was pending.
                 const commandSystemGeneration = this.agentSystem?.generation;
                 const commandLegacyGeneration = this.legacyStopGeneration;
-                const commandStillCurrent = () => this.agentSystem
-                    ? this.agentSystem.generation === commandSystemGeneration
-                    : this.legacyStopGeneration === commandLegacyGeneration;
+                const commandHistoryEpoch = this.history?.clearEpoch;
+                const commandStillCurrent = () => {
+                    const generationCurrent = this.agentSystem
+                        ? this.agentSystem.generation === commandSystemGeneration
+                        : this.legacyStopGeneration === commandLegacyGeneration;
+                    // A legacy model-selected !clearChat does not advance the stop
+                    // generation. Do not let a delayed !newAction write its pre-clear
+                    // input into the replacement conversation after its announcement.
+                    const historyCurrent = user_command_name !== '!newAction' ||
+                        this.history?.clearEpoch === commandHistoryEpoch;
+                    return generationCurrent && historyCurrent;
+                };
                 let execute_res;
                 let commandExecuted = false;
                 // Commit !clearChat before awaiting chat output: a concurrent !stop must not cancel the clear.
