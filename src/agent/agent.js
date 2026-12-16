@@ -433,7 +433,8 @@ export class Agent {
         }
         // A conversation may end while behavior-log compaction is awaiting the model.
         // Recheck the lifecycle boundary before recording the drained inbound message.
-        if (externalInputGuard && !externalInputGuard()) return false;
+        if (this.history?.clearEpoch !== historyClearEpoch ||
+            (externalInputGuard && !externalInputGuard())) return false;
 
         // Handle other user messages
         await this.history.add(source, message);
