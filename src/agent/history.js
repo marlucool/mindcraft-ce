@@ -98,19 +98,32 @@ export class History {
                 const nextMemory = await this.summarizeMemories(chunk);
                 // A clear or replacement while the model was running invalidates this
                 // snapshot. Never let a stale summary repopulate cleared conversation state.
-                if (this.clearEpoch !== clearEpoch || this.turns !== sourceTurns) {
-                    console.warn('Discarding stale history compaction after history was cleared or replaced.');
+                // A turn can be removed in-place while the summary model is pending
+                // (for example, when a legacy reply is rolled back). Array identity and
+                // clearEpoch alone do not detect that mutation. Never archive or commit
+                // a snapshot unless every captured turn is still present.
+                const capturedTurns = new Set(chunk);
+                const snapshotIsCurrent = () => this.clearEpoch === clearEpoch
+                    && this.turns === sourceTurns
+                    && chunk.every(turn => this.turns.includes(turn));
+                if (!snapshotIsCurrent()) {
+                    console.warn('Discarding stale history compaction after captured turns changed.');
                     return false;
                 }
                 // Archive source turns before committing the summary/removal. An archive
                 // failure must leave the old memory and active turns intact.
                 await this.appendFullHistory(chunk);
-                if (this.clearEpoch !== clearEpoch || this.turns !== sourceTurns) {
+                if (!snapshotIsCurrent()) {
                     console.warn('Discarding stale history compaction after history changed during archiving.');
                     return false;
                 }
                 this.memory = nextMemory;
-                this.turns.splice(0, chunk.length);
+                // Remove only the exact objects captured by this compaction. Do not use
+                // a positional splice: newer turns may have shifted after a rollback.
+                for (const turn of capturedTurns) {
+                    const index = this.turns.indexOf(turn);
+                    if (index >= 0) this.turns.splice(index, 1);
+                }
                 this.compactionFailures = 0;
                 this.compactionRetryAt = 0;
                 return true;
