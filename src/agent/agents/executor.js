@@ -32,12 +32,18 @@ export class ExecutorCodeAgent {
             let response;
             try {
                 const messages = await this._buildMessages(task, context, lastError);
+                if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
                 const model = this.agent.prompter.code_model || this.agent.prompter.chat_model;
                 const [generation] = await this.agent.prompter.requestTools(
                     messages.slice(1), messages[0].content, [], executorCodeAgentResponseFormat, model
                 );
+                if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
                 response = this._parseResponse(generation);
             } catch (error) {
+                if (this.agent.bot.interrupt_code || error?.name === 'AbortError' || error?.code === 'ABORT_ERR') {
+                    log.info('Code generation interrupted; not retrying.');
+                    return 'Code execution interrupted.';
+                }
                 log.error(`LLM call failed (attempt ${attempt}):`, error.message);
                 lastError = `LLM call failed: ${error.message}`;
                 continue;
@@ -48,6 +54,8 @@ export class ExecutorCodeAgent {
                 lastError = response?.error_analysis || 'Code generation incomplete';
                 continue;
             }
+
+            if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
 
             try {
                 const result = await this._executeCode(response.function_body);
@@ -100,6 +108,7 @@ export class ExecutorCodeAgent {
 
     async _executeCode(functionBody) {
         if (!settings.allow_insecure_coding) throw new Error('Code execution is disabled');
+        if (this.agent.bot.interrupt_code) return 'Code execution interrupted.';
         const agent = this.agent;
         const bot = agent.bot;
 
