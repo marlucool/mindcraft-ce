@@ -310,6 +310,48 @@ test('starting a new goal while the previous loop is unwinding starts the new lo
     await finalStop;
 });
 
+test('a replacement goal survives while the previous stop awaits action cancellation', async t => {
+    t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'warn', () => {});
+
+    const firstTurn = deferred();
+    const stopAction = deferred();
+    const secondTurn = deferred();
+    const prompts = [];
+    const agent = createAgent({
+        actions: { stop: () => stopAction.promise },
+        handleMessage: async (_source, message) => {
+            prompts.push(message);
+            if (prompts.length === 1) {
+                await firstTurn.promise;
+                return false;
+            }
+            await secondTurn.promise;
+            return false;
+        },
+    });
+    const prompter = new SelfPrompter(agent);
+    prompter.start('first goal');
+    await Promise.resolve();
+
+    const stopping = prompter.stop();
+    prompter.start('replacement goal');
+    stopAction.resolve();
+    await stopping;
+
+    firstTurn.resolve();
+    for (let i = 0; i < 10 && prompts.length < 2; i++) {
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], /replacement goal/);
+    assert.equal(prompter.isActive(), true);
+
+    const finalStop = prompter.stop(false);
+    secondTurn.resolve();
+    await finalStop;
+});
+
 test('startLoop resets loop_active and interrupt if handleMessage rejects', async t => {
     t.mock.method(console, 'log', () => {});
 
