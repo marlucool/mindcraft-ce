@@ -530,8 +530,13 @@ export class Agent {
                             await this.routeResponse(source, pre_message);
                     }
                 }
-                if (command_name !== '!stop')
+                if (command_name !== '!stop') {
+                    // A player stop or other interruption may arrive while the command
+                    // announcement is being translated or delivered. Revalidate authority
+                    // immediately before starting the world action.
+                    if (checkInterrupt()) break;
                     execute_res = await executeCommand(this, res);
+                }
 
                 console.log('Agent executed:', command_name, 'and got:', execute_res);
                 used_command = true;

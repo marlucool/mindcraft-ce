@@ -288,10 +288,10 @@ test('a model-selected !stop does not cancel a replacement action started during
     const agent = new Agent();
     const oldOwner = { id: 1 };
     const replacementOwner = { id: 2 };
-    let releaseAnnouncement;
-    let announceStarted;
-    const announcementStarted = new Promise(resolve => { announceStarted = resolve; });
-    const announcement = new Promise(resolve => { releaseAnnouncement = resolve; });
+    let releaseHistoryAdd;
+    let historyAddStarted;
+    const historyAddStartedPromise = new Promise(resolve => { historyAddStarted = resolve; });
+    const pendingHistoryAdd = new Promise(resolve => { releaseHistoryAdd = resolve; });
     let stopCalls = 0;
     const previousSyntax = settings.show_command_syntax;
     settings.show_command_syntax = 'full';
@@ -312,19 +312,28 @@ test('a model-selected !stop does not cancel a replacement action started during
             shouldInterrupt: () => false,
             handleUserPromptedCmd() {}
         },
-        history: { add: async () => {}, save: async () => {}, getHistory: () => [] },
-        prompter: { promptConvo: async () => '!stop' },
-        routeResponse: async () => {
-            announceStarted();
-            await announcement;
+        history: {
+            add: async (_role, _content, options) => {
+                // The first add records the inbound message. Hold the second add,
+                // which records the model-selected stop, so ownership can change
+                // before the stop is dispatched.
+                if (options?.compact === false) {
+                    historyAddStarted();
+                    await pendingHistoryAdd;
+                }
+            },
+            save: async () => {},
+            getHistory: () => []
         },
+        prompter: { promptConvo: async () => '!stop' },
+        routeResponse: async () => {},
         clearBotLogs() {},
     });
 
     const pending = agent.handleMessage('Player', 'Please stop.', 1);
-    await announcementStarted;
+    await historyAddStartedPromise;
     agent.actions.owner = replacementOwner;
-    releaseAnnouncement();
+    releaseHistoryAdd();
     await pending;
 
     assert.equal(stopCalls, 0, 'the delayed stop must not cancel the replacement action');
