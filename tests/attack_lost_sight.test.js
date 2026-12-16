@@ -7,14 +7,13 @@ import { createRequire } from 'node:module';
 import Vec3 from 'vec3';
 import { attackEntity } from '../src/agent/library/skills.js';
 import { setWorldQueries } from '../src/agent/library/world_queries.js';
-import settings from '../settings.js';
 
 const require = createRequire(import.meta.url);
 
 // A bot whose fight is played by `onAttack`, called with the mob once the combat plugin is told to attack.
 function fightingBot(target, onAttack) {
     const bot = {
-        registry: require('prismarine-registry')(settings.minecraft_version),
+        registry: require('prismarine-registry')('1.21.11'),
         username: 'andy', output: '', interrupt_code: false,
         entity: { id: 0, position: new Vec3(0, 64, 0) },
         entities: { [target.id]: target },

@@ -88,7 +88,7 @@ test('Andy strips leading prefilled reasoning even when a full <think>...</think
     assert.equal(visionReply, 'An oak tree.');
 });
 
-test('Andy retries when leading prefilled reasoning is followed by an unclosed <think> tag', async t => {
+test('Andy preserves a visible answer before an unfinished reasoning block', async t => {
     const provider = new Andy('auto', 'https://andy.example.test');
     let calls = 0;
     t.mock.method(provider, 'send', () => {
@@ -98,28 +98,27 @@ test('Andy retries when leading prefilled reasoning is followed by an unclosed <
         });
     });
     t.mock.method(console, 'log', () => {});
-    t.mock.method(console, 'warn', () => {});
 
     const reply = await provider.sendRequest([{ role: 'user', content: 'hi' }], 'system');
-    assert.equal(calls, 5);
-    assert.equal(reply, 'I thought too hard, sorry, try again.');
+    assert.equal(calls, 1);
+    assert.equal(reply, 'Hi!');
 });
-
-test('Andy vision rejects an unfinished or reasoning-only description', async t => {
+test('Andy vision keeps a visible description and rejects reasoning-only output', async t => {
     const provider = new Andy('auto', 'https://andy.example.test');
     const replies = ['An oak tree. <think>unfinished', '<think>reasoning only</think>'];
     t.mock.method(provider, 'send', async () => ({
         choices: [{ message: { content: replies.shift() } }],
     }));
 
-    for (let attempt = 0; attempt < 2; attempt++) {
-        await assert.rejects(
-            provider.sendVisionRequest([], 'describe view', Buffer.from('fake-jpeg')),
-            /no complete description/
-        );
-    }
+    assert.equal(
+        await provider.sendVisionRequest([], 'describe view', Buffer.from('fake-jpeg')),
+        'An oak tree.'
+    );
+    await assert.rejects(
+        provider.sendVisionRequest([], 'describe view', Buffer.from('fake-jpeg')),
+        /no usable answer outside its reasoning trace/
+    );
 });
-
 test('Andy discards a reply that resolves after cancellation', async t => {
     const provider = new Andy('auto', 'https://andy.example.test');
     const text = new AbortController();
@@ -138,7 +137,7 @@ test('Andy discards a reply that resolves after cancellation', async t => {
     );
 });
 
-test('Andy returns the fallback message instead of raw thoughts after five unclosed <think> attempts', async t => {
+test('Andy rejects five reasoning-only attempts instead of returning raw thoughts', async t => {
     const provider = new Andy('auto', 'https://andy.example.test');
     let calls = 0;
     t.mock.method(provider, 'send', () => {
@@ -150,14 +149,16 @@ test('Andy returns the fallback message instead of raw thoughts after five unclo
     t.mock.method(console, 'log', () => {});
     t.mock.method(console, 'warn', () => {});
 
-    const reply = await provider.sendRequest([{ role: 'user', content: 'hi' }], 'system');
+    await assert.rejects(
+        provider.sendRequest([{ role: 'user', content: 'hi' }], 'system'),
+        /no usable answer outside its reasoning trace/
+    );
     assert.equal(calls, 5);
-    assert.equal(reply, 'I thought too hard, sorry, try again.');
 });
-
 test('Andy sendRequest retries rejections with undefined, null, or primitive errors without throwing TypeError', async t => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
     const provider = new Andy('auto', 'https://andy.example.test');
+    const retryDelays = [];
+    t.mock.method(provider, 'wait', async delay => { retryDelays.push(delay); });
     const rejections = [undefined, null, 'boom'];
     let calls = 0;
     t.mock.method(provider, 'send', () => {
@@ -171,15 +172,9 @@ test('Andy sendRequest retries rejections with undefined, null, or primitive err
     });
     t.mock.method(console, 'log', () => {});
 
-    const pending = provider.sendRequest([{ role: 'user', content: 'hi' }], 'system');
-    for (const delay of [1000, 2000, 4000]) {
-        await Promise.resolve();
-        await Promise.resolve();
-        t.mock.timers.tick(delay);
-    }
-
-    const reply = await pending;
+    const reply = await provider.sendRequest([{ role: 'user', content: 'hi' }], 'system');
     assert.equal(calls, 4);
+    assert.deepEqual(retryDelays, [1000, 2000, 4000]);
     assert.equal(reply, 'Recovered reply');
 });
 

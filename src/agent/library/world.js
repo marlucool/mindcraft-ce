@@ -341,11 +341,10 @@ export function getNearbyPlayers(bot, maxDistance) {
 
 // Helper function to get villager profession from metadata
 export function getVillagerProfession(entity) {
-    // Villager profession mapping based on metadata
     const professions = {
         0: 'Unemployed',
         1: 'Armorer',
-        2: 'Butcher', 
+        2: 'Butcher',
         3: 'Cartographer',
         4: 'Cleric',
         5: 'Farmer',
@@ -359,35 +358,22 @@ export function getVillagerProfession(entity) {
         13: 'Toolsmith',
         14: 'Weaponsmith'
     };
-    
-    // The job and level are kept together, in entry 18 of the metadata up to Minecraft 1.21 and in 19
-    // from 26.1, which added an entry before it. So look for the entry shaped like villager data.
-    const villagerData = Object.values(entity.metadata || {})
+    const metadata = entity?.metadata;
+    if (!metadata || typeof metadata !== 'object' || metadata[16] === true) return 'Unknown';
+
+    // Profession and level travel together in a villager-data metadata value.
+    // Other numeric metadata (including the head-shake timer) is not a profession ID.
+    const villagerData = Object.values(metadata)
         .find(value => value && typeof value === 'object' && value.villagerProfession !== undefined);
-    if (entity.metadata && (villagerData || entity.metadata[18])) {
-        // Check if metadata holds an object with villagerProfession property
-        if (villagerData) {
-            const professionId = villagerData.villagerProfession;
-            const level = villagerData.level || 1;
-            const professionName = professions[professionId] || 'Unknown';
-            return `${professionName} L${level}`;
-        }
-        // Fallback for direct profession ID
-        else if (typeof entity.metadata[18] === 'number') {
-            const professionId = entity.metadata[18];
-            return professions[professionId] || 'Unknown';
-        }
+    if (villagerData) {
+        const professionName = professions[villagerData.villagerProfession] || 'Unknown';
+        const level = Number.isInteger(villagerData.level) && villagerData.level > 0 ? villagerData.level : 1;
+        return `${professionName} L${level}`;
     }
-    
-    // If we can't determine profession but it's an adult villager
-    if (entity.metadata && entity.metadata[16] !== true) { // Not a baby
-        return 'Adult';
-    }
-    
-    return 'Unknown';
+
+    // An adult villager without a profession entry has no assigned job.
+    return 'Unemployed L1';
 }
-
-
 export function getInventoryCounts(bot) {
     /**
      * Get an object representing the bot's inventory.

@@ -6,7 +6,7 @@ import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
-import { initBot } from '../src/utils/mcdata.js';
+import { initializeMinecraftData } from '../src/utils/mcdata.js';
 import { putInChest, takeFromChest, viewChest } from '../src/agent/library/skills.js';
 
 const VERSION = '1.21.11';
@@ -14,10 +14,7 @@ const registry = minecraftData(VERSION);
 
 before(() => {
     setSettings({ ...rootSettings, minecraft_version: VERSION, host: '127.0.0.1', port: 1, auth: 'offline' });
-    const loader = initBot('ChestValidationTest');
-    loader.on('error', () => {});
-    loader.emit('login');
-    loader.end();
+    initializeMinecraftData(VERSION);
 });
 
 function fakeBot({ cheat = true, container = null } = {}) {

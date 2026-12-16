@@ -942,10 +942,15 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
 }
 
 
-const placementMatches = (actual, expected) => actual === expected ||
-    (actual === 'grass_block' && expected === 'dirt') ||
-    (actual === 'wall_torch' && expected === 'torch') ||
-    (actual === 'redstone_wall_torch' && expected === 'redstone_torch');
+export function placementMatches(actual, expected) {
+    if (actual === expected) return true;
+    if (actual === 'grass_block' && expected === 'dirt') return true;
+    if (actual === 'wall_torch' && expected === 'torch') return true;
+    // Wall-mounted blocks commonly use a distinct block ID while retaining the
+    // inventory item name (oak_wall_sign -> oak_sign, soul_wall_torch -> soul_torch).
+    return typeof actual === 'string' && actual.includes('_wall_') &&
+        actual.replace('_wall_', '_') === expected;
+}
 
 export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dontCheat=false) {
     assertActionOwner(bot);

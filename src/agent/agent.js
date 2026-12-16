@@ -438,7 +438,13 @@ export class Agent {
 
         // Handle other user messages
         await this.history.add(source, message);
-        await this.history.save();
+        try {
+            await this.history.save();
+        } catch (error) {
+            // Persistence is best-effort here: a disk failure must not prevent the model
+            // from processing an operational request such as !stop.
+            console.warn('Conversation transcript could not be saved; continuing with in-memory history:', error?.message || error);
+        }
         if (checkInterrupt()) return false;
 
         if (!self_prompt && this.self_prompter.isActive()) // message is from user during self-prompting
