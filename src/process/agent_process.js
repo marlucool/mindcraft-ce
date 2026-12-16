@@ -14,6 +14,12 @@ export function shouldRestartAgent(code, signal) {
     return code === 1;
 }
 
+// Preserve the current process's memory choice after watchdog termination. Other
+// unexpected exits retain the existing recovery policy of loading saved memory.
+export function getAgentRestartLoadMemory(watchdogRestartRequested, currentLoadMemory) {
+    return watchdogRestartRequested ? Boolean(currentLoadMemory) : true;
+}
+
 export function getAgentRestartDelay(attempt) {
     if (!Number.isInteger(attempt) || attempt < 1) {
         throw new RangeError('Restart attempt must be a positive integer.');
@@ -32,9 +38,12 @@ export class AgentProcess {
         this.stop_grace_ms = 5000;
         this.stopping = false;
         this.pendingRestart = false;
+        this.currentLoadMemory = false;
+        this.watchdogRestartRequested = false;
     }
 
     start(load_memory=false, init_message=null, count_id=0) {
+        this.currentLoadMemory = Boolean(load_memory);
         if (this.restartTimer) {
             clearTimeout(this.restartTimer);
             this.restartTimer = null;
@@ -80,7 +89,8 @@ export class AgentProcess {
             // An explicit restart waits for the old child to exit, then starts exactly once.
             if (this.pendingRestart) {
                 this.pendingRestart = false;
-                this.start(true, 'Agent process restarted.', count_id);
+                this.watchdogRestartRequested = false;
+                this.start(restartLoadMemory, 'Agent process restarted.', count_id);
                 return;
             }
 
@@ -107,6 +117,11 @@ export class AgentProcess {
                 return;
             }
 
+            const restartLoadMemory = getAgentRestartLoadMemory(
+                this.watchdogRestartRequested,
+                this.currentLoadMemory
+            );
+            this.watchdogRestartRequested = false;
             const delay = getAgentRestartDelay(this.restartAttempts);
             console.warn(
                 `Agent ${this.name} exited unexpectedly; restart ${this.restartAttempts}/`

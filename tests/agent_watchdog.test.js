@@ -35,8 +35,9 @@ function watched(t, name, { delayMs = 20 } = {}) {
 }
 
 test('a hung agent that stays away is killed', async t => {
-    const { child } = watched(t, 'hung_agent');
+    const { agentProcess, child } = watched(t, 'hung_agent');
     await sleep(60);
+    assert.equal(agentProcess.watchdogRestartRequested, true);
     assert.deepEqual(child.signals, ['SIGKILL']);
 });
 

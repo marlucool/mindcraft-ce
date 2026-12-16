@@ -58,6 +58,10 @@ export function startAgentWatchdog(agentName, options = {}) {
             || child.signalCode != null) return;
 
         console.warn(`Agent ${agentName} did not reconnect to MindServer within ${delayMs}ms; terminating the hung process.`);
+        // The process manager uses this marker to preserve the current child's
+        // memory-loading choice on this watchdog restart. Other crash restarts
+        // retain their existing automatic memory recovery policy.
+        currentProcess.watchdogRestartRequested = true;
         child.kill?.('SIGKILL');
     }, delayMs);
     timer.unref?.();
