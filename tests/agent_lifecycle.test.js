@@ -419,6 +419,48 @@ test('a direct new-action request is discarded if history is cleared during its 
     assert.deepEqual(historyAdds, [], 'pre-clear input must not be written into the replacement history');
 });
 
+test('a model-selected stop dispatches before its announcement finishes', async t => {
+    const agent = new Agent();
+    let stopCalls = 0;
+    let releaseAnnouncement;
+    let announcementStarted;
+    const announcementStartedPromise = new Promise(resolve => { announcementStarted = resolve; });
+    const pendingAnnouncement = new Promise(resolve => { releaseAnnouncement = resolve; });
+    const previousSyntax = settings.show_command_syntax;
+    settings.show_command_syntax = 'full';
+    t.after(() => { settings.show_command_syntax = previousSyntax; });
+
+    Object.assign(agent, {
+        name: 'Andy',
+        bot: Object.assign(new EventEmitter(), { modes: { flushBehaviorLog: () => '' } }),
+        checkTaskDone: async () => {},
+        legacyStopGeneration: 0,
+        actions: {
+            owner: null,
+            stop: async () => { stopCalls++; return 'Agent stopped.'; },
+            cancelResume() {}
+        },
+        self_prompter: {
+            isActive: () => false,
+            shouldInterrupt: () => false,
+            handleUserPromptedCmd() {}
+        },
+        history: { add: async () => {}, save: async () => {}, getHistory: () => [] },
+        prompter: { promptConvo: async () => '!stop' },
+        routeResponse: async () => {
+            announcementStarted();
+            await pendingAnnouncement;
+        },
+        clearBotLogs() {}
+    });
+
+    const pending = agent.handleMessage('Player', 'Stop now.', 1);
+    await announcementStartedPromise;
+    assert.equal(stopCalls, 1, 'the model-selected stop must dispatch while its announcement is still pending');
+    releaseAnnouncement();
+    await pending;
+});
+
 test('a model-selected !stop runs even when the transcript cannot be saved', async t => {
     const agent = new Agent();
     let stopCalls = 0;
