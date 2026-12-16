@@ -336,7 +336,7 @@ test('a model-selected !stop runs even when the transcript cannot be saved', asy
     let stopCalls = 0;
     const warnings = t.mock.method(console, 'warn', () => {});
     const previousSyntax = settings.show_command_syntax;
-    settings.show_command_syntax = 'none';
+    settings.show_command_syntax = 'full';
     t.after(() => { settings.show_command_syntax = previousSyntax; });
 
     Object.assign(agent, {
@@ -360,7 +360,7 @@ test('a model-selected !stop runs even when the transcript cannot be saved', asy
             getHistory: () => []
         },
         prompter: { promptConvo: async () => '!stop' },
-        routeResponse: async () => {},
+        routeResponse: async () => { throw new Error('chat delivery failed'); },
         clearBotLogs() {},
     });
 
