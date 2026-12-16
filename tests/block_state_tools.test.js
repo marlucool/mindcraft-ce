@@ -299,3 +299,24 @@ test('inspectBlocks accepts a namespaced block type like placeBlockAt does', asy
     assert.equal(batch.total,1);
     await assert.rejects(executeTool(agent,'inspectBlocks',{x:1,y:64,z:2,radius:0,type:'oak stairs'}),/exact block type/);
 });
+
+
+test('normal stair facing maps to Minecraft yaw in all four horizontal directions', async () => {
+    const directions = {north:Math.PI, east:-Math.PI/2, south:0, west:Math.PI/2};
+    for (const [facing, expectedYaw] of Object.entries(directions)) {
+        let placed=false;
+        const target=new Vec3(1,64,2), support=target.offset(0,-1,0);
+        let yawSeen=null;
+        const bot={registry:mcData('1.21.4'),modes:{isOn:()=>false},output:'',game:{gameMode:'creative'},
+            entity:{position:new Vec3(1,64,5)},inventory:{findInventoryItem:()=>({name:'oak_stairs'})},
+            blockAt:pos=>pos.equals(support) ? {name:'stone',position:support} : pos.equals(target) && placed
+                ? {name:'oak_stairs',position:target,getProperties:()=>({facing,half:'bottom'})} : {name:'air',position:pos,getProperties:()=>({})},
+            equip:async()=>{},look:async(yaw)=>{yawSeen=yaw;},
+            getControlState:()=>false,setControlState:()=>{},
+            _placeBlockWithOptions:async (_block,_face,options)=>{assert.equal(options.forceLook,'ignore');placed=true;}};
+        const agent={bot,actions:{runAction:async (_label,fn)=>await fn()}};
+        const result=await executeTool(agent,'placeBlockAt',{type:'oak_stairs',x:1,y:64,z:2,properties:{facing,half:'bottom'}});
+        assert.equal(result.status,'ok',result.text);
+        assert.equal(yawSeen,expectedYaw,facing);
+    }
+});

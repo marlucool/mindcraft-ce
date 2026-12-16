@@ -1175,10 +1175,11 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         else {
             await bot.equip(block_item, 'hand');
             if (blockType.endsWith('_stairs') && desiredProperties?.facing) {
+                // Minecraft yaw 0 faces south; π faces north.
                 const yawByFacing = {
-                    north: 0,
+                    north: Math.PI,
                     east: -Math.PI / 2,
-                    south: Math.PI,
+                    south: 0,
                     west: Math.PI / 2,
                 };
                 const yaw = yawByFacing[desiredProperties.facing];
