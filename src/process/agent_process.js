@@ -90,7 +90,7 @@ export class AgentProcess {
             if (this.pendingRestart) {
                 this.pendingRestart = false;
                 this.watchdogRestartRequested = false;
-                this.start(restartLoadMemory, 'Agent process restarted.', count_id);
+                this.start(true, 'Agent process restarted.', count_id);
                 return;
             }
 
@@ -129,7 +129,7 @@ export class AgentProcess {
             );
             this.restartTimer = setTimeout(() => {
                 this.restartTimer = null;
-                this.start(true, 'Agent process restarted.', count_id);
+                this.start(restartLoadMemory, 'Agent process restarted.', count_id);
             }, delay);
         });
 
