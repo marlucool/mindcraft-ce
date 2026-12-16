@@ -32,6 +32,9 @@ export class TaskAgent {
                 ||this.agent.prompter.task_model||this.agent.prompter.chat_model;
             const template=this.agent.prompter.profile.task_agent||'';
             const {system:header,fresh}=template?await this.agent.prompter.layoutRequest(template,[]):{system:'',fresh:[]};
+            // Cancellation may arrive while prompt layout is awaiting model/profile work.
+            // Never dispatch the task request after that cancellation has been accepted.
+            if(this.cancelJob) return {chat_response:'',steps:0,work_done:false,usedTool:false};
             this.fresh=fresh;
             const prompt=`${header}\n${systemPrompt}\nUse native tools. Call taskDone when the assigned objective is verified complete, or taskBlocked with a specific blocker.\nObjective: ${description}`;
             return await this.runLoop([{role:'user',content:description}],prompt,false);
