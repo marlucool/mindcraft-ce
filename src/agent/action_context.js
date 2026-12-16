@@ -17,7 +17,12 @@ export function onActionCleanup(bot, fn) {
     return () => callbacks?.delete(fn);
 }
 export function releaseAction(owner) {
-    for (const cleanup of owner.cleanups || []) {
+    // Clean up in reverse acquisition order, like try/finally stack unwinding.
+    // Nested temporary resources (for example, mining movement profiles) must
+    // restore their immediate parent before the parent restores its own state.
+    const cleanups = [...(owner.cleanups || [])].reverse();
+    for (const cleanup of cleanups) {
+        if (!owner.cleanups?.has(cleanup)) continue;
         try { withoutAction(cleanup); } catch (error) { console.warn('Action cleanup:', error.message); }
     }
     owner.cleanups?.clear();
