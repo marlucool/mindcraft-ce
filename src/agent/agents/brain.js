@@ -18,7 +18,7 @@ export const brainTools=[
 ];
 
 export class BrainAgent {
-    constructor(agent,queue) {this.agent=agent;this.messageQueue=queue;this.goals=new Goals();this.message_history=[];this.active_goal=null;}
+    constructor(agent,queue) {this.agent=agent;this.messageQueue=queue;this.goals=new Goals();this.message_history=[];this.active_goal=null;this.exchangeModel=null;this.exchangeStarted=false;}
     async processRequest(source,message) {
         const task=this.agent.agentSystem?.currentDirective;
         this.message_history.push({role:'user',content:`${source}: ${message}\nGoals:\n${this.goals.listFormattedGoals()}\nCurrent task: ${task?.objective||'none'}\nRecent outcome: ${this.lastOutcome||'none'}`});
@@ -26,9 +26,20 @@ export class BrainAgent {
             const next=this.message_history.findIndex((m,i)=>i>=this.message_history.length-40&&m.role==='user');
             if(next>0) this.message_history=this.message_history.slice(next);
         }
-        const [text,calls]=await this.agent.prompter.handleRequest('brain',this.message_history,brainTools);
+        const [text,calls,selectedModel]=await this.agent.prompter.handleRequest(
+            'brain',this.message_history,brainTools,null,this.exchangeModel||this.agent.prompter.brain_model,
+            {allowFallback:!this.exchangeStarted}
+        );
+        if(selectedModel) this.exchangeModel=selectedModel;
         this.message_history.push(toolCallMessage(text,calls));
-        if(calls.length) return {route:'control',operations:calls,text};
+        if(calls.length) {
+            this.exchangeStarted=true;
+            return {route:'control',operations:calls,text};
+        }
+        // The provider-specific tool transcript is complete. A later independent
+        // Brain decision may select/fall back to a different provider.
+        this.exchangeModel=null;
+        this.exchangeStarted=false;
         const parsed=parseObject(text);
         if(parsed&&['task','rp'].includes(parsed.route)) {
             if(parsed.route==='task'&&typeof parsed.task_description!=='string') throw new Error('Brain task decision needs a description');
