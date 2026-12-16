@@ -44,6 +44,7 @@ export class AgentProcess {
 
     start(load_memory=false, init_message=null, count_id=0) {
         this.currentLoadMemory = Boolean(load_memory);
+        this.watchdogRestartRequested = false;
         if (this.restartTimer) {
             clearTimeout(this.restartTimer);
             this.restartTimer = null;
