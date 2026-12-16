@@ -1,7 +1,5 @@
-// followPlayer needs the player in view. A player who isn't online can't be followed, and the bot says so.
-// One who is online but out of view may come closer, so the bot waits a while for them before it says
-// they are too far away. Either way the follow fails, and a failed follow is not started again on its own:
-// the command resumes when the bot is idle, which would otherwise run it every second or so, for ever.
+// A player who isn't online cannot be followed. An online player outside entity-tracking range
+// remains a valid follow target, so the action waits until the entity returns or the player logs out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -20,27 +18,30 @@ function loneBot(online = []) {
 test('a player who is not online is reported as not online, at once', async () => {
     const bot = loneBot();
     assert.equal(await skills.followPlayer(bot, 'Steve'), false);
-    assert.match(bot.output, /Steve is not online/);
+    assert.equal(bot.output, '', 'an unavailable player is rejected without narration');
 });
 
-test('a player online but out of view is waited for, then reported as too far away', async t => {
+test('a player online but out of view is followed until they return or log out', async t => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const bot = loneBot(['Steve']);
     let result;
     const following = skills.followPlayer(bot, 'steve').then(value => { result = value; });
-    for (let waited = 0; waited < 14000 && result === undefined; waited += 500) {
+
+    // Being outside the entity tracking range is not a terminal failure.
+    for (let waited = 0; waited < 14000; waited += 500) {
         await new Promise(resolve => setImmediate(resolve));
         t.mock.timers.tick(500);
     }
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(result, undefined, 'still waiting for the player to come into view');
-    for (let waited = 0; waited < 5000 && result === undefined; waited += 500) {
-        t.mock.timers.tick(500);
-        await new Promise(resolve => setImmediate(resolve));
-    }
+    assert.equal(result, undefined, 'the follow remains pending while Steve is online');
+
+    // A logout is terminal and must settle the pending follow.
+    delete bot.players.Steve;
+    t.mock.timers.tick(500);
+    await new Promise(resolve => setImmediate(resolve));
     await following;
     assert.equal(result, false);
-    assert.match(bot.output, /steve is too far away to see/);
+    assert.match(bot.output, /Stopped following Steve: player is no longer available/);
 });
 
 function manager() {
