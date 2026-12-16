@@ -193,7 +193,9 @@ export class SelfPrompter {
         this.cancelCooldown();
         try {
             if (stop_action) await this.agent.actions.stop();
-            await this.stopLoop();
+            // A newer explicit goal may start while actions.stop() is unwinding.
+            // The older stop must not call stopLoop() against that replacement loop.
+            if (generation === this.operationGeneration) await this.stopLoop();
         } finally {
             if (generation === this.operationGeneration) {
                 this.state = STOPPED;
