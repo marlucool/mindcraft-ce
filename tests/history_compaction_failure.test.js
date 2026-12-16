@@ -116,6 +116,34 @@ test('clearing history invalidates an in-flight memory compaction', async () => 
 });
 
 
+test('a rolled-back captured turn invalidates an in-flight compaction snapshot', async () => {
+    const startingTurns = [
+        { role: 'user', content: 'first message' },
+        { role: 'assistant', content: 'reply that will be rolled back' }
+    ];
+    let resolveSummary;
+    const history = makeHistory(
+        () => new Promise(resolve => { resolveSummary = resolve; }),
+        startingTurns
+    );
+    let archived = false;
+    history.appendFullHistory = async () => { archived = true; };
+
+    const pendingAdd = history.add('Player', 'newer request');
+    assert.equal(typeof resolveSummary, 'function');
+    assert.equal(history.remove(startingTurns[1]), true);
+
+    resolveSummary('summary containing a rolled-back reply');
+    await pendingAdd;
+
+    assert.equal(archived, false, 'rolled-back turns must not be written to the archive');
+    assert.equal(history.memory, 'last good summary');
+    assert.deepEqual(history.turns, [
+        startingTurns[0],
+        { role: 'user', content: 'Player: newer request' }
+    ]);
+});
+
 test('repeated archive failures back off instead of summarizing on every message', async () => {
     let summaries = 0;
     const history = makeHistory(async () => {
