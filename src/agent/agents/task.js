@@ -18,13 +18,13 @@ const controls = [
 
 export class TaskAgent {
     constructor(agent, messageQueue) {
-        this.agent=agent;this.messageQueue=messageQueue;this.is_running=false;this.cancelJob=false;
+        this.agent=agent;this.messageQueue=messageQueue;this.is_running=false;this.cancelJob=false;this.operationGeneration=0;
         this.currentTaskDescription=null;this.currentStep=0;this.allowedTools=null;this.lastResults=[];
         this.pendingVisionRequest=null;
     }
     async performTask(description, systemPrompt='', directive={}) {
         if(this.is_running) throw new Error('A task is already running');
-        this.is_running=true;this.cancelJob=false;this.currentTaskDescription=description;this.currentStep=0;
+        this.is_running=true;this.cancelJob=false;this.operationGeneration++;this.currentTaskDescription=description;this.currentStep=0;
         this.allowedTools=Array.isArray(directive.tools)?new Set(directive.tools):null;
         this.directive=directive;
         try {
@@ -175,7 +175,7 @@ export class TaskAgent {
         }
     }
     cancelTask() {
-        this.cancelJob=true;this.narrator?.close();
+        this.cancelJob=true;this.operationGeneration++;this.narrator?.close();
         this.pendingVisionRequest?.cancel();
         if(this.requestRole) this.agent.prompter?.cancelPending?.(this.requestRole);
     }

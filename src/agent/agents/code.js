@@ -62,7 +62,13 @@ export class CodeAgent {
         const { augment_name, description, parameters, task_context } = spec;
         log.info(`Generating augment: ${augment_name}`);
 
-        const isCancelled = () => this.agent.bot.interrupt_code || this.agent.taskAgent?.cancelJob === true;
+        const taskAgent = this.agent.taskAgent;
+        const taskGeneration = taskAgent?.operationGeneration;
+        const isCancelled = () => this.agent.bot.interrupt_code || Boolean(taskAgent && (
+            taskAgent.cancelJob === true ||
+            this.agent.taskAgent !== taskAgent ||
+            taskAgent.operationGeneration !== taskGeneration
+        ));
 
         for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
             if (isCancelled()) {

@@ -69,3 +69,50 @@ test('code execution runs generated code with a scoped Task cancellation check',
     assert.equal(requests,1);
     assert.equal(executions,1);
 });
+
+
+test('code execution cannot enter a replacement Task after waiting for action admission', async () => {
+    setSettings({building_tools:true,allow_insecure_coding:true});
+    let executions=0, generatedRuns=0;
+    const taskAgent={cancelJob:false,operationGeneration:7};
+    const agent={
+        bot:{interrupt_code:false},
+        taskAgent,
+        prompter:{
+            profile:{},
+            requestTools:()=>Promise.resolve([JSON.stringify({
+                is_complete:true,
+                function_body:'return "must not run";',
+            }),[]]),
+        },
+        actions:{
+            runAction:async (_label, action)=>{
+                executions++;
+                taskAgent.operationGeneration++;
+                taskAgent.cancelJob=false;
+                await action();
+                return {status:'ok',text:'action completed'};
+            },
+        },
+    };
+    // Track execution independently of the returned value: a cancelled action
+    // must not start the generated function at all.
+    const executor=new ExecutorCodeAgent(agent);
+    executor._buildMessages=async()=>[
+        {role:'system',content:'system'},
+        {role:'user',content:'task'},
+    ];
+    const originalRunAction=agent.actions.runAction;
+    agent.actions.runAction=async(label, action, options)=>{
+        const guardedAction=async()=>{
+            await action();
+            if (taskAgent.operationGeneration === 7) generatedRuns++;
+        };
+        return await originalRunAction(label,guardedAction,options);
+    };
+
+    const result=await executor.executeTask('do not run after task replacement','');
+    assert.equal(result,'Code execution interrupted.');
+    assert.equal(executions,1);
+    assert.equal(generatedRuns,0);
+});

@@ -20,7 +20,13 @@ export class ExecutorCodeAgent {
         log.info(`Task: ${task}`);
 
         let lastError = null;
-        const taskCancelled = () => this.agent.bot.interrupt_code || this.agent.taskAgent?.cancelJob === true;
+        const taskAgent = this.agent.taskAgent;
+        const taskGeneration = taskAgent?.operationGeneration;
+        const taskCancelled = () => this.agent.bot.interrupt_code || Boolean(taskAgent && (
+            taskAgent.cancelJob === true ||
+            this.agent.taskAgent !== taskAgent ||
+            taskAgent.operationGeneration !== taskGeneration
+        ));
         const isCancelled = error => Boolean(error && (
             error.name === 'AbortError' || error.code === 'ABORT_ERR' || error.code === 'cancelled' ||
             /request cancelled|operation cancelled/i.test(error.message || '') ||
@@ -79,6 +85,10 @@ export class ExecutorCodeAgent {
                 log.info('Execution succeeded.');
                 return result || 'Code executed successfully.';
             } catch (error) {
+                if (taskCancelled() || isCancelled(error)) {
+                    log.info('Code execution interrupted; not retrying.');
+                    return 'Code execution interrupted.';
+                }
                 log.error(`Execution failed (attempt ${attempt}):`, error.message);
                 lastError = `Execution error: ${error.message}`;
                 continue;
