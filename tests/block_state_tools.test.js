@@ -364,6 +364,59 @@ test('normal stair placement applies a half-only request through a horizontal su
     assert.equal(received.face.y,0);
 });
 
+
+test('normal stairs accept matching floor and ceiling supports for explicit half', async () => {
+    const scenarios = [
+        {half:'bottom',placeOn:'bottom',offset:[0,-1,0],faceY:1,expected:'ok'},
+        {half:'top',placeOn:'top',offset:[0,1,0],faceY:-1,expected:'ok'},
+        {half:'top',placeOn:'bottom',offset:[0,-1,0],expected:'failed'},
+        {half:'bottom',placeOn:'top',offset:[0,1,0],expected:'failed'},
+    ];
+
+    for (const scenario of scenarios) {
+        let placed = false;
+        let placementCalls = 0;
+        let received = null;
+        const target = new Vec3(1,64,2);
+        const support = target.offset(...scenario.offset);
+        const bot = {
+            registry:mcData('1.21.4'),
+            modes:{isOn:()=>false},
+            output:'',
+            game:{gameMode:'creative'},
+            entity:{position:new Vec3(1,64,5)},
+            inventory:{findInventoryItem:()=>({name:'oak_stairs'})},
+            blockAt:pos => pos.equals(target) && placed
+                ? {name:'oak_stairs',position:target,getProperties:()=>({facing:'north',half:scenario.half})}
+                : pos.equals(support)
+                    ? {name:'stone',position:support}
+                    : {name:'air',position:pos,getProperties:()=>({})},
+            equip:async()=>{},
+            getControlState:()=>false,
+            setControlState:()=>{},
+            waitForTicks:()=>Promise.resolve(),
+            _placeBlockWithOptions:async (block,face,options)=>{
+                placementCalls++;
+                received={block,face,options};
+                placed=true;
+            },
+        };
+        const agent={bot,actions:{runAction:async (_label,fn)=>await fn()}};
+        const result=await executeTool(agent,'placeBlockAt',{
+            type:'oak_stairs',x:1,y:64,z:2,placeOn:scenario.placeOn,properties:{half:scenario.half},
+        });
+
+        assert.equal(result.status,scenario.expected,scenario.text || result.text);
+        if (scenario.expected === 'ok') {
+            assert.equal(placementCalls,1);
+            assert.equal(received.options.half,scenario.half);
+            assert.equal(received.face.y,scenario.faceY);
+        } else {
+            assert.equal(placementCalls,0);
+        }
+    }
+});
+
 test('a requested stair half fails rather than clicking only a floor or ceiling face', async () => {
     let placements=0;
     const target=new Vec3(1,64,2), floor=target.offset(0,-1,0);

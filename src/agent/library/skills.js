@@ -1110,10 +1110,13 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         log(bot, `Unknown placeOn value "${placeOn}". Defaulting to bottom.`);
     }
     dirs.push(...Object.values(dir_map).filter(d => !dirs.includes(d)));
-    // Stair half is determined by the vertical click position on a horizontal face.
-    // A top/bottom face click cannot reliably produce the requested half.
+    // Horizontal faces can produce either stair half using the requested click position.
+    // A floor support produces a bottom stair; a ceiling support produces a top stair.
+    // Keep vertical supports only when their resulting half matches the request.
     if (blockType.endsWith('_stairs') && desiredProperties?.half) {
-        dirs = dirs.filter(d => d.y === 0);
+        const verticalSupportY = desiredProperties.half === 'bottom' ? -1
+            : desiredProperties.half === 'top' ? 1 : null;
+        dirs = dirs.filter(d => d.y === 0 || d.y === verticalSupportY);
     }
     if (item_name.endsWith('torch')) dirs = dirs.filter(d => d.y !== 1);
 
