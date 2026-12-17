@@ -7,7 +7,7 @@ import { Vec3 } from 'vec3';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
 import { initializeMinecraftData } from '../src/utils/mcdata.js';
-import { putInChest, takeFromChest, viewChest } from '../src/agent/library/skills.js';
+import { putInChest, takeFromChest, viewChest, goToPosition } from '../src/agent/library/skills.js';
 
 const VERSION = '1.21.11';
 const registry = minecraftData(VERSION);
@@ -130,4 +130,33 @@ test('viewChest closes its container after reading contents', async () => {
     const bot = fakeBot({ container });
     assert.equal(await viewChest(bot), true);
     assert.equal(container.closed, true);
+});
+
+
+test('a missing pathfinder does not leave navigation intervals running', async () => {
+    const bot = fakeBot({ cheat: false });
+    const scheduled = new Set();
+    const cleared = new Set();
+    const originalSetInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+
+    globalThis.setInterval = (callback, delay, ...args) => {
+        const handle = originalSetInterval(callback, delay, ...args);
+        scheduled.add(handle);
+        return handle;
+    };
+    globalThis.clearInterval = handle => {
+        cleared.add(handle);
+        return originalClearInterval(handle);
+    };
+
+    try {
+        assert.equal(await goToPosition(bot, 4, 64, 0), false);
+        assert.equal(scheduled.size, 1, 'only the goToPosition progress interval should be allocated');
+        assert.equal(cleared.size, scheduled.size, 'every allocated interval must be cleared');
+    } finally {
+        globalThis.setInterval = originalSetInterval;
+        globalThis.clearInterval = originalClearInterval;
+        for (const handle of scheduled) if (!cleared.has(handle)) originalClearInterval(handle);
+    }
 });

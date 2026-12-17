@@ -105,3 +105,44 @@ test('a stop during a coordinate walk still cancels goToPosition', async () => {
     const owner = { id: 2, bot, controller, signal: controller.signal, cleanups: new Set() };
     await assert.rejects(withAction(owner, () => skills.goToPosition(bot, 5, 64, 0, 2)), /cancelled/i);
 });
+
+
+test('goToPosition clears both navigation intervals when cancellation propagates', async () => {
+    const scheduled = new Set();
+    const cleared = new Set();
+    const originalSetInterval = globalThis.setInterval;
+    const originalClearInterval = globalThis.clearInterval;
+    globalThis.setInterval = (callback, delay, ...args) => {
+        const handle = originalSetInterval(callback, delay, ...args);
+        scheduled.add(handle);
+        return handle;
+    };
+    globalThis.clearInterval = handle => {
+        cleared.add(handle);
+        return originalClearInterval(handle);
+    };
+
+    try {
+        const mc = await loadGameData();
+        const skills = await import('../src/agent/library/skills.js');
+        const controller = new AbortController();
+        const bot = botWithNoWay(mc, () => {
+            controller.abort(Object.assign(new Error('Action cancelled'), { code: 'interrupted' }));
+            return noPath();
+        });
+        bot.pathfinder.getPathFromTo = function* () {
+            yield { result: { status: 'success', path: [] } };
+        };
+        const owner = { id: 3, bot, controller, signal: controller.signal, cleanups: new Set() };
+        await assert.rejects(
+            withAction(owner, () => skills.goToPosition(bot, 5, 64, 0, 2)),
+            /cancelled/i
+        );
+        assert.equal(scheduled.size, 2, 'progress and stuck-door intervals should be allocated');
+        assert.equal(cleared.size, scheduled.size, 'both intervals must be retired on cancellation');
+    } finally {
+        globalThis.setInterval = originalSetInterval;
+        globalThis.clearInterval = originalClearInterval;
+        for (const handle of scheduled) if (!cleared.has(handle)) originalClearInterval(handle);
+    }
+});

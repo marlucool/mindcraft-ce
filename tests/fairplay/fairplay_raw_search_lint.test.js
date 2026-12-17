@@ -90,6 +90,31 @@ const ALLOWED = [
         line: 'const column = bot?.world?.getColumn?.(cx, cz);',
         why: "The same source's chunk read.",
     },
+    {
+        file: 'src/agent/library/skills.js',
+        line: 'const stillTracked = Object.values(bot.entities || {}).includes(entity);',
+        why: 'Checks only whether the specific mob already selected for attack remains in Mineflayer tracking. It does not enumerate, select or report additional entities; the reference comparison prevents a mob leaving the visible set from being mistaken for a confirmed kill.',
+    },
+    {
+        file: 'src/agent/library/skills.js',
+        line: 'if (bot.entities) movements.updateCollisionIndex();',
+        why: 'Builds mineflayer-pathfinder physical collision costs from tracked entity bounding boxes for the selected descent route. This is movement collision avoidance, not a search or entity report.',
+    },
+    {
+        file: 'src/agent/library/skills.js',
+        line: 'if (bot.entities) breakMovements.updateCollisionIndex();',
+        why: 'Builds the same physical collision index for the bounded obstruction-clearing movement profile; it affects path safety only and does not expose entity details to the model.',
+    },
+    {
+        file: 'src/agent/topography/feed.js',
+        line: 'const columns = dimension ? this.bot?.world?.getColumns?.() ?? [] : [];',
+        why: 'Cartography resyncs every loaded chunk for its map feed. docs/fair-play.md explicitly lists Cartography as outside FairPlay visibility filtering.',
+    },
+    {
+        file: 'src/agent/topography/feed.js',
+        line: 'const column = this.bot?.world?.getColumn?.(cx, cz);',
+        why: 'Reads the specific loaded chunk already queued by Cartography for map serialization; the documented Cartography feed is not visibility-filtered.',
+    },
 ];
 
 function* sourceFiles(dir) {

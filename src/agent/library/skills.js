@@ -1873,8 +1873,16 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
         log(bot, 'Non-destructive path search was inconclusive; continuing without digging or scaffolding.');
     }
 
-    const doorCheckInterval = movementOptions.allowDoorInteraction === false ? null : startDoorInterval(bot);
+    // Validate the pathfinder before allocating any intervals. Some adapters and
+    // lightweight test bots do not expose navigation; failing fast avoids leaking
+    // the stuck-door timer on that error path.
+    if (!bot.pathfinder || typeof bot.pathfinder.setMovements !== 'function' ||
+        typeof bot.pathfinder.goto !== 'function') {
+        throw new Error('Pathfinding is unavailable.');
+    }
+
     const previousMovements = bot.pathfinder.movements || new pf.Movements(bot);
+    const doorCheckInterval = movementOptions.allowDoorInteraction === false ? null : startDoorInterval(bot);
     const restoreMovements = () => {
         // Do not let an interrupted, stale action overwrite a newer action's profile.
         if (previousMovements && bot.pathfinder.movements === final_movements) {
@@ -1883,12 +1891,12 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
     };
     const unregister = onActionCleanup(bot, () => {
         stopDoorInterval(bot, doorCheckInterval);
-        bot.pathfinder.stop();
+        bot.pathfinder.stop?.();
         restoreMovements();
     });
 
-    bot.pathfinder.setMovements(final_movements);
     try {
+        bot.pathfinder.setMovements(final_movements);
         const navigationTimeout = Number(movementOptions.navigationTimeoutMs);
         if (Number.isFinite(navigationTimeout) && navigationTimeout > 0) {
             await cancellable(bot, () => bot.pathfinder.goto(goal), navigationTimeout,
@@ -1897,13 +1905,10 @@ export async function goToGoal(bot, goal, movementOptions = {}) {
             await bot.pathfinder.goto(goal);
         }
         assertActionOwner(bot);
-        stopDoorInterval(bot, doorCheckInterval);
         return true;
-    } catch (err) {
-        stopDoorInterval(bot, doorCheckInterval);
-        // we need to catch so we can clean up the door check interval, then rethrow the error
-        throw err;
     } finally {
+        // Setup, navigation, cancellation and restoration must all retire the timer.
+        stopDoorInterval(bot, doorCheckInterval);
         unregister();
         restoreMovements();
     }
@@ -2048,7 +2053,11 @@ export async function goToPosition(bot, x, y, z, min_distance=2, movementOptions
         log(bot, `Pathfinding stopped: ${err.message}.`);
         clearInterval(progressInterval);
         return false;
-    } finally { unregister(); }
+    } finally {
+        // The catch path may rethrow cancellation before reaching its local clear.
+        clearInterval(progressInterval);
+        unregister();
+    }
 }
 
 export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64) {
