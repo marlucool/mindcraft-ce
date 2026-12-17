@@ -94,7 +94,13 @@ export class GroqCloudAPI {
             ]
         });
         
-        return this.sendRequest(imageMessages, systemMessage, null, requestOptions);
+        // Preserve the original two-argument provider contract when no abort signal
+        // was supplied; Prompter passes a signal for cancellable live vision requests.
+        const signal = requestOptions?.signal
+            ?? (typeof requestOptions?.addEventListener === 'function' ? requestOptions : undefined);
+        return signal
+            ? this.sendRequest(imageMessages, systemMessage, null, requestOptions)
+            : this.sendRequest(imageMessages, systemMessage);
     }
 
     async embed(_) {

@@ -1998,7 +1998,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2, movementOptions
             const targetBlock = bot.targetDigBlock;
             // Harvestability controls drops, not whether a diggable block can be broken.
             // Hand-digging is slower but can be necessary to escape an underground spawn.
-            if (!canContinuePathDig(bot, targetBlock)) {
+            if (!canContinuePathDig(bot, targetBlock, 2000)) {
                 log(bot, `Pathfinding stopped: ${targetBlock.name} cannot be dug.`);
                 bot.pathfinder.stop();
                 bot.stopDigging();

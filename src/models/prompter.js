@@ -437,7 +437,10 @@ export class Prompter {
             for (let attempt = 1; attempt <= maxAttempts; attempt++) {
                 if (shouldContinue && !shouldContinue()) return '';
                 try {
-                    const request = () => candidate.model.sendRequest(messages, prompt, undefined, requestOptions);
+                    const hasRequestOptions = requestOptions && Object.keys(requestOptions).length > 0;
+                    const request = () => hasRequestOptions
+                        ? candidate.model.sendRequest(messages, prompt, undefined, requestOptions)
+                        : candidate.model.sendRequest(messages, prompt);
                     // Keep backup-provider accounting separate from the prompt purpose.
                     // UsageMeter uses this role to enforce explicit backup pricing before dispatch.
                     const usageRole = candidate.model === this.backup_model ? 'backup' : purpose;

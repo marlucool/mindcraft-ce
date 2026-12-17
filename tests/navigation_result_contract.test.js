@@ -20,6 +20,10 @@ test.before(() => {
 
 function makeBot({ gotoReject = true, onGoto = () => {}, searchStatuses = ['success'] } = {}) {
     const bot = new EventEmitter();
+    const targetPlayer = {
+        id: 2, type: 'player', username: 'target',
+        position: new Vec3(10, 64, 0), height: 1.8, eyeHeight: 1.62,
+    };
     Object.assign(bot, {
         username: 'bot',
         output: '',
@@ -37,8 +41,8 @@ function makeBot({ gotoReject = true, onGoto = () => {}, searchStatuses = ['succ
             isInLava: false,
         },
         inventory: { items: () => [], slots: [] },
-        entities: {},
-        players: { target: { entity: { position: new Vec3(10, 64, 0) } } },
+        entities: { [targetPlayer.id]: targetPlayer },
+        players: { target: { username: 'target', entity: targetPlayer } },
         modes: { isOn: () => false, pause() {}, unpause() {} },
         findBlocks: () => [new Vec3(10, 64, 0)],
         blockAt: position => ({

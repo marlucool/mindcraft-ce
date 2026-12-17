@@ -512,18 +512,35 @@ export function getNearbyBlockTypes(bot, distance=16) {
 
 export async function isClearPath(bot, target) {
     /**
-     * Check if there is a path to the target that requires no digging or placing blocks.
+     * Check if there is a path to the target that requires no digging, scaffolding or placing blocks.
+     * Continue across the pathfinder's partial search slices until it finds a path or reaches the budget.
      * @param {Bot} bot - The bot to get the path for.
      * @param {Entity} target - The target to path to.
      * @returns {boolean} - True if there is a clear path, false otherwise.
      */
-    let movements = new pf.Movements(bot)
+    const movements = new pf.Movements(bot);
     movements.canDig = false;
     movements.canPlaceOn = false;
     movements.canOpenDoors = false;
-    let goal = new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 1);
-    let path = await bot.pathfinder.getPathTo(movements, goal, 100);
-    return path.status === 'success';
+    movements.scafoldingBlocks = [];
+    movements.allow1by1towers = false;
+
+    const goal = new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 1);
+    const getPathFromTo = bot.pathfinder?.getPathFromTo;
+    if (typeof getPathFromTo !== 'function') return false;
+
+    const timeoutMs = 100;
+    const startedAt = Date.now();
+    const search = getPathFromTo.call(bot.pathfinder, movements, bot.entity.position, goal, { timeout: timeoutMs });
+    if (!search || typeof search[Symbol.iterator] !== 'function') return false;
+
+    let lastResult = null;
+    for (const entry of search) {
+        lastResult = entry?.result ?? null;
+        if (lastResult?.status !== 'partial' || Date.now() - startedAt >= timeoutMs) break;
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    return lastResult?.status === 'success';
 }
 
 export function shouldPlaceTorch(bot) {

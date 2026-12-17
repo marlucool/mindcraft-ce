@@ -111,11 +111,17 @@ export class NPCContoller {
                 this.idleTimer = null;
                 if (!this.agent.isIdle() || this.agent.actions.resume_func || this.running_next) return;
 
+                // Acquire the lock in the event callback as well as in executeNext().
+                // This keeps two queued idle callbacks from overlapping even when executeNext
+                // is wrapped, instrumented or replaced by a caller.
+                this.running_next = true;
                 try {
-                    await this.executeNext();
+                    await this.executeNext({ lockHeld: true });
                     await this.agent.history.save();
                 } catch (error) {
                     console.error('NPC autonomous goal execution failed:', error);
+                } finally {
+                    this.running_next = false;
                 }
             }, 5000);
         });
@@ -146,13 +152,14 @@ export class NPCContoller {
 
     // The controller can be invoked from idle events and explicit callers. Serialize the
     // complete cycle so sub-actions that temporarily make the bot idle cannot start a second one.
-    async executeNext() {
-        if (this.running_next) return;
-        this.running_next = true;
+    async executeNext({ lockHeld = false } = {}) {
+        if (this.running_next && !lockHeld) return;
+        const ownsLock = !lockHeld;
+        if (ownsLock) this.running_next = true;
         try {
             await this.executeStep();
         } finally {
-            this.running_next = false;
+            if (ownsLock) this.running_next = false;
         }
     }
 
