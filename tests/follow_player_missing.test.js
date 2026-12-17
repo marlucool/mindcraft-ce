@@ -75,7 +75,7 @@ test('a follow begun on where the player was last seen goes after the live playe
     // Keep this unit test independent of the user's 'auto' game-version setting.
     bot.registry = registryFactory('1.21.11');
     const goals = [];
-    bot.pathfinder = { setMovements() {}, setGoal: goal => goals.push(goal) };
+    bot.pathfinder = { setMovements() {}, setGoal: goal => goals.push(goal), stop() {} };
     // Out of view: what the bot knows of Steve is a stand-in, where he was last seen.
     const lastSeen = { id: 2, type: 'player', username: 'Steve', position: new Vec3(6, 64, 0) };
     bot.entities[2] = lastSeen;
