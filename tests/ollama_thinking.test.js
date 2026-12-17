@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Ollama } from '../src/models/ollama.js';
+import { containsCommand } from '../src/agent/commands/index.js';
 
 function ollamaAnswering(t, ...replies) {
     const ollama = new Ollama('test-model', 'http://127.0.0.1:1');
@@ -67,7 +68,7 @@ test('a closing tag after prefilled reasoning does not expose commands', async t
 });
 
 test('an unfinished reasoning block after a complete block cannot become a command', async t => {
-    const { ollama } = ollamaAnswering(t, {content: '<think>First thought.</think><think>I considered !stop'});
+    const { ollama, sent } = ollamaAnswering(t, {content: '<think>First thought.</think><think>I considered !stop'});
     await assert.rejects(ask(ollama), /no usable answer outside its reasoning trace/i);
     assert.equal(sent.length, 5, 'unfinished reasoning is retried without exposing the trace');
 });
