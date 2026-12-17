@@ -762,8 +762,12 @@ export async function routedTravel(agent, target, { closeness = 2, label = null,
             if (trip.unstuck.stuckAt) {
                 // the watcher stopped this leg because the bot is stuck: recover and re-plan, or let the mode take over
                 bridgeProgress(trip, after.x, after.z, false);
-                await recoverFromStuck(trip);
+                const recovery = await recoverFromStuck(trip);
                 if (interrupted(bot)) return handBack(trip, 'cancelled', 'interrupted', 'you were interrupted');
+                if (recovery === 'handed_back') {
+                    return handBack(trip, 'blocked', 'unstuck_handoff',
+                        'stuck recovery could not be confirmed, so control was handed back to the unstuck mode');
+                }
                 fails = 0;
                 continue;
             }

@@ -28,9 +28,9 @@ test('NPC construction templates keep rectangular footprints and normalize missi
 
 test('NPC migrates legacy square-padded saved origins once for quarter-turn builds', () => {
     const controller = Object.create(NPCContoller.prototype);
-    controller.constructions = {
-        house: {offset: 0, blocks: [Array.from({length: 7}, () => Array(5).fill(''))]},
-    };
+    const house = {offset: 0, blocks: [Array.from({length: 7}, () => Array(5).fill(''))]};
+    // The migration resolves a construction by each saved building key.
+    controller.constructions = {north: house, south: house, west: house};
     controller.data = {
         built: {
             north: {position: {x: 10, y: 64, z: 20}, orientation: 1},

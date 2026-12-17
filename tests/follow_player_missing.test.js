@@ -72,7 +72,8 @@ test('a follow begun on where the player was last seen goes after the live playe
     const registryFactory = (await import('prismarine-registry')).default;
     const { default: settings } = await import('../settings.js');
     const bot = loneBot(['Steve']);
-    bot.registry = registryFactory(settings.minecraft_version);
+    // Keep this unit test independent of the user's 'auto' game-version setting.
+    bot.registry = registryFactory('1.21.11');
     const goals = [];
     bot.pathfinder = { setMovements() {}, setGoal: goal => goals.push(goal) };
     // Out of view: what the bot knows of Steve is a stand-in, where he was last seen.

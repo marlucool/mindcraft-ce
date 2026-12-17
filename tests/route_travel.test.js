@@ -673,14 +673,14 @@ test('a stalled shore leg is ended, then the shore is traced', async () => {
 
 
 test('fetchRoute uses the profile service URL and token, and aborts with the action signal', async () => {
-    const agent = makeAgent({ profile: { cartography_service_url: 'http://10.0.0.5:9000/', cartography_token: 'tok' } });
+    const agent = makeAgent({ profile: { cartography_service_url: 'https://10.0.0.5:9000/', cartography_token: 'tok' } });
     const seen = [];
     const fetchImpl = async (url, init) => {
         seen.push({ url, auth: init.headers.Authorization, signal: init.signal });
         return { ok: true, json: async () => ({ status: 'complete', waypoints: [] }) };
     };
     await fetchRoute(agent, { x: 0, z: 0 }, { x: 10, z: 10 }, { fetchImpl });
-    assert.match(seen[0].url, /^http:\/\/10\.0\.0\.5:9000\/route\?/);
+    assert.match(seen[0].url, /^https:\/\/10\.0\.0\.5:9000\/route\?/);
     assert.equal(seen[0].auth, 'Bearer tok');
     const controller = new AbortController();
     const pending = fetchRoute(agent, { x: 0, z: 0 }, { x: 10, z: 10 }, {

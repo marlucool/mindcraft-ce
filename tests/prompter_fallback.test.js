@@ -10,6 +10,11 @@ function makePrompter(primary, backup = null) {
     prompter.backup_model = backup;
     // Unit tests opt into every purpose unless a test narrows this trust boundary.
     prompter.backup_model_purposes = new Set(['chat', 'conversation', 'memory summary']);
+    // These state fields are initialized by the constructor in production. The tests
+    // intentionally use a lightweight prototype fixture, so provide the vision state too.
+    prompter.roleEpochs = new Map();
+    prompter.pendingControllers = new Set();
+    prompter.cancelEpoch = 0;
     prompter.profile = {
         model: { model: 'primary-model' },
         backup_model: backup ? { model: 'backup-model' } : null
