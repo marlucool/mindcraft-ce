@@ -167,7 +167,9 @@ test('goToNearestEntity propagates a failed navigation result', async () => {
 test('goToPlayer returns false instead of claiming success when navigation fails', async () => {
     const bot = fakeBot();
     bot.username = 'MovementTest';
-    bot.players = { Alex: { entity: { username: 'Alex', position: new Vec3(10, 64, 0) } } };
+    const alex = { id: 2, type: 'player', name: 'player', username: 'Alex', position: new Vec3(10, 64, 0) };
+    bot.players = { Alex: { entity: alex } };
+    bot.entities[alex.id] = alex;
     bot.modes.pause = () => {};
     bot.pathfinder.goto = async () => { throw new Error('NoPath'); };
 
@@ -178,7 +180,9 @@ test('goToPlayer returns false instead of claiming success when navigation fails
 test('goToPlayer returns true only when the pathfinder reports completion', async () => {
     const bot = fakeBot();
     bot.username = 'MovementTest';
-    bot.players = { Alex: { entity: { username: 'Alex', position: new Vec3(10, 64, 0) } } };
+    const alex = { id: 2, type: 'player', name: 'player', username: 'Alex', position: new Vec3(10, 64, 0) };
+    bot.players = { Alex: { entity: alex } };
+    bot.entities[alex.id] = alex;
     bot.modes.pause = () => {};
 
     assert.equal(await goToPlayer(bot, 'Alex', 3), true);
@@ -218,7 +222,9 @@ test('goToSurface reports false when the surface cannot be reached', async () =>
 test('giveToPlayer catches an immediate collection event fired while tossing', async () => {
     const bot = fakeBot();
     bot.username = 'MovementTest';
-    bot.players = { Alex: { entity: { username: 'Alex', position: new Vec3(2.5, 64, 0) } } };
+    const alex = { id: 2, type: 'player', name: 'player', username: 'Alex', position: new Vec3(2.5, 64, 0) };
+    bot.players = { Alex: { entity: alex } };
+    bot.entities[alex.id] = alex;
     bot.modes.pause = () => {};
     bot.lookAt = async () => {};
     let heldItem = {

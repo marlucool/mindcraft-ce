@@ -4,9 +4,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Ollama } from '../src/models/ollama.js';
-import { containsCommand } from '../src/agent/commands/index.js';
-
-const NO_ANSWER = 'I thought too hard, sorry, try again.';
 
 function ollamaAnswering(t, ...replies) {
     const ollama = new Ollama('test-model', 'http://127.0.0.1:1');
@@ -44,20 +41,15 @@ test('an answer left inside the reasoning is asked for again', async t => {
 test('an answer that stays empty is asked for once more, then fails without the reasoning', async t => {
     const { ollama, sent } = ollamaAnswering(t,
         { content: '<think>\nI could !attack("zombie"), but no, better to just say hi.</think>' });
-    const answer = await ask(ollama);
+    await assert.rejects(ask(ollama), /no usable answer outside its reasoning trace/i);
     assert.equal(sent.length, 2);
-    assert.equal(answer, NO_ANSWER);
-    assert.ok(!answer.includes('attack'));
-    assert.equal(containsCommand(answer), null);
 });
 
 test('reasoning sent apart from an empty answer is not the answer', async t => {
     const { ollama, sent } = ollamaAnswering(t,
         { content: '', thinking: 'Maybe !goToPlayer("steve", 3)? No, I will wait.' });
-    const answer = await ask(ollama);
+    await assert.rejects(ask(ollama), /no usable answer outside its reasoning trace/i);
     assert.equal(sent.length, 2);
-    assert.equal(answer, NO_ANSWER);
-    assert.equal(containsCommand(answer), null);
 });
 
 test('reasoning beside a real answer stays out of it', async t => {
@@ -76,7 +68,6 @@ test('a closing tag after prefilled reasoning does not expose commands', async t
 
 test('an unfinished reasoning block after a complete block cannot become a command', async t => {
     const { ollama } = ollamaAnswering(t, {content: '<think>First thought.</think><think>I considered !stop'});
-    const answer = await ask(ollama);
-    assert.equal(answer, NO_ANSWER);
-    assert.equal(containsCommand(answer), null);
+    await assert.rejects(ask(ollama), /no usable answer outside its reasoning trace/i);
+    assert.equal(sent.length, 5, 'unfinished reasoning is retried without exposing the trace');
 });

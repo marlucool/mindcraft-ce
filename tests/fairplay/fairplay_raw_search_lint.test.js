@@ -37,11 +37,6 @@ const ALLOWED = [
     },
     {
         file: 'src/agent/library/skills.js',
-        line: 'if (!bot.entities[nearest.id]) pickedUp++;',
-        why: 'Confirms that a dropped item the bot just walked onto is gone. It learns nothing about where anything is.',
-    },
-    {
-        file: 'src/agent/library/skills.js',
         line: 'if (bot.entities[nearest.id]) {',
         why: 'The same check before the last half step to an item the bot found through world.*: is it still there.',
     },
@@ -49,16 +44,6 @@ const ALLOWED = [
         file: 'src/agent/library/skills.js',
         line: 'while (Date.now() < until && bot.entities[item.id] && !bot.interrupt_code) {',
         why: 'Stops that half step as soon as the item is picked up. Again only "is it gone", for an item already found fairly.',
-    },
-    {
-        file: 'src/agent/library/skills.js',
-        line: 'return known === undefined ? null : known === bot.entities[entity.id];',
-        why: 'Tells a mob attackEntity sees from a stand-in for one that just slipped out of view, both found through world.*, so a kill is claimed only for a death the bot watched. It learns nothing about where anything is.',
-    },
-    {
-        file: 'src/agent/library/skills.js',
-        line: 'if (!seen || bot.entities[entity.id]) {',
-        why: 'The same fight: whether the mob the bot was watching is gone, which is how its death shows. Only "is it gone", for a mob already found fairly.',
     },
     {
         file: 'src/agent/library/skills.js',
