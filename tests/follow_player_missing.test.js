@@ -90,5 +90,5 @@ test('a follow begun on where the player was last seen goes after the live playe
     assert.equal(goals.at(-1).entity, live, 'the follow goes after the live player');
     bot.interrupt_code = true;
     t.mock.timers.tick(500);
-    assert.equal(await following, true);
+    assert.equal(await following, null, 'an interrupted follow yields to the resumable action manager');
 });

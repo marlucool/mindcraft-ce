@@ -582,7 +582,7 @@ async function recoverFromStuck(trip) {
         u.handedBack = true;
         releaseUnstuck(trip);
         await trip.deps.sleep(trip.deps.handoverWaitMs ?? UNSTUCK_HANDOVER_WAIT_MS);
-        return 'handed_back';
+        return 'failed';
     }
     trip.agent.actions?.progress?.reset?.();   // reset only after a confirmed recovery move
     console.log(`[route] unstuck: resuming the trip to (${round(trip.target.x)},${round(trip.target.z)})`);
@@ -762,10 +762,14 @@ export async function routedTravel(agent, target, { closeness = 2, label = null,
             if (trip.unstuck.stuckAt) {
                 // the watcher stopped this leg because the bot is stuck: recover and re-plan, or let the mode take over
                 bridgeProgress(trip, after.x, after.z, false);
-                await recoverFromStuck(trip);
+                const recovery = await recoverFromStuck(trip);
                 if (interrupted(bot)) return handBack(trip, 'cancelled', 'interrupted', 'you were interrupted');
-                // When recovery is handed back, the mode owns subsequent stuck handling;
-                // the routed trip can continue without claiming that it recovered again.
+                if (recovery === 'failed') {
+                    return handBack(trip, 'blocked', 'unstuck_failed',
+                        'the stuck-recovery move could not be confirmed; control was handed back to the unstuck mode');
+                }
+                // When recovery is handed back at the trip cap or a repeated stuck spot, the mode
+                // owns subsequent handling; the routed trip may continue without claiming recovery.
                 fails = 0;
                 continue;
             }
@@ -850,7 +854,7 @@ export async function routedTravel(agent, target, { closeness = 2, label = null,
                 if (interrupted(bot)) return handBack(trip, 'cancelled', 'interrupted', 'you were interrupted');
                 if (ok || !trip.unstuck.stuckAt) break;
                 ok = false;
-                if (await recoverFromStuck(trip) === 'handed_back') break;
+                if (await recoverFromStuck(trip) !== 'recovered') break;
             }
             if (interrupted(bot)) return handBack(trip, 'cancelled', 'interrupted', 'you were interrupted');
             if (ok) {
