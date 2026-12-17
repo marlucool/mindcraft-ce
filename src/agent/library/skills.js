@@ -128,6 +128,13 @@ export function createNonDestructiveMovements(bot, {
 
 export function canContinuePathDig(bot, block, maxDigMs = 15000) {
     if (!block?.diggable || typeof bot?.digTime !== 'function') return false;
+
+    // A fast break is not safe when the available tool cannot harvest the block:
+    // the pathfinder would destroy valuable blocks without producing their drops.
+    const bestTool = bot.pathfinder?.bestHarvestTool?.(block) ?? bot.heldItem ?? null;
+    if (bestTool?.type != null && typeof block.canHarvest === 'function' &&
+        !block.canHarvest(bestTool.type)) return false;
+
     const digTime = bot.digTime(block);
     return Number.isFinite(digTime) && digTime >= 0 && digTime <= maxDigMs;
 }
