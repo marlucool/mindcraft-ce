@@ -30,7 +30,9 @@ function diggingBot(blockName, heldName = null) {
         output: '',
         heldItem: heldName ? { type: registry.itemsByName[heldName].id, name: heldName } : null,
         modes: { isOn: () => false },
-        blockAt: () => null,
+        // Supply a real Block instance so harvestability and dig-time checks use
+        // the same Block API as a connected Mineflayer bot.
+        blockAt: () => block,
         // As mineflayer works it out: with what is in hand, on the ground, out of water.
         digTime: target => target.digTime(heldName ? registry.itemsByName[heldName].id : null, false, false, false, [], {}),
         stopDigging: () => {},

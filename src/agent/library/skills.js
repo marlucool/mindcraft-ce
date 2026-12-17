@@ -74,25 +74,36 @@ export function protectUnharvestableBlocks(bot, movements, { allowBoundedHandDig
     const availableTools = new Set((bot.inventory?.items?.() ?? []).map(item => item.type));
     if (bot.heldItem?.type != null) availableTools.add(bot.heldItem.type);
 
+    // Keep the route planner and the live dig-progress guard on the same safety
+    // rule: quick non-harvestable blocks (for example snow) may be cleared, but
+    // slow hand-digging and blocks a held tool cannot harvest are excluded.
+    const maxDigMs = allowBoundedHandDigging ? 15000 : 2000;
+    const sample = typeof bot.digTime === 'function'
+        ? bot.blockAt?.(bot.entity?.position?.floored?.())
+        : null;
+    const Block = sample?.constructor;
+    const protectedIds = new Set();
+
     for (const block of Object.values(bot.registry?.blocksByName ?? {})) {
         if (!Number.isInteger(block?.id)) continue;
         const requiredTools = Object.keys(block.harvestTools ?? {}).map(Number);
-        if (requiredTools.length === 0) continue;
-        let digTimeBlock = null;
-        if (allowBoundedHandDigging && typeof bot.digTime === 'function') {
-            // blockAt returns a real prismarine Block instance; its constructor exposes
-            // fromStateId so digTime receives the same object contract as bot.dig().
-            const sample = bot.blockAt?.(bot.entity?.position?.floored?.());
-            const Block = sample?.constructor;
-            const stateId = Number.isSafeInteger(block.defaultState) ? block.defaultState : block.minStateId;
-            if (typeof Block?.fromStateId === 'function' && Number.isSafeInteger(stateId)) {
-                digTimeBlock = Block.fromStateId(stateId, sample.biome?.id ?? 0);
-            }
-        }
-        if (!requiredTools.some(toolId => availableTools.has(toolId)) &&
-            !(allowBoundedHandDigging && digTimeBlock && canContinuePathDig(bot, digTimeBlock, 15000))) {
+        if (requiredTools.length === 0 || requiredTools.some(toolId => availableTools.has(toolId))) continue;
+
+        const stateId = Number.isSafeInteger(block.defaultState) ? block.defaultState : block.minStateId;
+        const digTimeBlock = typeof Block?.fromStateId === 'function' && Number.isSafeInteger(stateId)
+            ? Block.fromStateId(stateId, sample.biome?.id ?? 0)
+            : null;
+        const safelyDiggable = digTimeBlock && canContinuePathDig(bot, digTimeBlock, maxDigMs);
+        if (!safelyDiggable) {
             movements.blocksCantBreak.add(block.id);
+            protectedIds.add(block.id);
         }
+    }
+
+    // mineflayer-pathfinder's cost-based route planner reads exclusionAreasBreak;
+    // blocksCantBreak is a separate hard guard used by the live navigator.
+    if (protectedIds.size && Array.isArray(movements.exclusionAreasBreak)) {
+        movements.exclusionAreasBreak.push(block => protectedIds.has(block?.type ?? block?.id) ? 100 : 0);
     }
     return movements;
 }
@@ -2006,7 +2017,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2, movementOptions
             // Harvestability controls drops, not whether a diggable block can be broken.
             // Hand-digging is slower but can be necessary to escape an underground spawn.
             if (!canContinuePathDig(bot, targetBlock, 2000)) {
-                log(bot, `Pathfinding stopped: ${targetBlock.name} cannot be dug.`);
+                log(bot, `Cannot break ${targetBlock.name} with current tools within the safe digging limit.`);
                 bot.pathfinder.stop();
                 bot.stopDigging();
             }
