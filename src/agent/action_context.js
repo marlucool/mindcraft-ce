@@ -28,7 +28,10 @@ export function releaseAction(owner) {
 export function guardBotActions(bot) {
     let interrupt = Boolean(bot.interrupt_code);
     Object.defineProperty(bot, 'interrupt_code', {configurable:true,
-        get() { return interrupt || Boolean(actionContext(bot)?.signal.aborted); },
+        get() {
+            const owner = actionContext(bot);
+            return interrupt || Boolean(owner?.signal.aborted) || Date.now() >= (owner?.deadline ?? Infinity);
+        },
         set(value) { if (!actionContext(bot)?.signal.aborted) interrupt = Boolean(value); },
     });
     for (const name of ['dig', 'equip', 'placeBlock', '_placeBlockWithOptions', 'activateBlock', 'look', 'lookAt', 'toss', 'tossStack',
