@@ -1,13 +1,12 @@
 import OpenAIApi from 'openai';
 import { getKey, hasKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
-import { applyLocalModelOptions } from './gpt_utils.js';
+import { extractQwenFinalAnswer } from './gpt_utils.js';
 
 // OpenAI's o-series reasoning models (o1, o3, o4-mini, ...) and GPT-5 reject a stop sequence. The family
-// is matched as a whole part of the name, at its start or after a provider prefix ("openai/gpt-5",
-// "azure:o3-mini"), so other models whose names hold the same letters or digits ("qwen2.5",
-// "gemini-2.5-flash", "yolo3") still get theirs.
-const NO_STOP_SEQUENCE = /(?:^|[/:])(?:o\d+|gpt-5)(?:[-.:/]|$)/i;
+// is matched as a whole part of the name ("openai/gpt-5", "azure:o3-mini"), so unrelated names such as
+// "qwen2.5", "gemini-2.5-flash", and "yolo3" still get theirs.
+const NO_STOP_SEQUENCE = /(?:^|[/:])(?:o\\d+|gpt-5)(?:[-.:/]|$)/i;
 
 function refusesStopSequence(model) {
     return NO_STOP_SEQUENCE.test(model);
@@ -66,7 +65,6 @@ export class GPT {
                     stop: stop_seq,
                     ...(this.params || {})
                 };
-                applyLocalModelOptions(model, pack);
                 if (refusesStopSequence(model)) {
                     delete pack.stop;
                 }
@@ -74,7 +72,10 @@ export class GPT {
                 if (completion.choices[0].finish_reason == 'length')
                     console.warn('Model response stopped with finish_reason=length; returning partial response.');
                 console.log('Received.');
-                res = completion.choices[0].message.content;
+                const message = completion.choices[0].message;
+                // Qwen may put reasoning in <think> tags in content, or in a separate reasoning field.
+                // Only its final assistant content is exposed to command parsing; reasoning is never a fallback.
+                res = /qwen/i.test(model) ? extractQwenFinalAnswer(message) : message.content;
             }
             // otherwise, use responses
             else {
