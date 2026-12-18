@@ -28,7 +28,7 @@ export function extractQwenFinalAnswer(message) {
     }
 
     // Remove complete reasoning blocks. Never substitute reasoning_content.
-    content = content.replace(/<think>[\\s\\S]*?<\\/think>/gi, '');
+    content = content.replace(/<think>[\s\S]*?<\/think>/gi, '');
 
     // Qwen thinking templates can emit a closing marker without an opening one.
     const closeIndex = content.toLowerCase().lastIndexOf('</think>');
