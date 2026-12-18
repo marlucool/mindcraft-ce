@@ -93,7 +93,7 @@ jobs:
       - name: Run this shard of the full automated test suite
         run: |
           node --test \
-            --test-concurrency=2 \
+            --test-concurrency=1 \
             --test-shard=${{ matrix.shard }}/6 \
             --test-reporter=spec \
             "tests/**/*.test.js"

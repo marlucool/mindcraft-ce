@@ -5,15 +5,22 @@ import settings from './settings.js'
 import convoManager from './conversation.js';
 
 const lastNarratedAt = new WeakMap();
+const lastNarratedLineAt = new WeakMap();
 const NARRATION_INTERVAL_MS = 2000;
+const REPEAT_NARRATION_INTERVAL_MS = 30000;
 
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
     if (agent.shut_up || !settings.narrate_behavior) return;
     const now = Date.now();
     const last = lastNarratedAt.get(agent) ?? -Infinity;
-    if (now - last < NARRATION_INTERVAL_MS) return;
+    const lineTimes = lastNarratedLineAt.get(agent) ?? new Map();
+    const lastLine = lineTimes.get(message) ?? -Infinity;
+    if (now - lastLine < REPEAT_NARRATION_INTERVAL_MS ||
+        now - last < NARRATION_INTERVAL_MS) return;
     lastNarratedAt.set(agent, now);
+    lineTimes.set(message, now);
+    lastNarratedLineAt.set(agent, lineTimes);
     try {
         const result = agent.openChat(message);
         if (result && typeof result.catch === 'function') {
