@@ -4820,72 +4820,148 @@ export async function escapeLava(bot, max_ms = 5000) {
 export async function moveAway(bot, distance) {
     assertActionOwner(bot);
     /**
-     * Move away from current position in any direction.
+     * Move away from current position in any direction and verify the result.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {number} distance, the distance to move away.
-     * @returns {Promise<boolean>} true if the bot moved away, false otherwise.
+     * @param {number} distance, the minimum distance to move away.
+     * @returns {Promise<boolean>} true only when the requested distance is confirmed.
      * @example
      * await skills.moveAway(bot, 8);
      **/
-    const pos = bot.entity.position;
-    // getting far away with enemies about is fleeing, and that is done with an eye on where they all are
-    if (distance >= 10 && modeExists(bot, 'self_preservation') && world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), 12)) {
-        return await avoidEnemies(bot, 16, 12);
+    if (!Number.isFinite(distance) || distance <= 0 || !bot.entity?.position) {
+        log(bot, 'Recovery distance must be a positive number.');
+        return false;
     }
-    let goal = new pf.goals.GoalNear(pos.x, pos.y, pos.z, distance);
-    let inverted_goal = new pf.goals.GoalInvert(goal);
-    bot.pathfinder.setMovements(new pf.Movements(bot));
 
-    if (modeIsOn(bot, 'cheat')) {
-        const move = new pf.Movements(bot);
-        const path = await bot.pathfinder.getPathTo(move, inverted_goal, 10000);
-        let last_move = path.path[path.path.length-1];
-        if (last_move) {
-            let x = Math.floor(last_move.x);
-            let y = Math.floor(last_move.y);
-            let z = Math.floor(last_move.z);
-            bot.chat('/tp @s ' + x + ' ' + y + ' ' + z);
-            return true;
+    const startPos = bot.entity.position.clone();
+
+    // When hostile entities are nearby, use the survival retreat planner, but still enforce
+    // the public contract against the bot's starting position.
+    if (distance >= 10 && modeExists(bot, 'self_preservation') &&
+        world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), 12)) {
+        try {
+            const fled = await avoidEnemies(bot, 16, 12);
+            const movedDistance = bot.entity.position.distanceTo(startPos);
+            const recovered = Boolean(fled) && !bot.interrupt_code && movedDistance > distance;
+            if (!recovered) {
+                log(bot, `Retreat did not reach the requested distance (moved ${movedDistance.toFixed(1)} of ${distance} blocks).`);
+            }
+            return recovered;
+        } catch (error) {
+            log(bot, `Retreat navigation failed: ${error.message}.`);
+            return false;
         }
     }
 
-    const from = pos.clone();
+    const nearGoal = new pf.goals.GoalNear(startPos.x, startPos.y, startPos.z, distance);
+    const invertedGoal = new pf.goals.GoalInvert(nearGoal);
+    bot.pathfinder.setMovements(new pf.Movements(bot));
+
+    if (modeIsOn(bot, 'cheat')) {
+        try {
+            const movements = new pf.Movements(bot);
+            const result = await searchPath(bot, movements, invertedGoal, 10000);
+            const lastMove = result?.status === 'success' ? result.path?.at(-1) : null;
+            if (!lastMove) {
+                log(bot, 'Could not find a complete recovery destination.');
+                return false;
+            }
+
+            bot.chat('/tp @s ' + Math.floor(lastMove.x) + ' ' + Math.floor(lastMove.y) + ' ' + Math.floor(lastMove.z));
+            // Teleports are asynchronous; confirm that the server actually moved the bot.
+            for (let attempt = 0; attempt < 15; attempt++) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+                if (bot.interrupt_code) return false;
+                if (bot.entity.position.distanceTo(startPos) > distance) return true;
+            }
+            log(bot, 'Teleport was requested, but the bot did not reach the recovery distance.');
+            return false;
+        } catch (error) {
+            log(bot, `Recovery pathfinding failed: ${error.message}.`);
+            return false;
+        }
+    }
+
     try {
-        await goToGoal(bot, inverted_goal);
-    } catch (err) {
-        // (y2d) a closed room or an island has no place that far: said in a line, not thrown
-        if (err.name !== 'NoPath' && err.name !== 'Timeout') throw err;
-        log(bot, `Could not move ${distance} blocks away: there is no way that far from here. You are ${bot.entity.position.distanceTo(from).toFixed(1)} blocks from where you were.`);
+        const reachedGoal = await goToGoal(bot, invertedGoal);
+        const movedDistance = bot.entity.position.distanceTo(startPos);
+        const recovered = Boolean(reachedGoal) && !bot.interrupt_code && movedDistance > distance;
+        if (recovered) {
+            log(bot, `Moved away from ${startPos.floored()} to ${bot.entity.position.floored()} (${movedDistance.toFixed(1)} blocks).`);
+        } else {
+            log(bot, `Recovery did not reach the requested distance (moved ${movedDistance.toFixed(1)} of ${distance} blocks).`);
+        }
+        return recovered;
+    } catch (error) {
+        log(bot, `Recovery navigation failed: ${error.message}.`);
         return false;
     }
-    let new_pos = bot.entity.position;
-    log(bot, `Moved away from ${from.floored()} to ${new_pos.floored()}.`);
-    return true;
 }
+
 
 export async function moveAwayFromEntity(bot, entity, distance=16, others=[]) {
     assertActionOwner(bot);
     /**
-     * Move away from the given entity.
+     * Move away from the given entity and verify the final separation.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {Entity} entity, the entity to move away from.
-     * @param {number} distance, the distance to move away.
-     * @param {Entity[]} others, more entities to end up that far from as well. None by default.
-     * @returns {Promise<boolean>} true if the bot moved away, false otherwise.
+     * @param {number} distance, the minimum horizontal separation to reach.
+     * @param {Entity[]} others, additional entities to end up that far from as well. None by default.
+     * @returns {Promise<boolean>} true only when the requested separation is confirmed.
      **/
-    // Measured from where the entity is to the middle of a cell, not from the cell the entity's feet are in:
-    // on a dirt path, farmland or a slab the feet are in the block's own cell and the search starts one above
-    // it, so an inverted GoalFollow counted the bot as already away, and it never moved.
+    if (!entity?.position || !bot.entity?.position || !Number.isFinite(distance) ||
+        distance <= 0 || bot.interrupt_code || !Array.isArray(others)) {
+        return false;
+    }
+
+    const targets = [entity, ...others];
+    if (targets.some(target => !target?.position)) return false;
+
+    // Keep the cell-centre adjustment used by the pathfinder goal, but verify the live entity
+    // positions after navigation so a moving target cannot make a stale route count as success.
+    const targetPositions = targets.map(target => target.position.clone());
+    const isSeparatedFromLiveTargets = position => targets.every(target => {
+        const targetPosition = target.position;
+        if (!targetPosition) return false;
+        const horizontalDistance = Math.hypot(
+            position.x - targetPosition.x,
+            position.z - targetPosition.z
+        );
+        return horizontalDistance > distance ||
+            Math.abs(position.y - targetPosition.y) > distance + 1;
+    });
+
+    if (isSeparatedFromLiveTargets(bot.entity.position)) return true;
+
     const goal = new pf.goals.Goal();
-    const from = [entity, ...others].map(one => one.position.clone());
-    const apart = (node) => Math.min(...from.map(position => Math.hypot(node.x + 0.5 - position.x, node.z + 0.5 - position.z)));
-    goal.isEnd = (node) => apart(node) > distance || Math.abs(node.y - entity.position.y) > distance + 1;
-    goal.heuristic = (node) => Math.max(0, distance - apart(node));
+    const apart = node => Math.min(...targetPositions.map(position =>
+        Math.hypot(node.x + 0.5 - position.x, node.z + 0.5 - position.z)
+    ));
+    goal.isEnd = node => targetPositions.every(position => {
+        const horizontalDistance = Math.hypot(
+            node.x + 0.5 - position.x,
+            node.z + 0.5 - position.z
+        );
+        return horizontalDistance > distance ||
+            Math.abs(node.y - position.y) > distance + 1;
+    });
+    goal.heuristic = node => Math.max(0, distance - apart(node));
     goal.hasChanged = () => false;
+
     bot.pathfinder.setMovements(new pf.Movements(bot));
-    await bot.pathfinder.goto(goal);
-    return true;
+    try {
+        await bot.pathfinder.goto(goal);
+    } catch (error) {
+        log(bot, `Could not move away from target: ${error.message}.`);
+        return false;
+    }
+
+    const recovered = !bot.interrupt_code && isSeparatedFromLiveTargets(bot.entity.position);
+    if (!recovered) {
+        log(bot, `Could not move far enough away from ${entity.username || entity.name || 'the target'}.`);
+    }
+    return recovered;
 }
+
 
 const activeFlees = new WeakMap();
 
