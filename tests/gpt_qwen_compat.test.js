@@ -6,14 +6,14 @@ import { extractQwenFinalAnswer } from '../src/models/gpt_utils.js';
 
 test('extracts the final response after a complete Qwen thinking block', () => {
     assert.equal(
-        extractQwenFinalAnswer({ content: '<think>private reasoning</think>\\n\\n!wait 2' }),
+        extractQwenFinalAnswer({ content: '<think>private reasoning</think>\n\n!wait 2' }),
         '!wait 2'
     );
 });
 
 test('handles a Qwen template with an implicit opening thinking marker', () => {
     assert.equal(
-        extractQwenFinalAnswer({ content: 'private reasoning</think>\\n!move forward' }),
+        extractQwenFinalAnswer({ content: 'private reasoning</think>\n!move forward' }),
         '!move forward'
     );
 });
