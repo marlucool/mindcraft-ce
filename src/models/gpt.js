@@ -1,6 +1,7 @@
 import OpenAIApi from 'openai';
 import { getKey, hasKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
+import { applyLocalModelOptions } from './gpt_utils.js';
 
 // OpenAI's o-series reasoning models (o1, o3, o4-mini, ...) and GPT-5 reject a stop sequence. The family
 // is matched as a whole part of the name, at its start or after a provider prefix ("openai/gpt-5",
@@ -65,6 +66,7 @@ export class GPT {
                     stop: stop_seq,
                     ...(this.params || {})
                 };
+                applyLocalModelOptions(model, pack);
                 if (refusesStopSequence(model)) {
                     delete pack.stop;
                 }
