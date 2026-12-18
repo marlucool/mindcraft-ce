@@ -10,6 +10,6 @@ reviews:
     enabled: true
     auto_incremental_review: true
     drafts: true
-    # Review PRs targeting any branch, not only the repository default branch.
+    # Match every target branch where CodeRabbit loads this repository configuration.
     base_branches:
       - ".*"
