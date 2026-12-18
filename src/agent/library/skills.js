@@ -195,6 +195,21 @@ function recipeFitsInventory(inventory, recipe, registry) {
     );
 }
 
+/** Synchronize the inventory between sequential crafting operations when the bot adapter supports it. */
+async function syncCraftInventory(bot) {
+    if (typeof bot._syncWindow !== 'function' || bot.currentWindow) return;
+    if (typeof bot.closeWindow === 'function') {
+        try { await bot.closeWindow(bot.inventory); } catch { /* already closed */ }
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const sync = bot._syncWindow(bot.inventory);
+    if (sync && typeof sync.catch === 'function') sync.catch(() => {});
+    await Promise.race([
+        Promise.resolve(sync),
+        new Promise(resolve => setTimeout(resolve, 2000))
+    ]);
+}
+
 export async function craftRecipe(bot, itemName, num=1) {
     assertActionOwner(bot);
     /**
@@ -318,8 +333,23 @@ export async function craftRecipe(bot, itemName, num=1) {
     }
 
     console.log('crafting...');
-    await bot.craft(recipe, craftCount === Infinity ? num : craftCount, requiresTable ? craftingTable : null);
-    reportSkillProgress(bot, `Crafted ${itemName}.`);
+    const actualCraftCount = craftCount === Infinity ? num : craftCount;
+    const craftingStation = requiresTable ? craftingTable : null;
+    if (typeof bot._syncWindow === 'function' && actualCraftCount > 1) {
+        // On servers that need explicit inventory resynchronization, confirm each craft
+        // before starting the next one. These are real server acknowledgements, not timer heartbeats.
+        for (let index = 0; index < actualCraftCount; index++) {
+            assertActionOwner(bot);
+            reportSkillProgress(bot, `Crafting ${itemName} (${index + 1}/${actualCraftCount}).`);
+            await bot.craft(recipe, 1, craftingStation);
+            reportSkillProgress(bot, `Crafted ${itemName} (${index + 1}/${actualCraftCount}).`);
+            if (index < actualCraftCount - 1) await syncCraftInventory(bot);
+        }
+    } else {
+        reportSkillProgress(bot, `Crafting ${actualCraftCount} ${itemName}.`);
+        await bot.craft(recipe, actualCraftCount, craftingStation);
+        reportSkillProgress(bot, `Crafted ${itemName}.`);
+    }
     if (craftCount < num) {
         log(bot, `Not enough ${craftLimit.limitingResource} to craft ${num}, crafted ${craftCount}. You now have ${world.getInventoryCounts(bot)[itemName] ?? 0} ${itemName}.`);
     } else {
@@ -975,6 +1005,7 @@ export async function breakBlockAt(bot, x, y, z, validateBlock = null) {
             if (!block || block.name === 'air' ||
                 !validateBlock(block)) return false;
         }
+        reportSkillProgress(bot, `Digging ${block.name} at ${block.position}.`);
         await bot.dig(block, true);
         reportSkillProgress(bot, `Broke ${block.name} at ${block.position}.`);
         log(bot, `Broke ${block.name} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
@@ -1189,6 +1220,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     // will throw error if an entity is in the way, and sometimes even if the block was placed
     try {
         if (item_name.includes('bucket')) {
+            reportSkillProgress(bot, `Placing ${blockType} at ${target_dest}.`);
             const used = await useToolOnBlock(bot, item_name, buildOffBlock);
             if (!used) return false;
             log(bot, `Used ${item_name} to place ${blockType} at ${target_dest}.`);
@@ -1199,6 +1231,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
             return true;
         }
         else {
+            reportSkillProgress(bot, `Preparing to place ${blockType} at ${target_dest}.`);
             await bot.equip(block_item, 'hand');
             if (blockType.endsWith('_stairs') && (desiredProperties?.facing || desiredProperties?.half)) {
                 // Mineflayer 4.39.0 lookAt convention: 0 faces north; PI faces south.
@@ -1240,6 +1273,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
                         else await new Promise(resolve => setTimeout(resolve, 50));
                         assertActionOwner(bot);
                     }
+                    reportSkillProgress(bot, `Placing ${blockType} at ${target_dest}.`);
                     await placeWithOptions.call(bot, buildOffBlock, faceVec, {
                         forceLook: desiredProperties.facing ? 'ignore' : true,
                         half: desiredProperties.half,
@@ -1276,6 +1310,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
                     else await new Promise(resolve => setTimeout(resolve, 50));
                     assertActionOwner(bot);
                 }
+                reportSkillProgress(bot, `Placing ${blockType} at ${target_dest}.`);
                 await bot.placeBlock(buildOffBlock, faceVec);
                 reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             } finally {
@@ -2309,6 +2344,27 @@ export async function moveAway(bot, distance) {
     }
 
     const startPos = bot.entity.position.clone();
+
+    // Nearby hostile entities require the survival planner, not an arbitrary point away
+    // from the current location. Keep the result contract: success only if the bot really
+    // gained the requested distance before the bounded retreat window expires.
+    if (distance >= 10 && bot.modes?.isOn?.('self_preservation') &&
+        world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), 12)) {
+        try {
+            const fled = await avoidEnemies(bot, 16, 12);
+            assertActionOwner(bot);
+            const movedDistance = bot.entity.position.distanceTo(startPos);
+            const recovered = Boolean(fled) && !bot.interrupt_code && movedDistance > distance;
+            if (!recovered) {
+                log(bot, `Retreat did not reach the requested distance (moved ${movedDistance.toFixed(1)} of ${distance} blocks).`);
+            }
+            return recovered;
+        } catch (error) {
+            assertActionOwner(bot);
+            log(bot, `Retreat navigation failed: ${error.message}.`);
+            return false;
+        }
+    }
     const nearGoal = new pf.goals.GoalNear(startPos.x, startPos.y, startPos.z, distance);
     const invertedGoal = new pf.goals.GoalInvert(nearGoal);
 
@@ -2357,37 +2413,69 @@ export async function moveAway(bot, distance) {
     }
 }
 
-export async function moveAwayFromEntity(bot, entity, distance=16) {
+export async function moveAwayFromEntity(bot, entity, distance=16, others=[]) {
     assertActionOwner(bot);
     /**
      * Move away from the given entity and verify the final separation.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {Entity} entity, the entity to move away from.
-     * @param {number} distance, the minimum separation to reach.
-     * @returns {Promise<boolean>} true only when the requested distance is confirmed.
+     * @param {number} distance, the minimum horizontal separation to reach.
+     * @param {Entity[]} others, additional entities to end up that far from as well. None by default.
+     * @returns {Promise<boolean>} true only when the requested separation is confirmed.
      **/
-    if (!entity?.position || !bot.entity?.position || !Number.isFinite(distance) || distance <= 0 || bot.interrupt_code) {
+    if (!entity?.position || !bot.entity?.position || !Number.isFinite(distance) ||
+        distance <= 0 || bot.interrupt_code || !Array.isArray(others)) {
         return false;
     }
 
-    const initialDistance = bot.entity.position.distanceTo(entity.position);
-    if (initialDistance > distance) return true;
+    const targets = [entity, ...others];
+    if (targets.some(target => !target?.position)) return false;
 
-    const goal = new pf.goals.GoalInvert(new pf.goals.GoalFollow(entity, distance));
+    // Keep the cell-centre adjustment used by the pathfinder goal, but verify the live entity
+    // positions after navigation so a moving target cannot make a stale route count as success.
+    const targetPositions = targets.map(target => target.position.clone());
+    const isSeparatedFromLiveTargets = position => targets.every(target => {
+        const targetPosition = target.position;
+        if (!targetPosition) return false;
+        const horizontalDistance = Math.hypot(
+            position.x - targetPosition.x,
+            position.z - targetPosition.z
+        );
+        return horizontalDistance > distance ||
+            Math.abs(position.y - targetPosition.y) > distance + 1;
+    });
+
+    if (isSeparatedFromLiveTargets(bot.entity.position)) return true;
+
+    const goal = new pf.goals.Goal();
+    const apart = node => Math.min(...targetPositions.map(position =>
+        Math.hypot(node.x + 0.5 - position.x, node.z + 0.5 - position.z)
+    ));
+    goal.isEnd = node => targetPositions.every(position => {
+        const horizontalDistance = Math.hypot(
+            node.x + 0.5 - position.x,
+            node.z + 0.5 - position.z
+        );
+        return horizontalDistance > distance ||
+            Math.abs(node.y - position.y) > distance + 1;
+    });
+    goal.heuristic = node => Math.max(0, distance - apart(node));
+    goal.hasChanged = () => false;
+
+    bot.pathfinder.setMovements(new pf.Movements(bot));
     try {
-        const reached = await goToGoal(bot, goal);
-        assertActionOwner(bot);
-        const finalDistance = bot.entity.position.distanceTo(entity.position);
-        const recovered = reached && !bot.interrupt_code && finalDistance > distance;
-        if (!recovered) {
-            log(bot, `Could not move far enough away from ${entity.username || entity.name || 'the target'}.`);
-        }
-        return recovered;
+        await bot.pathfinder.goto(goal);
     } catch (error) {
         assertActionOwner(bot);
         log(bot, `Could not move away from target: ${error.message}.`);
         return false;
     }
+
+    const recovered = !bot.interrupt_code && isSeparatedFromLiveTargets(bot.entity.position);
+    if (!recovered) {
+        log(bot, `Could not move far enough away from ${entity.username || entity.name || 'the target'}.`);
+    }
+    return recovered;
 }
 
 const activeFlees = new WeakMap();
@@ -2397,7 +2485,7 @@ export function isFleeing(bot) {
     return activeFlees.has(bot);
 }
 
-export async function avoidEnemies(bot, distance=16) {
+export async function avoidEnemies(bot, distance=16, max_seconds=-1) {
     assertActionOwner(bot);
     /**
      * Move a given distance away from all nearby enemy mobs.
@@ -2428,8 +2516,14 @@ export async function avoidEnemies(bot, distance=16) {
     const unregister = onActionCleanup(bot, clearFlee);
     bot.pathfinder.setMovements(fleeMovements);
     try {
+        const startedAt = Date.now();
         let enemy = world.getNearestEntityWhere(bot, entity => mc.isHostile(entity), distance);
         while (enemy && !bot.interrupt_code) {
+            if (max_seconds > 0 && Date.now() - startedAt > max_seconds * 1000) {
+                bot.pathfinder.stop?.();
+                log(bot, `Could not get ${distance} blocks away from ${enemy.name} in ${max_seconds} seconds.`);
+                return false;
+            }
             const follow = new pf.goals.GoalFollow(enemy, distance + 1);
             bot.pathfinder.setGoal(new pf.goals.GoalInvert(follow), true);
             await new Promise(resolve => setTimeout(resolve, 500));
