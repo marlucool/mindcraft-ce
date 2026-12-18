@@ -28,6 +28,14 @@ export function getServiceUrl(agent = null) {
     return String(configured).replace(/\/+$/, '');
 }
 
+function isLoopbackHost(hostname) {
+    const host = String(hostname ?? '').replace(/^\[|\]$/g, '').toLowerCase();
+    if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return true;
+    const parts = host.split('.');
+    return parts.length === 4 && Number(parts[0]) === 127
+        && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+
 export function clearPerceptionCache() {
     cache.clear();
 }
@@ -47,9 +55,21 @@ export function serviceHeaders(extra = {}, agent = null) {
         : profile?.cartography_token
             || settings.cartography_token
             || globalThis.process?.env?.CARTOGRAPHY_TOKEN;
-    if (token)
+    if (token) {
+        const url = new URL(getServiceUrl(agent));
+        const secure = url.protocol === 'https:'
+            || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+        if (!secure) {
+            throw new Error('Refusing to send CARTOGRAPHY_TOKEN over unencrypted HTTP to a remote Cartography service. Configure HTTPS or use a loopback service.');
+        }
         headers.Authorization = `Bearer ${token}`;
+    }
     return headers;
+}
+
+export function serviceRequestOptions(extra = {}, agent = null) {
+    const headers = serviceHeaders(extra, agent);
+    return { headers, redirect: headers.Authorization ? 'error' : 'follow' };
 }
 
 export function resetPushState() {
@@ -556,7 +576,7 @@ async function requestPerception(url, timeoutMs, agent = null) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        const response = await fetch(url, { signal: controller.signal, headers: serviceHeaders({}, agent) });
+        const response = await fetch(url, { signal: controller.signal, ...serviceRequestOptions({}, agent) });
         let payload = null;
         try {
             payload = await response.json();
@@ -671,7 +691,7 @@ export function pushPosition(agent, opts = {}) {
     try {
         const request = fetch(url, {
             method: 'POST',
-            headers: serviceHeaders({ 'Content-Type': 'application/json' }, agent),
+            ...serviceRequestOptions({ 'Content-Type': 'application/json' }, agent),
             body,
             signal: AbortSignal.timeout(PUSH_TIMEOUT_MS)
         });

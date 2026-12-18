@@ -12,6 +12,7 @@ import { MemoryBank } from './memory_bank.js';
 import { SelfPrompter } from './self_prompter.js';
 import convoManager from './conversation.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
+import { keepChatPiecesPlain } from '../utils/text.js';
 import { addBrowserViewer } from './vision/browser_viewer.js';
 import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
 import settings from './settings.js';
@@ -22,6 +23,7 @@ import { DecisionService } from './decisions.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
 import { pushPositionIfMoved } from './topography/service.js';
 import { Feed } from './topography/feed.js';
+import { installFairPlay } from './fairplay/install.js';
 
 /** The chat command that applies a profile's skin, or null when the profile doesn't set one. */
 export function skinCommand(profile) {
@@ -86,30 +88,19 @@ export class Agent {
         this.seen = this.feed.seen;
         try { this.feed.attach(this.bot); } catch (e) { console.warn('[topography] chunk feed:', e?.message || e); }
         
-        // Connection Handler
-        const onDisconnect = (event, reason) => {
-            if (this._disconnectHandled) return;
-            this._disconnectHandled = true;
-
-            // Log and Analyze
-            // handleDisconnection handles logging to console and server
-            const { type } = handleDisconnection(this.name, reason);
-     
-            process.exit(1);
-        };
-        
-        // Bind events
-        this.bot.once('kicked', (reason) => onDisconnect('Kicked', reason));
-        this.bot.once('end', (reason) => onDisconnect('Disconnected', reason));
+        // Process the first connection termination once. cleanKill persists history before exiting.
+        this.bot.once('kicked', reason => this.onDisconnect('Kicked', reason));
+        this.bot.once('end', reason => this.onDisconnect('Disconnected', reason));
         this.bot.on('error', (err) => {
             if (String(err).includes('Duplicate') || String(err).includes('ECONNREFUSED')) {
-                 onDisconnect('Error', err);
+                 this.onDisconnect('Error', err);
             } else {
                  log(this.name, `[LoginGuard] Connection Error: ${String(err)}`);
             }
         });
 
         initModes(this);
+        installFairPlay(this);
 
         this.bot.on('login', () => {
             console.log(this.name, 'logged in!');
@@ -236,8 +227,10 @@ export class Agent {
                     console.warn('received whisper from other bot??')
                 }
                 else {
-                    let translation = await handleEnglishTranslation(message);
-                    this.handleMessage(username, translation);
+                    // handleMessage owns translation and the full async response pipeline.
+                    // Await it so this boundary catches rejected work instead of leaking an
+                    // unhandled rejection from the event callback.
+                    await this.handleMessage(username, message);
                 }
             } catch (error) {
                 console.error('Error handling message:', error);
@@ -264,7 +257,7 @@ export class Agent {
 
         if (save_data?.self_prompt) {
             if (init_message) {
-                this.history.add('system', init_message);
+                await this.history.add('system', init_message);
             }
             await this.self_prompter.handleLoad(save_data.self_prompt, save_data.self_prompting_state);
         }
@@ -275,14 +268,18 @@ export class Agent {
                     message: `You have restarted and this message is auto-generated. Continue the conversation with me.`,
                     start: true
                 };
-                convoManager.receiveFromBot(this.last_sender, msg_package);
+                void convoManager.receiveFromBot(this.last_sender, msg_package).catch(error => {
+                    console.warn('Failed to resume the previous bot conversation:', error?.message || error);
+                });
             }
         }
         else if (init_message) {
             await this.handleMessage('system', init_message, 2);
         }
         else {
-            this.openChat("Hello world! I am "+this.name);
+            await this.openChat("Hello world! I am "+this.name).catch(error => {
+                console.warn('Failed to send startup greeting:', error?.message || error);
+            });
         }
     }
 
@@ -323,9 +320,17 @@ export class Agent {
         convoManager.endAllConversations();
     }
 
-    async handleMessage(source, message, max_responses=null) {
+    async handleMessage(source, message, max_responses=null, externalInterrupt=null, externalInputGuard=externalInterrupt) {
         const legacyStopGeneration = this.legacyStopGeneration;
+        const historyClearEpoch = this.history?.clearEpoch;
+        const directPlayerStop = Boolean(source) && typeof message === 'string' &&
+            source !== 'system' && source !== this.name &&
+            !convoManager.isOtherAgent(source) && containsCommand(message) === '!stop';
         await this.checkTaskDone();
+        // A valid direct stop outranks a concurrent history clear: clearing history
+        // must never suppress the user's request to halt an active action.
+        if ((!directPlayerStop && this.history?.clearEpoch !== historyClearEpoch) ||
+            (externalInputGuard && !externalInputGuard())) return false;
         if (!source || !message) {
             console.warn('Received empty message from', source);
             return false;
@@ -346,20 +351,63 @@ export class Agent {
             const user_command_name = containsCommand(message);
             if (user_command_name) {
                 if (!commandExists(user_command_name)) {
-                    this.routeResponse(source, `Command '${user_command_name}' does not exist.`);
+                    await this.routeResponse(source, `Command '${user_command_name}' does not exist.`);
                     return false;
                 }
-                if (['!stop', '!restart', '!clearChat'].includes(user_command_name)) this.agentSystem?.cancelTask();
-                if (user_command_name === '!stop' && !this.agentSystem) this.legacyStopGeneration++;
-                this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
-                if (user_command_name === '!newAction') {
-                    // all user-initiated commands are ignored by the bot except for this one
-                    // add the preceding message to the history to give context for newAction
-                    this.history.add(source, message);
+                if (['!stop', '!restart', '!clearChat'].includes(user_command_name)) {
+                    if (this.agentSystem) this.agentSystem.cancelTask();
+                    else this.legacyStopGeneration++;
                 }
-                let execute_res = await executeCommand(this, message);
-                if (execute_res) 
-                    this.routeResponse(source, execute_res);
+                // Capture after this command's own cancellation, then make sure no newer
+                // stop/restart/clear superseded it while its chat announcement was pending.
+                const commandSystemGeneration = this.agentSystem?.generation;
+                const commandLegacyGeneration = this.legacyStopGeneration;
+                const commandHistoryEpoch = this.history?.clearEpoch;
+                const commandStillCurrent = () => {
+                    const generationCurrent = this.agentSystem
+                        ? this.agentSystem.generation === commandSystemGeneration
+                        : this.legacyStopGeneration === commandLegacyGeneration;
+                    // A legacy model-selected !clearChat does not advance the stop
+                    // generation. Do not let a delayed !newAction write its pre-clear
+                    // input into the replacement conversation after its announcement.
+                    const historyCurrent = user_command_name !== '!newAction' ||
+                        this.history?.clearEpoch === commandHistoryEpoch;
+                    return generationCurrent && historyCurrent;
+                };
+                let execute_res;
+                let commandExecuted = false;
+                // Commit !clearChat before awaiting chat output: a concurrent !stop must not cancel the clear.
+                if (user_command_name === '!clearChat') {
+                    execute_res = await executeCommand(this, message);
+                    commandExecuted = true;
+                }
+                const announce = async () => {
+                    try {
+                        await this.routeResponse(source, `*${source} used ${user_command_name.substring(1)}*`);
+                    } catch (error) {
+                        console.warn('Could not announce forced command:', error?.message || error);
+                    }
+                };
+                if (user_command_name === '!stop') void announce();
+                else await announce();
+                if (user_command_name !== '!stop' && !commandStillCurrent()) return false;
+                if (user_command_name === '!newAction') {
+                    // All user-initiated commands are ignored except this one; persist the
+                    // preceding request before code generation reads the conversation.
+                    await this.history.add(source, message);
+                    try {
+                        await this.history.save();
+                    } catch (error) {
+                        // The request is already present in in-memory history. Storage failure
+                        // must not prevent an explicitly requested new coding action from running.
+                        console.warn('Could not persist new-action context; continuing with in-memory history:', error?.message || error);
+                    }
+                    if (!commandStillCurrent()) return false;
+                }
+                if (!commandExecuted) execute_res = await executeCommand(this, message);
+                if (execute_res && commandStillCurrent()) {
+                    await this.routeResponse(source, execute_res);
+                }
                 return true;
             }
         }
@@ -372,8 +420,14 @@ export class Agent {
         console.log('received message from', source, ':', message);
 
         const checkInterrupt = () => legacyStopGeneration !== this.legacyStopGeneration ||
+            this.history?.clearEpoch !== historyClearEpoch ||
+            (externalInterrupt && !externalInterrupt()) ||
             this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up || convoManager.responseScheduledFor(source);
-        
+        // A clear or explicit conversation end while translation was pending invalidates
+        // the input. A newer ordinary message supersedes only the reply, not this input.
+        if (this.history?.clearEpoch !== historyClearEpoch ||
+            (externalInputGuard && !externalInputGuard())) return false;
+
         let behavior_log = this.bot.modes.flushBehaviorLog().trim();
         if (behavior_log.length > 0) {
             const MAX_LOG = 500;
@@ -383,10 +437,21 @@ export class Agent {
             behavior_log = 'Recent behaviors log: \n' + behavior_log;
             await this.history.add('system', behavior_log);
         }
+        // A conversation may end while behavior-log compaction is awaiting the model.
+        // Recheck the lifecycle boundary before recording the drained inbound message.
+        if (this.history?.clearEpoch !== historyClearEpoch ||
+            (externalInputGuard && !externalInputGuard())) return false;
 
         // Handle other user messages
         await this.history.add(source, message);
-        this.history.save();
+        try {
+            await this.history.save();
+        } catch (error) {
+            // Persistence is best-effort here: a disk failure must not prevent the model
+            // from processing an operational request such as !stop.
+            console.warn('Conversation transcript could not be saved; continuing with in-memory history:', error?.message || error);
+        }
+        if (checkInterrupt()) return false;
 
         if (!self_prompt && this.self_prompter.isActive()) // message is from user during self-prompting
             max_responses = 1; // force only respond to this message, then let self-prompting take over
@@ -396,7 +461,11 @@ export class Agent {
         for (let i=0; i<max_responses; i++) {
             if (checkInterrupt()) break;
             let history = this.history.getHistory();
-            let res = await this.prompter.promptConvo(history, !self_prompt && !from_other_bot);
+            let res = await this.prompter.promptConvo(
+                history,
+                !self_prompt && !from_other_bot,
+                () => !checkInterrupt()
+            );
             if (checkInterrupt()) break;
 
             console.log(`${this.name} full response to ${source}: ""${res}""`);
@@ -410,10 +479,19 @@ export class Agent {
 
             if (command_name) { // contains query or command
                 res = truncCommandMessage(res); // everything after the command is ignored
-                this.history.add(this.name, res);
+                // Capture ActionRuntime ownership before the first await. If a player starts
+                // a replacement action while this model-selected stop is being announced,
+                // the stale stop must not cancel the replacement.
+                const stopOwner = command_name === '!stop' ? this.actions?.owner : undefined;
+                await this.history.add(this.name, res, { compact: command_name !== '!stop' });
+                // A stop is an operational safety command, not a transcript write. Do not
+                // make dispatch depend on a potentially failing disk save.
+                if (command_name !== '!stop') await this.history.save();
                 
                 if (!commandExists(command_name)) {
-                    this.history.add('system', `Command ${command_name} does not exist.`);
+                    if (checkInterrupt()) break;
+                    await this.history.add('system', `Command ${command_name} does not exist.`);
+                    await this.history.save();
                     console.warn('Agent hallucinated command:', command_name)
                     continue;
                 }
@@ -421,43 +499,131 @@ export class Agent {
                 if (checkInterrupt()) break;
                 this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command_name));
 
-                if (settings.show_command_syntax === "full") {
-                    this.routeResponse(source, res);
-                }
-                else if (settings.show_command_syntax === "shortened") {
-                    // show only "used !commandname"
-                    let pre_message = res.substring(0, res.indexOf(command_name)).trim();
-                    let chat_message = `*used ${command_name.substring(1)}*`;
-                    if (pre_message.length > 0)
-                        chat_message = `${pre_message}  ${chat_message}`;
-                    this.routeResponse(source, chat_message);
+                // A stop is an operational safety command. Dispatch it before any
+                // optional announcement/translation so chat delivery cannot delay or
+                // prevent cancellation. Other model-selected commands retain their
+                // existing announce-before-execute behaviour.
+                if (checkInterrupt()) break;
+                let execute_res;
+                if (command_name === '!stop') {
+                    if (this.actions?.owner !== stopOwner) {
+                        console.warn('Ignoring stale model-selected !stop because a replacement action now owns ActionRuntime.');
+                        break;
+                    }
+                    // Stop this command chain as well as any legacy turn awaiting a reply.
+                    this.legacyStopGeneration++;
+                    execute_res = await executeCommand(this, res);
+                    try {
+                        if (settings.show_command_syntax === "full") {
+                            await this.routeResponse(source, res);
+                        }
+                        else if (settings.show_command_syntax === "shortened") {
+                            let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                            let chat_message = `*used ${command_name.substring(1)}*`;
+                            if (pre_message.length > 0)
+                                chat_message = `${pre_message}  ${chat_message}`;
+                            await this.routeResponse(source, chat_message);
+                        }
+                        else {
+                            const pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                            if (pre_message.length > 0)
+                                await this.routeResponse(source, pre_message);
+                        }
+                    } catch (error) {
+                        console.warn('Stop was dispatched but its optional announcement failed:', error?.message || error);
+                    }
                 }
                 else {
-                    // no command at all
-                    let pre_message = res.substring(0, res.indexOf(command_name)).trim();
-                    if (pre_message.trim().length > 0)
-                        this.routeResponse(source, pre_message);
+                    try {
+                        if (settings.show_command_syntax === "full") {
+                            await this.routeResponse(source, res);
+                        }
+                        else if (settings.show_command_syntax === "shortened") {
+                            // show only "used !commandname"
+                            let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                            let chat_message = `*used ${command_name.substring(1)}*`;
+                            if (pre_message.length > 0)
+                                chat_message = `${pre_message}  ${chat_message}`;
+                            await this.routeResponse(source, chat_message);
+                        }
+                        else {
+                            // no command at all
+                            let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                            if (pre_message.trim().length > 0)
+                                await this.routeResponse(source, pre_message);
+                        }
+                    } catch (error) {
+                        // Announcement failure must not suppress an authorised command.
+                        // The interruption check below still prevents a stale command from running.
+                        console.warn('Could not announce model-selected command; continuing execution:', error?.message || error);
+                    }
                 }
-
-                // Stop this command chain as well as any legacy turn awaiting a reply.
-                if (command_name === '!stop') this.legacyStopGeneration++;
-                let execute_res = await executeCommand(this, res);
+                if (command_name !== '!stop') {
+                    // A player stop or other interruption may arrive while the command
+                    // announcement is being translated or delivered. Revalidate authority
+                    // immediately before starting the world action.
+                    if (checkInterrupt()) break;
+                    execute_res = await executeCommand(this, res);
+                }
 
                 console.log('Agent executed:', command_name, 'and got:', execute_res);
                 used_command = true;
 
-                if (execute_res)
-                    this.history.add('system', execute_res);
-                else
+                if (execute_res) {
+                    if (command_name === '!stop') {
+                        // Persist the result after the stop has completed; storage failure
+                        // must not prevent or undo the stop itself.
+                        try {
+                            await this.history.add('system', execute_res, { compact: false });
+                            await this.history.save();
+                        } catch (error) {
+                            console.warn('Stop completed but its transcript could not be saved:', error?.message || error);
+                        }
+                        break;
+                    }
+                    await this.history.add('system', execute_res);
+                } else {
+                    await this.history.save();
                     break;
+                }
             }
             else { // conversation response
-                this.history.add(this.name, res);
-                this.routeResponse(source, res);
+                // Append without compaction so an interruption cannot strand an unsent
+                // assistant turn inside a pending summary. Keep its identity for rollback.
+                let responseTurn = null;
+                if (typeof this.history.append === 'function') {
+                    responseTurn = this.history.append(this.name, res);
+                } else {
+                    await this.history.add(this.name, res, { compact: false });
+                }
+                if (checkInterrupt()) {
+                    if (responseTurn) this.history.remove(responseTurn);
+                    break;
+                }
+                try {
+                    await this.history.save();
+                } catch (error) {
+                    if (responseTurn) this.history.remove(responseTurn);
+                    throw error;
+                }
+                if (checkInterrupt()) {
+                    if (responseTurn) {
+                        this.history.remove(responseTurn);
+                        try {
+                            await this.history.save();
+                        } catch (error) {
+                            console.error('Could not persist rollback of an interrupted reply:', error?.message || error);
+                        }
+                    }
+                    break;
+                }
+                await this.routeResponse(source, res);
+                const compacted = await this.history.compactHistory?.();
+                if (compacted) await this.history.save();
                 break;
             }
-            
-            this.history.save();
+
+            await this.history.save();
         }
 
         return used_command;
@@ -477,8 +643,8 @@ export class Agent {
             convoManager.sendToBot(to_player, message);
         }
         else {
-            // otherwise, use open chat
-            this.openChat(message);
+            // otherwise, use open chat; propagate transport/translation failures to the caller.
+            await this.openChat(message);
             // note that to_player could be another bot, but if we get here the conversation has ended
         }
     }
@@ -495,6 +661,8 @@ export class Agent {
         message = (await handleTranslation(to_translate)).trim() + " " + remaining;
         // newlines are interpreted as separate chats, which triggers spam filters. replace them with spaces
         message = message.replaceAll('\n', ' ');
+        // Prevent a long reply from being split into a server command.
+        message = keepChatPiecesPlain(message, this.bot.supportFeature?.('lessCharsInChat') ? 100 : 256);
 
         if (settings.only_chat_with.length > 0) {
             for (let username of settings.only_chat_with) {
@@ -596,7 +764,7 @@ export class Agent {
         setTimeout(async () => {
             while (true) {
                 let start = Date.now();
-                await this.update(start - last);
+                await this.updateSafely(start - last);
                 let remaining = INTERVAL - (Date.now() - start);
                 if (remaining > 0) {
                     await new Promise((resolve) => setTimeout(resolve, remaining));
@@ -616,27 +784,72 @@ export class Agent {
         await this.checkTaskDone();
     }
 
+    async updateSafely(delta) {
+        try {
+            await this.update(delta);
+            this._consecutiveUpdateFailures = 0;
+            return true;
+        } catch (error) {
+            this._consecutiveUpdateFailures = (this._consecutiveUpdateFailures || 0) + 1;
+            // Avoid flooding logs if a mode remains unavailable across several ticks.
+            if (this._consecutiveUpdateFailures === 1 || this._consecutiveUpdateFailures % 10 === 0) {
+                console.error(
+                    `Agent ${this.name} update failed; the periodic loop will continue (failure ${this._consecutiveUpdateFailures}):`,
+                    error?.stack || error
+                );
+            }
+            return false;
+        }
+    }
+
     isIdle() {
         return !this.taskAgent?.is_running && !this.actions.executing;
     }
     
 
-    cleanKill(msg='Killing agent process...', code=1) {
-        this.agentSystem?.cancelTask();
-        console.error(`[cleanKill] ${this.name}: ${msg} (exit code ${code})`);
-        this.history.add('system', msg);
-        // The connection may already be gone when cleanKill runs from an 'end'/'kicked'
-        // handler. A failed chat must not prevent history persistence or process exit.
+    onDisconnect(event, reason) {
+        if (this._disconnectHandled) return;
+        this._disconnectHandled = true;
+        let message = `Minecraft connection ended (${event}).`;
         try {
-            if (typeof this.bot?.chat === 'function') {
-                this.bot.chat(code > 1 ? 'Restarting.': 'Exiting.');
-            }
+            const result = handleDisconnection(this.name, reason);
+            if (result?.msg) message = result.msg;
         } catch (error) {
-            console.error(`[cleanKill] ${this.name}: failed to send exit message`, error?.message || error);
+            console.error(`[onDisconnect] ${this.name}: could not classify disconnect`, error?.message || error);
         }
-        this.history.save();
-        process.exit(code);
+        void this.cleanKill(message, 1).catch(error => {
+            console.error(`[onDisconnect] ${this.name}: shutdown failed`, error?.stack || error);
+            process.exit(1);
+        });
     }
+
+    cleanKill(msg='Killing agent process...', code=1) {
+        if (this._cleanKillPromise) return this._cleanKillPromise;
+        this._cleanKillPromise = (async () => {
+            this.agentSystem?.cancelTask();
+            console.error(`[cleanKill] ${this.name}: ${msg} (exit code ${code})`);
+            try {
+                await this.history?.add('system', msg, { compact: false });
+            } catch (error) {
+                console.error(`[cleanKill] ${this.name}: failed to append shutdown history`, error?.message || error);
+            }
+            try {
+                if (typeof this.bot?.chat === 'function') {
+                    this.bot.chat(code > 1 ? 'Restarting.' : 'Exiting.');
+                }
+            } catch (error) {
+                console.error(`[cleanKill] ${this.name}: failed to send exit message`, error?.message || error);
+            }
+            try {
+                await this.history?.save();
+            } catch (error) {
+                console.error(`[cleanKill] ${this.name}: failed to persist shutdown history`, error?.stack || error);
+            }
+            process.exit(code);
+        })();
+        return this._cleanKillPromise;
+    }
+
     async checkTaskDone() {
         if (this.task.data) {
             let res = this.task.isDone();

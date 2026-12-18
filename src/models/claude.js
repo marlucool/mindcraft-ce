@@ -2,6 +2,12 @@ import Anthropic from '@anthropic-ai/sdk';
 import { strictFormat } from '../utils/text.js';
 import { getKey } from '../utils/keys.js';
 import { defaultClaudeMaxTokens } from './claude_limits.js';
+import { asBlocks, markTextRequest } from './prompt_cache.js';
+import { isFreshTurn } from './prompt_layout.js';
+
+function requestSignal(options) {
+    return options?.signal ?? (typeof options?.addEventListener === 'function' ? options : undefined);
+}
 
 export class Claude {
     static prefix = 'anthropic';
@@ -18,12 +24,25 @@ export class Claude {
         this.anthropic = new Anthropic(config);
     }
 
-    async sendRequest(turns, systemMessage) {
-        const messages = strictFormat(turns);
-        // Claude 4.6 and later reject a request that ends on an assistant turn (a prefill), so close it with
-        // a user turn. Ported from r77tchan/mindcraft (MIT), as are the retry and refusal handling below.
-        if (messages[messages.length - 1].role === 'assistant')
+    async sendRequest(turns, systemMessage, _imageBuffer = null, requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
+        // The fresh block is sent once, after the conversation. Pull it off before
+        // formatting so strictFormat cannot merge it into a cached history block.
+        const sourceTurns = [...(turns ?? [])];
+        let fresh = '';
+        if (isFreshTurn(sourceTurns.at(-1))) {
+            fresh = sourceTurns.pop().content;
+        }
+        // Convert user/system turns to independent text blocks before strictFormat:
+        // adjacent turns may be merged as content arrays, but their cached bytes stay
+        // separate so a later turn does not invalidate an earlier cache marker.
+        let messages = strictFormat(sourceTurns.map(asBlocks));
+        // Claude 4.6 and later reject a request ending on an assistant turn (a prefill).
+        // A fresh user block closes conversational requests; one-shot requests need a filler.
+        if (!fresh && messages.length > 0 && messages[messages.length - 1].role === 'assistant')
             messages.push({role: 'user', content: '_'});
+        const body = markTextRequest({ system: systemMessage, messages }, { fresh });
+        messages = body.messages;
         // The default goes in a copy: the native tool path reads this.params as well, and a default written
         // into it here used to become that path's limit too.
         const params = {...this.params};
@@ -40,10 +59,10 @@ export class Claude {
             for (let attempt = 1; attempt <= 2; attempt++) {
                 const resp = await this.anthropic.messages.create({
                     model,
-                    system: systemMessage,
-                    messages: messages,
+                    system: body.system,
+                    messages,
                     ...params
-                });
+                }, signal ? { signal } : undefined);
 
                 console.log('Received.')
                 if (resp.stop_reason === 'refusal') {
@@ -63,6 +82,7 @@ export class Claude {
             }
         }
         catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if (err.message.includes("does not support image input")) {
                 res = "Vision is only supported by certain models.";
             } else {
@@ -73,7 +93,7 @@ export class Claude {
         return res;
     }
 
-    async sendVisionRequest(turns, systemMessage, imageBuffer) {
+    async sendVisionRequest(turns, systemMessage, imageBuffer, requestOptions = {}) {
         const imageMessages = [...turns];
         imageMessages.push({
             role: "user",
@@ -93,10 +113,14 @@ export class Claude {
             ]
         });
 
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, undefined, requestOptions);
     }
 
     async embed(text) {
-        throw new Error('Embeddings are not supported by Claude.');
+        const error = new Error('Embeddings are not supported by Claude.');
+        // This is a local capability limitation, not a provider request. The usage
+        // meter must not count it as an unknown-token API call.
+        error.code = 'embedding_not_supported';
+        throw error;
     }
 }

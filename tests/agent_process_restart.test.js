@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
     getAgentRestartDelay,
     shouldRestartAgent,
+    getAgentRestartLoadMemory,
     MAX_AGENT_RESTART_ATTEMPTS
 } from '../src/process/agent_process.js';
 
@@ -18,6 +19,12 @@ test('does not restart clean exits, operator SIGINT, or fatal task exit codes', 
     assert.equal(shouldRestartAgent(2, null), false);
     assert.equal(shouldRestartAgent(4, null), false);
     assert.equal(shouldRestartAgent(null, null), false);
+});
+
+test('watchdog restart preserves the current memory-loading choice while ordinary crashes keep recovery behavior', () => {
+    assert.equal(getAgentRestartLoadMemory(true, false), false);
+    assert.equal(getAgentRestartLoadMemory(true, true), true);
+    assert.equal(getAgentRestartLoadMemory(false, false), true);
 });
 
 test('uses increasing restart delays with a 10-second cap', () => {

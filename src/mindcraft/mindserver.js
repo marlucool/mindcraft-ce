@@ -21,6 +21,53 @@ let io;
 let server;
 const agent_connections = {};
 const agent_listeners = new Set();
+const agent_watchdogs = new Map();
+
+function clearAgentWatchdog(agentName) {
+    const timer = agent_watchdogs.get(agentName);
+    if (timer) clearTimeout(timer);
+    agent_watchdogs.delete(agentName);
+}
+
+export function startAgentWatchdog(agentName, options = {}) {
+    clearAgentWatchdog(agentName);
+    const connection = agent_connections[agentName];
+    const processOf = options.processOf ?? (name => mindcraft.getAgentProcess(name));
+    const agentProcess = processOf(agentName);
+    const child = agentProcess?.process;
+    if (!connection || connection.socket || !child || agentProcess.stopping) return null;
+
+    const configuredDelay = Number(globalThis.process?.env?.MINDCRAFT_AGENT_WATCHDOG_MS);
+    const delayMs = Number.isFinite(options.delayMs) && options.delayMs >= 0
+        ? options.delayMs
+        : Number.isFinite(configuredDelay) && configuredDelay > 0 ? configuredDelay : 30_000;
+
+    const timer = setTimeout(() => {
+        if (agent_watchdogs.get(agentName) !== timer) return;
+        agent_watchdogs.delete(agentName);
+
+        const currentConnection = agent_connections[agentName];
+        const currentProcess = processOf(agentName);
+        const currentChild = currentProcess?.process;
+        if (currentConnection !== connection
+            || currentProcess !== agentProcess
+            || currentChild !== child
+            || currentConnection?.socket
+            || currentProcess?.stopping
+            || child.exitCode != null
+            || child.signalCode != null) return;
+
+        console.warn(`Agent ${agentName} did not reconnect to MindServer within ${delayMs}ms; terminating the hung process.`);
+        // The process manager uses this marker to preserve the current child's
+        // memory-loading choice on this watchdog restart. Other crash restarts
+        // retain their existing automatic memory recovery policy.
+        currentProcess.watchdogRestartRequested = true;
+        child.kill?.('SIGKILL');
+    }, delayMs);
+    timer.unref?.();
+    agent_watchdogs.set(agentName, timer);
+    return timer;
+}
 
 const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
 
@@ -66,13 +113,17 @@ export function sanitizeDisplayText(value) {
 }
 
 export function registerAgent(settings, viewer_port, process_token) {
+    const name = settings.profile.name;
+    clearAgentWatchdog(name);
     const agentConnection = new AgentConnection(settings, viewer_port, process_token);
-    agent_connections[settings.profile.name] = agentConnection;
+    agent_connections[name] = agentConnection;
 }
 
 export function logoutAgent(agentName) {
+    clearAgentWatchdog(agentName);
     if (agent_connections[agentName]) {
         agent_connections[agentName].in_game = false;
+        agent_connections[agentName].socket = null;
         agentsStatusUpdate();
     }
 }
@@ -94,7 +145,10 @@ export function createMindServer(host_public = false, port = 8080) {
         if (shutdownRequested) return;
         shutdownRequested = true;
         console.log('Shutting down');
-        for (const agentName in agent_connections) mindcraft.stopAgent(agentName);
+        for (const agentName in agent_connections) {
+            clearAgentWatchdog(agentName);
+            mindcraft.stopAgent(agentName);
+        }
         setTimeout(() => {
             console.log('Exiting MindServer');
             globalThis.process.exit(0);
@@ -260,6 +314,7 @@ export function createMindServer(host_public = false, port = 8080) {
 
         socket.on('connect-agent-process', (agentName) => {
             if (!requireAgent(agentName)) return;
+            clearAgentWatchdog(agentName);
             agent_connections[agentName].socket = socket;
             curAgentName = agentName;
             socket.join(AGENT_ROOM);
@@ -269,6 +324,7 @@ export function createMindServer(host_public = false, port = 8080) {
         socket.on('login-agent', (agentName) => {
             if (!requireAgent(agentName)) return;
             if (agent_connections[agentName]) {
+                clearAgentWatchdog(agentName);
                 agent_connections[agentName].socket = socket;
                 agent_connections[agentName].in_game = true;
                 curAgentName = agentName;
@@ -286,6 +342,7 @@ export function createMindServer(host_public = false, port = 8080) {
                 agent_connections[curAgentName].in_game = false;
                 agent_connections[curAgentName].socket = null;
                 agentsStatusUpdate();
+                startAgentWatchdog(curAgentName);
             }
             if (agent_listeners.has(socket)) removeListener(socket);
         });

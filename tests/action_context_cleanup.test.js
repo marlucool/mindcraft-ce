@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cancellable, withAction } from '../src/agent/action_context.js';
+import { cancellable, onActionCleanup, releaseAction, withAction } from '../src/agent/action_context.js';
 
 const never = () => new Promise(() => {});
 
@@ -49,4 +49,34 @@ test('cancellable abort still rejects when asynchronous cleanup fails', async ()
     } finally {
         console.warn = originalWarn;
     }
+});
+
+
+test('nested action cleanups restore temporary resources in reverse acquisition order', () => {
+    const bot = { pathfinder: {
+        movements: { name: 'original' },
+        setMovements(movements) { this.movements = movements; },
+    }};
+    const original = bot.pathfinder.movements;
+    const outer = { name: 'outer mining profile' };
+    const inner = { name: 'inner navigation profile' };
+    const owner = { bot, signal: new AbortController().signal, cleanups: new Set() };
+
+    withAction(owner, () => {
+        const previousOuter = bot.pathfinder.movements;
+        onActionCleanup(bot, () => {
+            if (bot.pathfinder.movements === outer) bot.pathfinder.setMovements(previousOuter);
+        });
+        bot.pathfinder.setMovements(outer);
+
+        const previousInner = bot.pathfinder.movements;
+        onActionCleanup(bot, () => {
+            if (bot.pathfinder.movements === inner) bot.pathfinder.setMovements(previousInner);
+        });
+        bot.pathfinder.setMovements(inner);
+    });
+
+    releaseAction(owner);
+    assert.equal(bot.pathfinder.movements, original);
+    assert.equal(owner.cleanups.size, 0);
 });

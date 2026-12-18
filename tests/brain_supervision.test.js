@@ -241,3 +241,25 @@ test('unreadable saved memory is preserved and does not crash the bot',t=>{
     const backup=readdirSync(dir).find(f=>f.startsWith('memory.json.corrupt-'));
     assert.ok(backup);assert.equal(readFileSync(path.join(dir,backup),'utf8'),'{broken');
 });
+
+test('Brain pins the selected provider until its supervisory tool exchange is complete',async t=>{
+    const {system,agent}=setup(t);
+    const selected={model_name:'backup-provider'};
+    const calls=[call('say',{message:'Checking.'})];
+    const requests=[];
+    let count=0;
+    agent.prompter.brain_model={model_name:'primary-provider'};
+    agent.prompter.handleRequest=async (...args)=>{
+        requests.push({model:args[4],options:args[5]});
+        count++;
+        return count===1?['',calls,selected]:['Done',[],selected];
+    };
+    await system.brain.processRequest('Player','Check');
+    system.brain.recordToolResult(calls[0],'ok');
+    await system.brain.processRequest('Player','Continue');
+    assert.equal(requests[0].options.allowFallback,true);
+    assert.equal(requests[1].model,selected);
+    assert.equal(requests[1].options.allowFallback,false);
+    assert.equal(system.brain.exchangeStarted,false);
+    assert.equal(system.brain.exchangeModel,null);
+});

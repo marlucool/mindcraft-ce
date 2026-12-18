@@ -98,7 +98,16 @@ for (const profile of Array.isArray(settings.profiles) ? settings.profiles : [])
         // createAgent below reports a profile that cannot be read.
     }
 }
-const andyWarning = andyKeyWarning(loadedProfiles);
+const andyWarning = andyKeyWarning([
+    ...loadedProfiles,
+    {
+        brain_model: settings.brain_model,
+        task_model: settings.task_model,
+        rp_model: settings.rp_model,
+        backup_model: settings.backup_model,
+        model_selection: settings.model_selection
+    }
+]);
 if (andyWarning) console.warn(andyWarning);
 
 await Mindcraft.init(false, settings.mindserver_port, settings.auto_open_ui);

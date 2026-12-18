@@ -21,6 +21,8 @@ function makeBot({ playerPos = new Vec3(2.5, 64, 0), stacks = [{ name: 'dirt', c
         position: playerPos.clone(), height: 1.8, eyeHeight: 1.62,
     };
     bot.players = { SmokeTester: { username: 'SmokeTester', entity: player } };
+    // The player is in the bot's tracked entities as well as the server player list.
+    bot.entities[player.id] = player;
     bot.modes = { isOn: () => false, pause() {} };
     const slots = stacks.map((stack, slot) => ({ ...stack, slot, type: 3 }));
     bot.inventory = {

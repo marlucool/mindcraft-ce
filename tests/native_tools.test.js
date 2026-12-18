@@ -7,6 +7,7 @@ import { sendToolRequest, toolCallMessage } from '../src/models/_tool_request.js
 import { TaskAgent } from '../src/agent/agents/task.js';
 import { AgentSystem } from '../src/agent/agents/system.js';
 import { CodeAgent, getAugmentRegistry, validateAugmentSpec } from '../src/agent/agents/code.js';
+import { VisionInterpreter } from '../src/agent/vision/vision_interpreter.js';
 
 const tools = [{ type: 'function', function: { name: 'stats', description: 'Get stats', parameters: { type: 'object', properties: {} } } }];
 const input = [{ role: 'user', content: 'Where am I?' }];
@@ -27,6 +28,37 @@ test('native schemas retain develop commands, optional arguments and per-agent r
     setSettings({allow_insecure_coding: false});
     for (const name of ['newAction', 'generateAugment', 'executeCode'])
         assert.ok(!getToolDefinitions({}).some(t => t.function.name === name));
+});
+
+test('native vision replaces legacy look tools per bot, including execution', async () => {
+    setSettings({allow_vision:true,native_vision:true});
+    const names = agent => getToolDefinitions(agent).map(t=>t.function.name);
+    assert.ok(names({}).includes('observePosition'));
+    assert.ok(!names({}).includes('lookAtPlayer'));
+    assert.ok(!names({}).includes('lookAtPosition'));
+    assert.ok(!names({}).includes('captureView'));
+    await assert.rejects(executeTool({},'lookAtPlayer',{player_name:'a',direction:'with'}),/not found or disabled/);
+    const disabled={prompter:{profile:{native_vision:false}}};
+    assert.ok(names(disabled).includes('lookAtPlayer'));
+    assert.ok(names(disabled).includes('lookAtPosition'));
+    assert.ok(!names(disabled).includes('observePosition'));
+    setSettings({allow_vision:false,native_vision:true});
+    assert.ok(names({}).includes('lookAtPosition'));
+    assert.ok(!names({}).includes('observePosition'));
+});
+
+test('legacy look tools stay available when the native camera could not start', async () => {
+    setSettings({allow_vision:true,native_vision:true});
+    const failed={vision_interpreter:{cameraError:Object.assign(new Error('unsupported'),{code:'unsupported_version'})}};
+    const names=getToolDefinitions(failed).map(t=>t.function.name);
+    assert.ok(names.includes('lookAtPlayer'));
+    assert.ok(names.includes('lookAtPosition'));
+    assert.ok(names.includes('observePosition'));
+    const interpreter=Object.create(VisionInterpreter.prototype);
+    Object.assign(interpreter,{camera:undefined,cameraError:failed.vision_interpreter.cameraError,legacyCamera:{capture:()=>Promise.resolve('legacy_shot')}});
+    assert.equal(await interpreter._legacyCapture(),'legacy_shot');
+    interpreter.legacyCamera=undefined;
+    assert.throws(()=>interpreter._legacyCapture(),/Camera unavailable: unsupported/);
 });
 
 test('structured execution rejects malformed, unknown, disabled and out-of-range arguments before running', async t => {
@@ -201,6 +233,75 @@ test('generated augments require explicit code permission and registries are bot
     assert.equal(getAugmentRegistry(second).has('example'), false);
 });
 
+test('native conversation pins the selected provider for the rest of a tool exchange', async t => {
+    setSettings({agent_max_steps: 3});
+    const query = getCommand('!stats');
+    const original = query.perform;
+    query.perform = () => 'Position: 1,64,2';
+    t.after(() => { query.perform = original; });
+    const primary = {name: 'primary'};
+    const backup = {name: 'backup'};
+    const requests = [];
+    const agent = {
+        name: 'TestBot',
+        prompter: {
+            profile: {},
+            chat_model: primary,
+            promptTools: async (_history, _tools, model, options) => {
+                requests.push({model, options});
+                if (requests.length === 1) {
+                    return ['', [{id: 'stats-1', name: 'stats', arguments: {}}], backup];
+                }
+                return ['Done', [], model];
+            }
+        },
+        history: {add: () => Promise.resolve(), save: () => Promise.resolve()},
+        routeResponse: () => Promise.resolve()
+    };
+    const task = new TaskAgent(agent);
+    const result = await task.runLoop([...input], null, true, () => false, 3);
+
+    assert.deepEqual(requests.map(request => request.model), [primary, backup]);
+    assert.equal(requests[0].options.allowFallback, true);
+    assert.equal(requests[1].options.allowFallback, false);
+    assert.equal(result.work_done, true);
+    assert.equal(result.usedTool, true);
+});
+
+test('generated augment requests use the coding backup purpose', async t => {
+    setSettings({allow_insecure_coding: true});
+    t.after(() => setSettings({allow_insecure_coding: false}));
+    const model = {name: 'code-model'};
+    const requests = [];
+    const agent = {
+        name: 'TestBot',
+        bot: {interrupt_code: false},
+        prompter: {
+            code_model: model,
+            chat_model: model,
+            profile: {},
+            requestTools: async (...args) => {
+                requests.push(args);
+                return ['{"is_complete":true,"function_body":"return true;"}', []];
+            }
+        }
+    };
+    const codeAgent = new CodeAgent(agent);
+    codeAgent._buildMessages = async () => [
+        {role: 'system', content: 'Generate code safely.'},
+        {role: 'user', content: 'Build a test augment.'}
+    ];
+    codeAgent._saveAndRegister = async () => ({name: 'testAugment'});
+
+    const result = await codeAgent.generateAugment({
+        augment_name: 'testAugment', description: 'A test augment', parameters: [], task_context: 'test'
+    });
+
+    assert.equal(result.name, 'testAugment');
+    assert.equal(requests[0][5], 'coding');
+    assert.equal(requests[0][6].cancelRole, 'task', 'task cancellation must still abort native augment generation');
+});
+
 test('brain task replacement waits for cancellation and never runs two task loops', async () => {
     setSettings({agent_max_steps: 3});
     const agent = {name: 'TestBot', prompter: {use_brain: true},
@@ -257,4 +358,18 @@ test('new brain request after stop waits for the cancelled task rather than inje
     const active = system.activeTask;
     resolvers[1]();
     await active;
+});
+
+test('task cancellation terminates augment generation instead of retrying',async t=>{
+    t.after(()=>setSettings({allow_insecure_coding:false}));
+    setSettings({allow_insecure_coding:true});
+    let requests=0;
+    const agent={bot:{interrupt_code:false},taskAgent:{cancelJob:false},prompter:{
+        profile:{},chat_model:{},requestTools:async()=>{requests++;throw Object.assign(new Error('Request cancelled'),{code:'cancelled'});}
+    }};
+    const code=new CodeAgent(agent);
+    code._buildMessages=async()=>[{role:'system',content:'Generate'},{role:'user',content:'Test'}];
+    const result=await code.generateAugment({augment_name:'cancelledAugment',description:'test',parameters:[],task_context:'test'});
+    assert.equal(result,null);
+    assert.equal(requests,1);
 });

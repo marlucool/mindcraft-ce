@@ -2,14 +2,16 @@ import { readFileSync, mkdirSync, writeFileSync} from 'fs';
 import { Examples } from '../utils/examples.js';
 import { getCommandDocs } from '../agent/commands/index.js';
 import { SkillLibrary } from "../agent/library/skill_library.js";
-import { stringifyTurns } from '../utils/text.js';
+import { stringifyTurns, stripThinking } from '../utils/text.js';
 import { getCommand } from '../agent/commands/index.js';
 import settings from '../agent/settings.js';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { selectAPI, createModel } from './_model_map.js';
-import { sendToolRequest, supportsNativeTools } from './_tool_request.js';
+import { sendToolRequest, supportsNativeTools, compactBuildingInspections } from './_tool_request.js';
+import { visionSettings } from '../agent/vision/vision_settings.js';
+import { layoutPrompt, freshParts, withFresh as appendFresh } from './prompt_layout.js';
 import { getToolDefinitions } from '../agent/commands/tool_registry.js';
 import { responseFormatSchema } from './_response_format.js';
 import { narrationInstructions, narrationConfig } from '../agent/narration.js';
@@ -18,6 +20,31 @@ import { fetchPerception, pushPosition, isOverworld } from '../agent/topography/
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Native-tool prompts always supply live stats and inventory in their fresh message.
+const TOOL_STATE = ['$STATS', '$INVENTORY'];
+
+const PROVIDER_FAILURE_RESPONSES = new Set([
+    'my brain disconnected, try again.',
+    'my brain disconnected, please try again.',
+    'an unexpected error occurred, please try again.',
+    'no response received.',
+    'no response data.',
+    'no response from claude.',
+    'i thought too hard, sorry, try again.'
+]);
+
+export function resolveBackupModelPurposes(profile = {}) {
+    const purposes = profile.backup_model_purposes ?? [];
+    if (!Array.isArray(purposes) || purposes.some(p => typeof p !== 'string' || !p.trim())) {
+        throw new Error('backup_model_purposes must be an array of non-empty purpose names');
+    }
+    return new Set(purposes);
+}
+
+function isProviderFailureResponse(value) {
+    return typeof value === 'string' && PROVIDER_FAILURE_RESPONSES.has(value.trim().toLowerCase());
+}
 
 export class Prompter {
     constructor(agent, profile) {
@@ -83,11 +110,33 @@ export class Prompter {
         if (this.profile.max_tokens)
             max_tokens = this.profile.max_tokens;
 
-        let chat_model_profile = selectAPI(this.profile.model);
-        this.chat_model = createModel(chat_model_profile);
+        // Model constructors may normalize their params in place (Azure removes apiVersion
+        // after moving it into the SDK config). Keep an immutable source for role-specific
+        // instances so explicit pricing does not try to construct from a mutated profile.
+        const chat_model_profile = structuredClone(selectAPI(this.profile.model));
+        this.chat_model = createModel(structuredClone(chat_model_profile));
+
+        // Optional production backup model. Keep the configured primary model untouched.
+        this.backup_model = null;
+        if (this.profile.backup_model) {
+            try {
+                this.backup_model = createModel(selectAPI(structuredClone(this.profile.backup_model)));
+            } catch (error) {
+                console.warn('Could not load configured backup model:', error?.message || error);
+            }
+        }
+        // A backup endpoint is a separate trust boundary. Conversation and bot-responder
+        // prompts can contain saved summaries and player-provided data, so sharing is off
+        // unless the operator explicitly allows each purpose in the profile.
+        this.backup_model_purposes = resolveBackupModelPurposes(this.profile);
+        // A shared model keeps the primary rates captured by its usage wrappers.
+        // Explicit role rates need their own instance of the same model.
+        const defaultModelFor = role =>
+            (this.profile[`${role}_pricing`] ?? this.profile[`${role}_model_pricing`]) != null
+                ? createModel(structuredClone(chat_model_profile)) : this.chat_model;
         for (const role of ['brain','task','rp']) {
             const configured = this.profile[`${role}_model`] ?? settings[`${role}_model`];
-            this[`${role}_model`] = configured ? createModel(selectAPI(structuredClone(configured))) : this.chat_model;
+            this[`${role}_model`] = configured ? createModel(selectAPI(structuredClone(configured))) : defaultModelFor(role);
         }
         this.model_selection = this.profile.model_selection ?? settings.model_selection ?? {enabled:false};
         if (this.model_selection.enabled) {
@@ -110,8 +159,27 @@ export class Prompter {
         this.roleEpochs = new Map();
         this.usage = new UsageMeter(this.profile.usage_budget ?? settings.usage_budget,
             {file:`./bots/${this.profile.name}/usage.json`});
-        for (const model of [this.chat_model,this.brain_model,this.task_model,this.rp_model]) {
-            this.usage.instrument(model, this.profile.model_pricing ?? settings.model_pricing);
+        const pricingFor = (role, modelConfig) => {
+            const nested = modelConfig && typeof modelConfig === 'object' && !Array.isArray(modelConfig)
+                ? modelConfig.pricing : null;
+            if (role === 'backup') {
+                // A backup can be a different provider with different rates. Never
+                // price it using the primary/global rates unless the operator explicitly
+                // configured backup pricing; otherwise USD caps must fail closed.
+                return nested ?? this.profile.backup_pricing ?? this.profile.backup_model_pricing ?? null;
+            }
+            return nested ?? this.profile[`${role}_pricing`] ??
+                this.profile[`${role}_model_pricing`] ??
+                this.profile.model_pricing ?? settings.model_pricing;
+        };
+        for (const [role, model, modelConfig] of [
+            ['model', this.chat_model, this.profile.model],
+            ['brain', this.brain_model, this.profile.brain_model ?? settings.brain_model],
+            ['task', this.task_model, this.profile.task_model ?? settings.task_model],
+            ['rp', this.rp_model, this.profile.rp_model ?? settings.rp_model],
+            ['backup', this.backup_model, this.profile.backup_model]
+        ]) {
+            if (model) this.usage.instrument(model, pricingFor(role, modelConfig));
         }
         if (this.use_tools && !supportsNativeTools(this.chat_model))
             throw new Error(`Provider '${this.chat_model.constructor.prefix}' does not support native tools; select a tool-capable provider or set use_function_calling=false.`);
@@ -123,7 +191,7 @@ export class Prompter {
             this.code_model = createModel(code_model_profile);
         }
         else {
-            this.code_model = this.chat_model;
+            this.code_model = defaultModelFor('code');
         }
 
         if (this.profile.vision_model) {
@@ -131,10 +199,10 @@ export class Prompter {
             this.vision_model = createModel(vision_model_profile);
         }
         else {
-            this.vision_model = this.chat_model;
+            this.vision_model = defaultModelFor('vision');
         }
-        this.usage.instrument(this.code_model, this.profile.model_pricing ?? settings.model_pricing);
-        this.usage.instrument(this.vision_model, this.profile.model_pricing ?? settings.model_pricing);
+        this.usage.instrument(this.code_model, pricingFor('code', this.profile.code_model));
+        this.usage.instrument(this.vision_model, pricingFor('vision', this.profile.vision_model));
 
         
         let embedding_model_profile = null;
@@ -145,15 +213,36 @@ export class Prompter {
                 embedding_model_profile = null;
             }
         }
+        const budget = this.usage.config;
+        const hasUsageBudget = ['usd_per_session', 'usd_per_day', 'tokens_per_hour'].some(key => budget[key] != null);
         if (this.profile.embedding === false) {
+            this.embedding_model = null;
+        }
+        else if (hasUsageBudget && (embedding_model_profile?.api ?? chat_model_profile.api) === 'google') {
+            // Gemini embeddings do not reliably report billable token counts.
+            // Skip optional requests before they can leave a budget with unknown usage.
             this.embedding_model = null;
         }
         else if (embedding_model_profile) {
             this.embedding_model = createModel(embedding_model_profile);
         }
-        else {
+        else if (typeof this.chat_model.embed === 'function' &&
+            this.chat_model.constructor?.name !== 'Claude') {
             this.embedding_model = createModel({api: chat_model_profile.api});
         }
+        else {
+            // Optional embeddings are not supported by every chat provider (notably Claude).
+            // Disable them rather than recording a local capability error as provider usage.
+            this.embedding_model = null;
+        }
+        if (this.embedding_model?.supportsEmbeddings === false ||
+            this.embedding_model?.constructor?.name === 'Claude') {
+            // These adapters expose embed() only as a local unsupported-capability error.
+            // Disable them before instrumentation so a local failure cannot poison the
+            // budget ledger as unknown provider usage.
+            this.embedding_model = null;
+        }
+        this.usage.instrument(this.embedding_model, pricingFor('embedding', this.profile.embedding));
 
         // One chat line per bot session, whichever Andy model hits the anonymous limit.
         let andyLimitAnnounced = false;
@@ -165,18 +254,14 @@ export class Prompter {
             andyLimitAnnounced = true;
             return true;
         };
-        for (const model of [this.chat_model, this.brain_model, this.task_model, this.rp_model, this.code_model, this.vision_model, this.embedding_model]) {
+        for (const model of [this.chat_model, this.brain_model, this.task_model, this.rp_model, this.backup_model, this.code_model, this.vision_model, this.embedding_model]) {
             if (typeof model?.setRateLimitNotice === 'function') model.setRateLimitNotice(announceAndyLimit);
         }
 
         this.skill_libary = new SkillLibrary(agent, this.embedding_model);
         mkdirSync(`./bots/${name}`, { recursive: true });
-        writeFileSync(`./bots/${name}/last_profile.json`, JSON.stringify(this.profile, null, 4), (err) => {
-            if (err) {
-                throw new Error('Failed to save profile:', err);
-            }
-            console.log("Copy profile saved.");
-        });
+        writeFileSync(`./bots/${name}/last_profile.json`, JSON.stringify(this.profile, null, 4), 'utf8');
+        console.log("Copy profile saved.");
     }
 
     getName() {
@@ -312,6 +397,18 @@ export class Prompter {
         return prompt;
     }
 
+    // Keep stable instructions in the system prompt and move changing state into a fresh turn.
+    async layoutRequest(template, messages, examples = null, { keep = [] } = {}) {
+        const { system, fresh } = layoutPrompt(template, { keep });
+        return { system: await this.replaceStrings(system, messages, examples), fresh };
+    }
+
+    // Fill the template's changing sections at request time, only reading world state once spawned.
+    withFresh(messages, parts, examples = null) {
+        const inWorld = Boolean(this.agent.bot?.entity?.position && this.agent.bot?.inventory);
+        return appendFresh(messages, parts, part => this.replaceStrings(part, messages, examples), { inWorld });
+    }
+
     async checkCooldown() {
         let elapsed = Date.now() - this.last_prompt_time;
         if (elapsed < this.cooldown && this.cooldown > 0) {
@@ -319,21 +416,99 @@ export class Prompter {
         }
         this.last_prompt_time = Date.now();
     }
+    
+    async _sendWithFallback(messages, prompt, primaryModel = this.chat_model, purpose = 'chat', shouldContinue = null, requestOptions = {}) {
+        const primaryName = primaryModel === this.code_model
+            ? (this.profile.code_model?.model || this.profile.model?.model)
+            : this.profile.model?.model;
+        const models = [{ model: primaryModel, name: primaryName || 'primary model' }];
+
+        if (this.backup_model && this.backup_model !== primaryModel &&
+            this.backup_model_purposes?.has(purpose)) {
+            models.push({
+                model: this.backup_model,
+                name: this.profile.backup_model?.model || 'backup model'
+            });
+        }
+
+        const errors = [];
+        for (const candidate of models) {
+            const maxAttempts = candidate.model.maxPrompterAttempts ?? 3;
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                if (shouldContinue && !shouldContinue()) return '';
+                try {
+                    const hasRequestOptions = requestOptions && Object.keys(requestOptions).length > 0;
+                    const request = () => hasRequestOptions
+                        ? candidate.model.sendRequest(messages, prompt, undefined, requestOptions)
+                        : candidate.model.sendRequest(messages, prompt);
+                    // Keep backup-provider accounting separate from the prompt purpose.
+                    // UsageMeter uses this role to enforce explicit backup pricing before dispatch.
+                    const usageRole = candidate.model === this.backup_model ? 'backup' : purpose;
+                    const rawGeneration = this.usage?.run
+                        ? await this.usage.run(usageRole, request)
+                        : await request();
+                    // The default conversation template defines a literal tab as a
+                    // deliberate quiet turn. Preserve it; it is not a failed completion.
+                    if (purpose === 'conversation' && rawGeneration === '\t') return '\t';
+                    const generation = stripThinking(rawGeneration);
+                    const normalizedGeneration = generation.trim().toLowerCase();
+                    if (!normalizedGeneration || isProviderFailureResponse(normalizedGeneration)) {
+                        throw new Error(`Model returned no usable ${purpose} response`);
+                    }
+                    console.log(`Generated ${purpose} response (${candidate.name}):`, generation);
+                    return generation;
+                } catch (error) {
+                    errors.push(error);
+                    console.error(
+                        `Model request failed (${candidate.name}, ${purpose}, attempt ${attempt}/${maxAttempts}):`,
+                        error?.message || error
+                    );
+                    // A local budget rejection is deterministic for this request.
+                    // Do not repeat an inference that the meter has refused.
+                    if (String(error?.code || '').startsWith('budget_')) break;
+                }
+            }
+
+            if (candidate.model === primaryModel && this.backup_model && this.backup_model !== primaryModel) {
+                console.warn(`Primary model exhausted its retries; switching to backup model ${this.profile.backup_model?.model || ''}.`);
+            }
+        }
+
+        const message = `No configured model could complete the ${purpose} request.`;
+        console.error(message);
+        if (errors.length) throw new AggregateError(errors, message);
+        throw new Error(message);
+    }
 
     // Only experimental callers use the structured contract. Text/vision/memory callers
     // retain develop's string return value and provider behavior.
-    async handleRequest(source, messages = [], tools = [], response_format = null) {
+    async handleRequest(source, messages = [], tools = [], response_format = null, modelOverride = null, requestOptions = {}) {
         const templates = { brain: 'brain_agent', rp: 'rp_agent', conversation: 'conversing' };
         const key = templates[source];
         if (!key) throw new Error(`Unknown request source: ${source}`);
         const examples = this.use_tools ? {createExampleMessage: () => Promise.resolve('Use the native function interface, not inline !commands.')} : this.convo_examples;
-        let prompt = await this.replaceStrings(this.profile[key] || '', messages, examples);
-        if (source === 'brain') prompt += '\nExact Task tool names available for grants (omit tools to grant the normal set): ' +
-            getToolDefinitions(this.agent).map(t => t.function.name).join(', ');
+        const model = modelOverride || (source === 'brain' ? this.brain_model : source === 'rp' ? this.rp_model : this.chat_model);
+        // Examples are static for this native-tool request, so keep that one section in the system prompt.
+        const layout = await this.layoutRequest(this.profile[key] || '', messages, examples,
+            { keep: this.use_tools ? ['$EXAMPLES'] : [] });
+        let prompt = layout.system;
+        if (source === 'brain') {
+            const taskTools = getToolDefinitions(this.agent);
+            prompt += '\nExact Task tool names available for grants (omit tools to grant the normal set): ' +
+                taskTools.map(t => t.function.name).join(', ');
+            if (taskTools.some(t => ['observePosition', 'observeFrom', 'observePlayer'].includes(t.function.name))) {
+                const visualNames = new Set(['observePosition', 'observeFrom', 'observePlayer']);
+                prompt += '\nAvailable Task vision tool descriptions: ' + JSON.stringify(
+                    taskTools.filter(t => visualNames.has(t.function.name)).map(t => ({
+                        name: t.function.name, description: t.function.description
+                    }))
+                );
+            }
+        }
         if (source === 'brain' && this.model_selection.enabled) prompt += '\nTask model choices: ' + JSON.stringify(
             (this.model_selection.models || []).filter(m => m.enabled !== false).map(m => ({id:m.id,notes:m.notes,scores:m.scores})));
-        return await this.requestTools(messages, prompt, tools, response_format,
-            source === 'brain' ? this.brain_model : source === 'rp' ? this.rp_model : this.chat_model, source);
+        return await this.requestTools(messages, prompt, tools, response_format, model, source,
+            { fresh: layout.fresh, examples, ...requestOptions });
     }
 
     selectTaskModel(id) {
@@ -349,42 +524,90 @@ export class Prompter {
         return this.task_models.get(id);
     }
 
-    async requestTools(messages, prompt, tools = [], response_format = null, model = this.chat_model, role = 'task') {
-        const epoch = this.cancelEpoch, roleEpoch = this.roleEpochs.get(role) || 0;
+    async requestTools(messages, prompt, tools = [], response_format = null, model = this.chat_model, role = 'task',
+        { fresh = [], examples = null, allowFallback = true, cancelRole = role } = {}) {
+        const epoch = this.cancelEpoch, roleEpoch = this.roleEpochs.get(cancelRole) || 0;
         await this.checkCooldown();
-        let requestMessages = messages;
-        if (this.agent.bot?.entity?.position && this.agent.bot?.inventory) {
-            const state = await this.replaceStrings('CURRENT STATE (fresh, takes precedence over older observations):\n$STATS\n$INVENTORY', []);
-            requestMessages = [...messages, {role:'user',content:state}];
-        }
-        if (epoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) throw new Error('Request cancelled');
+        const requestMessages = await this.withFresh(messages, freshParts(fresh, TOOL_STATE), examples);
+        if (epoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(cancelRole) || 0)) throw Object.assign(new Error('Request cancelled'), {code: 'cancelled'});
         const seconds = this.profile.request_timeout_seconds ?? settings.request_timeout_seconds ?? 120;
         if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('request_timeout_seconds must be positive');
         const controller = new AbortController();
-        controller.role = role;
+        controller.role = cancelRole;
         this.pendingControllers.add(controller);
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(seconds * 1000)]);
-        let abort;
-        let text, calls;
+        let text, calls, selectedModel = null;
+        const candidates = [{model, name: 'primary model'}];
+        if (allowFallback && this.backup_model && this.backup_model !== model &&
+            this.backup_model_purposes?.has(role) && supportsNativeTools(this.backup_model)) {
+            candidates.push({model: this.backup_model, name: 'backup model'});
+        }
+        const errors = [];
+        const vision = visionSettings(this.profile, settings);
         try {
-            [text, calls] = await this.usage.run(role, () => Promise.race([
-                sendToolRequest(model, requestMessages, prompt, tools, response_format, {signal,role}),
-                new Promise((_, reject) => {
-                    abort = () => reject(signal.reason);
-                    signal.addEventListener('abort', abort, {once:true});
-                    if (signal.aborted) abort();
-                }),
-            ]));
+            for (const candidate of candidates) {
+                if (!supportsNativeTools(candidate.model)) {
+                    errors.push(new Error(`${candidate.name} does not support native tool calling`));
+                    continue;
+                }
+                const maxAttempts = candidate.model.maxPrompterAttempts ?? 3;
+                for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                    if (signal.aborted || epoch !== this.cancelEpoch ||
+                        roleEpoch !== (this.roleEpochs.get(cancelRole) || 0)) {
+                        throw Object.assign(new Error('Request cancelled'), {code: 'cancelled'});
+                    }
+                    let abort;
+                    try {
+                        const response = await this.usage.run(candidate.model === this.backup_model ? 'backup' : role, () => Promise.race([
+                            sendToolRequest(candidate.model, requestMessages, prompt, tools, response_format, { signal, role, nativeVision: vision.nativeVision, buildingTools: vision.buildingTools, maxContextImages: vision.maxContextImages, maxContextBuildingInspections: vision.maxContextBuildingInspections }),
+                            new Promise((_, reject) => {
+                                abort = () => reject(signal.reason);
+                                signal.addEventListener('abort', abort, {once:true});
+                                if (signal.aborted) abort();
+                            }),
+                        ]));
+                        const [responseText, responseCalls] = response;
+                        const cleanText = stripThinking(responseText);
+                        if (!cleanText.trim() && !responseCalls?.length) {
+                            throw new Error('Native-tool provider returned no usable response');
+                        }
+                        text = responseText;
+                        calls = responseCalls;
+                        selectedModel = candidate.model;
+                        break;
+                    } catch (error) {
+                        if (signal.aborted || epoch !== this.cancelEpoch ||
+                            roleEpoch !== (this.roleEpochs.get(cancelRole) || 0) ||
+                            String(error?.code || '').startsWith('budget_')) {
+                            throw error;
+                        }
+                        errors.push(error);
+                        console.warn(`Native-tool request failed (${candidate.name}, ${role}, attempt ${attempt}/${maxAttempts}):`,
+                            error?.message || error);
+                    } finally {
+                        signal.removeEventListener('abort', abort);
+                    }
+                }
+                if (selectedModel) break;
+                if (candidate.model === model && candidates.length > 1) {
+                    console.warn(`Primary model exhausted native-tool retries; switching to backup model for ${role}.`);
+                }
+            }
+            if (!selectedModel) {
+                throw new AggregateError(errors, `No configured model could complete the native-tool ${role} request.`);
+            }
         } finally {
-            signal.removeEventListener('abort', abort);
             this.pendingControllers.delete(controller);
         }
-        await this._saveLog(prompt, messages, JSON.stringify({ text, calls }), 'tools');
-        return [text.includes('</think>') ? text.split('</think>').pop() : text, calls];
+        const logMessages = vision.buildingTools
+            ? compactBuildingInspections(structuredClone(messages), 0, { summaries: true })
+            : messages;
+        await this._saveLog(prompt, logMessages, JSON.stringify({ text, calls }), 'tools');
+        return [stripThinking(text), calls, selectedModel];
     }
 
-    async promptTools(messages, tools) {
-        return await this.handleRequest('conversation', messages, tools);
+    async promptTools(messages, tools, model = this.chat_model, options = {}) {
+        return await this.handleRequest('conversation', messages, tools, null, model, options);
     }
 
     cancelPending(role = null) {
@@ -397,10 +620,11 @@ export class Prompter {
         }
     }
 
-    async promptConvo(messages, from_player = false) {
+    async promptConvo(messages, from_player = false, shouldContinue = null) {
         this.most_recent_msg_time = Date.now();
         let current_msg_time = this.most_recent_msg_time;
-        const superseded = () => !from_player && current_msg_time !== this.most_recent_msg_time;
+        const superseded = () => (shouldContinue && !shouldContinue()) ||
+            (!from_player && current_msg_time !== this.most_recent_msg_time);
 
         for (let i = 0; i < 3; i++) { // try 3 times to avoid hallucinations
             await this.checkCooldown();
@@ -408,21 +632,25 @@ export class Prompter {
                 return '';
             }
 
-            let prompt = this.profile.conversing;
-            prompt = await this.replaceStrings(prompt, messages, this.convo_examples);
+            const layout = await this.layoutRequest(this.profile.conversing, messages, this.convo_examples);
+            const requestMessages = await this.withFresh(messages, layout.fresh, this.convo_examples);
             let generation;
 
             try {
-                generation = await this.usage.run('conversation', () => this.chat_model.sendRequest(messages, prompt));
+                generation = await this._sendWithFallback(requestMessages, layout.system, this.chat_model, 'conversation', () => !superseded());
                 if (typeof generation !== 'string') {
                     console.error('Error: Generated response is not a string', generation);
                     throw new Error('Generated response is not a string');
                 }
                 console.log("Generated response:", generation);
-                await this._saveLog(prompt, messages, generation, 'conversation');
+                await this._saveLog(layout.system, requestMessages, generation, 'conversation');
 
             } catch (error) {
                 console.error('Error during message generation or file writing:', error);
+                if (superseded()) return '';
+                // _sendWithFallback already exhausted its per-model attempt budget.
+                // Do not repeat the complete provider sequence in the outer loop.
+                if (error instanceof AggregateError) break;
                 continue;
             }
 
@@ -445,6 +673,8 @@ export class Prompter {
             return generation;
         }
 
+        // Failure is not assistant output: the caller should end this turn quietly
+        // rather than persisting/routing an application-generated error as model text.
         return '';
     }
 
@@ -454,22 +684,24 @@ export class Prompter {
             return '```//no response```';
         }
         this.awaiting_coding = true;
-        await this.checkCooldown();
-        let prompt = this.profile.coding;
-        prompt = await this.replaceStrings(prompt, messages, this.coding_examples);
-
-        let resp;
-        try { resp = await this.usage.run('coding', () => this.code_model.sendRequest(messages, prompt)); }
-        finally { this.awaiting_coding = false; }
-        await this._saveLog(prompt, messages, resp, 'coding');
-        return resp;
+        try {
+            await this.checkCooldown();
+            const layout = await this.layoutRequest(this.profile.coding, messages, this.coding_examples);
+            const requestMessages = await this.withFresh(messages, layout.fresh, this.coding_examples);
+            const resp = await this._sendWithFallback(requestMessages, layout.system, this.code_model, 'coding');
+            await this._saveLog(layout.system, requestMessages, resp, 'coding');
+            return resp;
+        } finally {
+            // Prompt preparation, quota checks, provider calls and logging can all fail.
+            this.awaiting_coding = false;
+        }
     }
 
     async promptMemSaving(to_summarize) {
         await this.checkCooldown();
         let prompt = this.profile.saving_memory;
         prompt = await this.replaceStrings(prompt, null, null, to_summarize);
-        let resp = await this.usage.run('summary', () => this.chat_model.sendRequest([], prompt));
+        let resp = await this._sendWithFallback([], prompt, this.chat_model, 'memory summary', null, { throwOnEmpty: true });
         await this._saveLog(prompt, to_summarize, resp, 'memSaving');
         if (resp?.includes('</think>')) {
             const [_, afterThink] = resp.split('</think>');
@@ -479,20 +711,79 @@ export class Prompter {
     }
 
     async promptShouldRespondToBot(new_message) {
-        await this.checkCooldown();
-        let prompt = this.profile.bot_responder;
-        let messages = this.agent.history.getHistory();
-        messages.push({role: 'user', content: new_message});
-        prompt = await this.replaceStrings(prompt, null, null, messages);
-        let res = await this.usage.run('classifier', () => this.chat_model.sendRequest([], prompt));
-        return res.trim().toLowerCase() === 'respond';
+        try {
+            await this.checkCooldown();
+            let prompt = this.profile.bot_responder;
+            let messages = this.agent.history.getHistory();
+            messages.push({role: 'user', content: new_message});
+            prompt = await this.replaceStrings(prompt, null, null, messages);
+            let res = await this._sendWithFallback([], prompt, this.chat_model, 'bot responder');
+            return res.trim().toLowerCase() === 'respond';
+        } catch (error) {
+            // A failed classification must not escape an event/socket callback as an
+            // unhandled rejection. Fail closed and leave the incoming bot message queued.
+            console.warn('Bot-response classification failed; defaulting to not responding:', error?.message || error);
+            return false;
+        }
+    }
+
+    async requestVision(messages, systemMessage, imageBuffer, role = 'vision') {
+        const cancelEpoch = this.cancelEpoch;
+        const roleEpoch = this.roleEpochs.get(role) || 0;
+        const controller = new AbortController();
+        controller.role = role;
+        this.pendingControllers.add(controller);
+        let timeout = null;
+        let abortListener = null;
+        const aborted = new Promise((_, reject) => {
+            abortListener = () => reject(controller.signal.reason
+                ?? Object.assign(new Error('Vision request cancelled'), { name: 'AbortError' }));
+            controller.signal.addEventListener('abort', abortListener, { once: true });
+            if (controller.signal.aborted) abortListener();
+        });
+        try {
+            await Promise.race([this.checkCooldown(), aborted]);
+            if (cancelEpoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) {
+                throw Object.assign(new Error('Vision request cancelled'), { name: 'AbortError' });
+            }
+            if (!this.vision_model || typeof this.vision_model.sendVisionRequest !== 'function') {
+                throw new Error('No vision-capable model is configured for this profile.');
+            }
+            const timeoutSeconds = Number(this.profile.request_timeout_seconds ?? settings.request_timeout_seconds ?? 120);
+            if (!Number.isFinite(timeoutSeconds) || timeoutSeconds <= 0) {
+                throw new Error('request_timeout_seconds must be a positive finite number.');
+            }
+            timeout = setTimeout(() => {
+                const error = new Error(`Vision request exceeded its ${timeoutSeconds}s timeout.`);
+                error.name = 'TimeoutError';
+                controller.abort(error);
+            }, timeoutSeconds * 1000);
+            const request = Promise.resolve().then(() =>
+                this.usage.run(role, () =>
+                    this.vision_model.sendVisionRequest(messages, systemMessage, imageBuffer, controller.signal)
+                )
+            );
+            request.catch(() => {});
+            const response = await Promise.race([request, aborted]);
+            if (cancelEpoch !== this.cancelEpoch || roleEpoch !== (this.roleEpochs.get(role) || 0)) {
+                throw Object.assign(new Error('Vision request cancelled'), { name: 'AbortError' });
+            }
+            const cleanResponse = stripThinking(response);
+            if (!cleanResponse || isProviderFailureResponse(cleanResponse)) {
+                throw new Error('Vision provider returned no usable response.');
+            }
+            return cleanResponse;
+        } finally {
+            if (timeout) clearTimeout(timeout);
+            if (abortListener) controller.signal.removeEventListener('abort', abortListener);
+            this.pendingControllers.delete(controller);
+        }
     }
 
     async promptVision(messages, imageBuffer) {
-        await this.checkCooldown();
         let prompt = this.profile.image_analysis;
         prompt = await this.replaceStrings(prompt, messages, null, null, null);
-        return await this.usage.run('vision', () => this.vision_model.sendVisionRequest(messages, prompt, imageBuffer));
+        return await this.requestVision(messages, prompt, imageBuffer, 'vision');
     }
 
     async promptGoalSetting(messages, last_goals) {
@@ -505,7 +796,7 @@ export class Prompter {
         user_message = await this.replaceStrings(user_message, messages, null, null, last_goals);
         let user_messages = [{role: 'user', content: user_message}];
 
-        let res = await this.chat_model.sendRequest(user_messages, system_message);
+        let res = await this._sendWithFallback(user_messages, system_message, this.chat_model, 'goal setting');
 
         let goal = null;
         try {

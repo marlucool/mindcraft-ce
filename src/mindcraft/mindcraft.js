@@ -76,10 +76,13 @@ export async function createAgent(settings) {
 
     try {
         try {
-            const server = await getServer(settings.host, settings.port, settings.minecraft_version);
+            const requestedVersion = settings.minecraft_version;
+            const server = await getServer(settings.host, settings.port, requestedVersion);
             settings.host = server.host;
             settings.port = server.port;
-            settings.minecraft_version = server.version;
+            // A protocol-translating proxy may advertise the backend version. Keep an explicitly
+            // configured client version; only auto-detection should adopt the probed server version.
+            settings.minecraft_version = requestedVersion === 'auto' ? server.version : requestedVersion;
         } catch (error) {
             console.warn(`Error getting server:`, error);
             if (/version is incorrect/i.test(error.message || '')) {
@@ -95,8 +98,8 @@ export async function createAgent(settings) {
         }
 
         const agentProcess = new AgentProcess(agent_name, mindserver_port, process_token);
-        agentProcess.start(load_memory, init_message, agentIndex);
         agent_processes[settings.profile.name] = agentProcess;
+        agentProcess.start(load_memory, init_message, agentIndex);
     } catch (error) {
         console.error(`Error creating agent ${agent_name}:`, error);
         destroyAgent(agent_name);

@@ -2,6 +2,7 @@ import { executorCodeAgentResponseFormat } from './responseFormat.js';
 import { listAugments } from './code.js';
 import { createLogger } from '../../utils/logger.js';
 import settings from '../settings.js';
+import { visionSettings } from '../vision/vision_settings.js';
 import * as skills from '../library/skills.js';
 import * as world from '../library/world.js';
 import { Vec3 } from 'vec3';
@@ -19,9 +20,21 @@ export class ExecutorCodeAgent {
         log.info(`Task: ${task}`);
 
         let lastError = null;
+        const taskAgent = this.agent.taskAgent;
+        const taskGeneration = taskAgent?.operationGeneration;
+        const taskCancelled = () => this.agent.bot.interrupt_code || Boolean(taskAgent && (
+            taskAgent.cancelJob === true ||
+            this.agent.taskAgent !== taskAgent ||
+            taskAgent.operationGeneration !== taskGeneration
+        ));
+        const isCancelled = error => Boolean(error && (
+            error.name === 'AbortError' || error.code === 'ABORT_ERR' || error.code === 'cancelled' ||
+            /request cancelled|operation cancelled/i.test(error.message || '') ||
+            (error instanceof AggregateError && [...error.errors].some(isCancelled))
+        ));
 
         for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
-            if (this.agent.bot.interrupt_code) {
+            if (taskCancelled()) {
                 log.info('Interrupted.');
                 return 'Code execution interrupted.';
             }
@@ -31,13 +44,26 @@ export class ExecutorCodeAgent {
             let response;
             try {
                 const messages = await this._buildMessages(task, context, lastError);
+                if (taskCancelled()) return 'Code execution interrupted.';
                 const model = this.agent.prompter.code_model || this.agent.prompter.chat_model;
                 const [generation] = await this.agent.prompter.requestTools(
-                    messages.slice(1), messages[0].content, [], executorCodeAgentResponseFormat, model
+                    messages.slice(1), messages[0].content, [], executorCodeAgentResponseFormat, model,
+                    'coding', { cancelRole: 'task' }
                 );
+                if (taskCancelled()) return 'Code execution interrupted.';
                 response = this._parseResponse(generation);
             } catch (error) {
+                if (taskCancelled() || isCancelled(error)) {
+                    log.info('Code generation interrupted; not retrying.');
+                    return 'Code execution interrupted.';
+                }
                 log.error(`LLM call failed (attempt ${attempt}):`, error.message);
+                // requestTools already exhausts its bounded primary/backup attempts.
+                // Restarting it here multiplies provider dispatches without improving
+                // the code-correction attempt, so surface provider exhaustion directly.
+                if (error instanceof AggregateError) {
+                    return `Code generation failed: ${error.message}`;
+                }
                 lastError = `LLM call failed: ${error.message}`;
                 continue;
             }
@@ -48,11 +74,21 @@ export class ExecutorCodeAgent {
                 continue;
             }
 
+            if (taskCancelled()) return 'Code execution interrupted.';
+
             try {
-                const result = await this._executeCode(response.function_body);
+                const result = await this._executeCode(response.function_body, taskCancelled);
+                if (visionSettings(this.agent.prompter.profile, settings).buildingTools && result?.status && !['ok', 'partial'].includes(result.status)) {
+                    log.warn('Execution stopped:', result.text);
+                    return result;
+                }
                 log.info('Execution succeeded.');
                 return result || 'Code executed successfully.';
             } catch (error) {
+                if (taskCancelled() || isCancelled(error)) {
+                    log.info('Code execution interrupted; not retrying.');
+                    return 'Code execution interrupted.';
+                }
                 log.error(`Execution failed (attempt ${attempt}):`, error.message);
                 lastError = `Execution error: ${error.message}`;
                 continue;
@@ -93,8 +129,9 @@ export class ExecutorCodeAgent {
         ];
     }
 
-    async _executeCode(functionBody) {
+    async _executeCode(functionBody, taskCancelled = () => false) {
         if (!settings.allow_insecure_coding) throw new Error('Code execution is disabled');
+        if (taskCancelled()) return 'Code execution interrupted.';
         const agent = this.agent;
         const bot = agent.bot;
 
@@ -105,6 +142,12 @@ export class ExecutorCodeAgent {
 
         let result;
         const actionFn = async () => {
+            // Task cancellation can arrive while ActionManager is waiting for its
+            // serialized start slot. Recheck at admission, before generated code runs.
+            if (taskCancelled()) {
+                result = 'Code execution interrupted.';
+                return;
+            }
             result = await wrappedFn(agent, bot, skills, world, Vec3, skills.log);
         };
 
@@ -113,8 +156,13 @@ export class ExecutorCodeAgent {
             { timeout: settings.code_timeout_mins }
         );
 
-        if (code_return.interrupted && !code_return.timedout)
-            return 'Code execution was interrupted.';
+        // The action manager captures exceptions and returns a structured
+        // failure. Preserve it instead of reporting the error text as success.
+        // Do not retry here: the code may already have changed the world.
+        if (visionSettings(this.agent.prompter.profile, settings).buildingTools && code_return.status && !['ok', 'partial'].includes(code_return.status))
+            return code_return;
+        if (taskCancelled() || (code_return.interrupted && !code_return.timedout))
+            return 'Code execution interrupted.'
 
         return result || code_return.message || 'Code executed.';
     }

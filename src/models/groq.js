@@ -1,16 +1,22 @@
 import Groq from 'groq-sdk'
 import { getKey } from '../utils/keys.js';
+import { stripThinking } from '../utils/text.js';
 
 // THIS API IS NOT TO BE CONFUSED WITH GROK!
 // Go to grok.js for that. :)
 
 // Umbrella class for everything under the sun... That GroqCloud provides, that is.
+function requestSignal(options) {
+    return options?.signal ?? (typeof options?.addEventListener === 'function' ? options : undefined);
+}
+
 export class GroqCloudAPI {
     static prefix = 'groq';
 
     constructor(model_name, url, params) {
 
         this.model_name = model_name;
+        this.supportsEmbeddings = false;
         this.url = url;
         this.params = params || {};
 
@@ -28,7 +34,8 @@ export class GroqCloudAPI {
 
     }
 
-    async sendRequest(turns, systemMessage, stop_seq = null) {
+    async sendRequest(turns, systemMessage, stop_seq = null, requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
         // Construct messages array
         let messages = [{"role": "system", "content": systemMessage}].concat(turns);
 
@@ -54,13 +61,14 @@ export class GroqCloudAPI {
                 "stream": false,
                 "stop": stop_seq,
                 ...(this.params || {})
-            });
+            }, signal ? { signal } : undefined);
 
             res = completion.choices[0].message.content;
 
-            res = res.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+            res = stripThinking(res);
         }
         catch(err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if (err.message.includes("content must be a string")) {
                 res = "Vision is only supported by certain models.";
             } else {
@@ -71,7 +79,7 @@ export class GroqCloudAPI {
         return res;
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, requestOptions = {}) {
         const imageMessages = messages.filter(message => message.role !== 'system');
         imageMessages.push({
             role: "user",
@@ -86,10 +94,16 @@ export class GroqCloudAPI {
             ]
         });
         
-        return this.sendRequest(imageMessages);
+        // Preserve the original two-argument provider contract when no abort signal
+        // was supplied; Prompter passes a signal for cancellable live vision requests.
+        const signal = requestOptions?.signal
+            ?? (typeof requestOptions?.addEventListener === 'function' ? requestOptions : undefined);
+        return signal
+            ? this.sendRequest(imageMessages, systemMessage, null, requestOptions)
+            : this.sendRequest(imageMessages, systemMessage);
     }
 
     async embed(_) {
-        throw new Error('Embeddings are not supported by Groq.');
+        throw Object.assign(new Error('Embeddings are not supported by Groq.'), { code: 'embedding_not_supported' });
     }
 }

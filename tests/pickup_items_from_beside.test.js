@@ -25,7 +25,7 @@ function withinPickup(feet, item) {
  * for is recorded with the movement settings it used. A walk whose goal is already met changes nothing; any
  * other walk ends in the item's own cell, which may take digging or placing to get into.
  */
-function fakeBot({ itemAt, needsDiggingToReach, walkableToItem, botAt = { x: 0.5, y: 64, z: 0.5 } }) {
+function fakeBot({ itemAt, needsDiggingToReach, walkableToItem, pathStatuses = ['success', 'success', 'success'], botAt = { x: 0.5, y: 64, z: 0.5 } }) {
     const item = { id: 7, name: 'item', position: new Vec3(itemAt.x, itemAt.y, itemAt.z) };
     const walks = [];
     const listeners = new Map();
@@ -78,6 +78,10 @@ function fakeBot({ itemAt, needsDiggingToReach, walkableToItem, botAt = { x: 0.5
             bestHarvestTool: () => null,
             setMovements(movements) { this.movements = movements; },
             setGoal() {},
+            getPathFromTo(movements) {
+                const status = pathStatuses.shift() ?? 'success';
+                return [{result: {status, path: [], movements}}][Symbol.iterator]();
+            },
             async goto(goal) {
                 const movements = this.movements;
                 const placing = movements.scafoldingBlocks.length > 0;
@@ -116,7 +120,7 @@ test('an item on the lip of a hole, one block up and over, is picked up from whe
 });
 
 test('an item the bot can only reach by digging is fetched on the second try, when digging is allowed', async () => {
-    const { bot, walks, item } = fakeBot({ itemAt: { x: 4.5, y: 62, z: 0.5 }, needsDiggingToReach: true });
+    const { bot, walks, item } = fakeBot({ itemAt: { x: 4.5, y: 62, z: 0.5 }, needsDiggingToReach: true, pathStatuses: ['success', 'noPath', 'success'] });
     await pickupNearbyItems(bot, true);
     assert.equal(walks.length, 2, `two tries: ${JSON.stringify(walks)}`);
     assert.equal(walks[0].canDig, false, 'walking is tried first');
@@ -180,4 +184,31 @@ test('a blocked approach retries from a different side of the drop', async () =>
         { acceptsFirst: false, acceptsOther: true },
     ]);
     assert.equal(bot.entities[item.id], undefined);
+});
+
+test('pickup uses bounded safe-first searches before any permitted digging fallback', async () => {
+    const {bot,walks,item}=fakeBot({
+        itemAt:{x:4.5,y:62,z:0.5},
+        needsDiggingToReach:true,
+        pathStatuses:['success','noPath','success'],
+    });
+    const searchOptions=[];
+    const originalSearch=bot.pathfinder.getPathFromTo.bind(bot.pathfinder);
+    bot.pathfinder.getPathFromTo=(movements,start,goal,options)=>{
+        searchOptions.push({canDig:movements.canDig,place:movements.allow1by1towers,timeout:options.timeout});
+        return originalSearch(movements,start,goal,options);
+    };
+
+    await pickupNearbyItems(bot,true);
+
+    assert.deepEqual(searchOptions.map(x=>[x.canDig,x.place]),[
+        [false,false],
+        [false,false],
+        [true,false],
+    ]);
+    assert.ok(searchOptions.every(x=>x.timeout===750));
+    assert.equal(walks.length,2);
+    assert.equal(walks[0].canDig,false);
+    assert.equal(walks[1].canDig,true);
+    assert.ok(!bot.entities[item.id]);
 });

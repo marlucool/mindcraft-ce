@@ -26,8 +26,10 @@ export function isUnderwaterSpawn(bot) {
         }
     }
 
-    // Water plants and waterlogged blocks may occupy the head cell while Mineflayer
-    // still correctly reports that the entity is in water. Treat either signal as submerged.
+    // A loaded air cell means the head is clear even if Mineflayer's entity water
+    // flag has not caught up with the latest block update. When the cell is a plant,
+    // waterlogged block or unavailable, retain Mineflayer's water-state fallback.
+    if (headBlock && ['air', 'cave_air', 'void_air'].includes(headBlock.name)) return false;
     return WATER_BLOCK_NAMES.has(headBlock?.name) || bot.entity.isInWater === true;
 }
 

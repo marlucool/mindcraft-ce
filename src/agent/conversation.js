@@ -20,7 +20,10 @@ export class Conversation {
         this.blocked = false;
         this.in_queue = [];
         this.inMessageTimer = null;
+        this.deferredIdleTimer = null;
         this.responseGeneration = 0;
+        // Only explicit reset/end invalidates admitted input; ordinary new messages only supersede replies.
+        this.lifecycleGeneration = 0;
     }
 
     clearTimer() {
@@ -30,10 +33,15 @@ export class Conversation {
             clearTimeout(this.inMessageTimer);
             this.inMessageTimer = null;
         }
+        if (this.deferredIdleTimer) {
+            clearTimeout(this.deferredIdleTimer);
+            this.deferredIdleTimer = null;
+        }
     }
 
     reset() {
         this.clearTimer();
+        this.lifecycleGeneration++;
         this.active = false;
         this.ignore_until_start = false;
         this.in_queue = [];
@@ -41,12 +49,16 @@ export class Conversation {
 
     end() {
         this.clearTimer();
+        this.lifecycleGeneration++;
         this.active = false;
         this.ignore_until_start = true;
         const full_message = compileInMessages(this);
         if (full_message.message.trim().length > 0) {
             runDetached(
-                agent.history.add(this.name, full_message.message),
+                (async () => {
+                    await agent.history.add(this.name, full_message.message);
+                    await agent.history.save();
+                })(),
                 `Failed to archive queued conversation with ${this.name}`
             );
         }
@@ -314,13 +326,32 @@ async function _scheduleProcessInMessage(sender, received, convo, generation) {
                 _processInMessageQueue(sender);
         }, delay);
     };
+    const scheduleWhenIdle = () => {
+        if (convo.responseGeneration !== generation || convo.ignore_until_start || convo.deferredIdleTimer)
+            return;
+        const checkIdle = () => {
+            if (convo.responseGeneration !== generation || convo.ignore_until_start) {
+                convo.deferredIdleTimer = null;
+                return;
+            }
+            if (!agent.isIdle()) {
+                // TaskAgent can finish without emitting another Mineflayer idle event.
+                // Poll at a low frequency so queued conversation messages cannot stall.
+                convo.deferredIdleTimer = setTimeout(checkIdle, 100);
+                return;
+            }
+            convo.deferredIdleTimer = null;
+            scheduleResponse(fastDelay);
+        };
+        convo.deferredIdleTimer = setTimeout(checkIdle, 100);
+    };
 
     if (!agent.isIdle() && otherAgentBusy) {
-        // both are busy
-        let canTalkOver = talkOverActions.some(a => agent.actions.currentActionLabel.includes(a));
-        if (canTalkOver)
-            scheduleResponse(fastDelay);
-        // otherwise don't respond
+        // Both agents are busy. A non-talk-over message still invalidates the old
+        // response generation, so defer its replacement until this action finishes.
+        const canTalkOver = talkOverActions.some(a => agent.actions.currentActionLabel.includes(a));
+        if (canTalkOver) scheduleResponse(fastDelay);
+        else scheduleWhenIdle();
     }
     else if (otherAgentBusy)
         // other bot is busy but I'm not
@@ -378,7 +409,18 @@ function _handleFullInMessage(sender, received) {
     else if (received.start)
         agent.shut_up = false;
     convo.inMessageTimer = null;
-    runDetached(agent.handleMessage(sender, message), `Failed to handle queued conversation message from ${sender}`);
+    const responseGeneration = convo.responseGeneration;
+    const lifecycleGeneration = convo.lifecycleGeneration;
+    runDetached(
+        agent.handleMessage(
+            sender,
+            message,
+            null,
+            () => convo.responseGeneration === responseGeneration,
+            () => convo.lifecycleGeneration === lifecycleGeneration
+        ),
+        `Failed to handle queued conversation message from ${sender}`
+    );
 }
 
 function _tagMessage(message) {

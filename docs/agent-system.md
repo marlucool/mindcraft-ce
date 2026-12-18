@@ -166,7 +166,13 @@ cached input, latency and available costs are exposed through MindServer.
 Provider errors may omit usage. Unknown prices stay unknown.
 
 `model_pricing` supplies `input_per_million`, `output_per_million` and optional
-`cached_input_per_million` in USD for default role models. Roster entries and
+`cached_input_per_million` in USD for default role models. Backup endpoints are
+separate recipients: `backup_model_purposes` defaults to an empty array, so no
+prompt is shared with a backup until explicitly allowed. A `conversation` or
+`bot responder` purpose can include saved summaries and player-provided text;
+only enable it for a provider you trust with that content. With a USD budget,
+backup requests also require explicit `backup_pricing` (or pricing inside the
+backup model object) before dispatch. Roster entries and
 decisions accept their own `pricing`. Use accurate rates for configured models.
 With a USD cap, an unpriced response blocks subsequent inference rather than
 pretending it was free. Limits are checked before requests; a completed or
@@ -217,8 +223,8 @@ node tests/live/agent_scenarios.js --live-model
 Use Node 22.13+ (tested: 22.23.3). Default tests use local stubs and no paid
 inference; discovery tests need loopback permission. Live tests need Java 21 and
 a Minecraft Java 1.21.11 jar at `server_data/local-test/server.jar`, or set
-`MC_TEST_SERVER_JAR`/`MC_TEST_JAVA`. Separate ignored worlds use 55918 and
-MindServer 8083, preserving the existing local world. Keep test ports free.
+`MC_TEST_SERVER_JAR`/`MC_TEST_JAVA`. Tests create separate worlds ignored by Git.
+Keep the default test ports (Minecraft 55918 and MindServer 8083) free.
 
 The replay provider accepts JSON/JSONL `{role,text,calls}` records for controller
 regressions; optional per-record `delay_ms` reproduces inference gaps and supports

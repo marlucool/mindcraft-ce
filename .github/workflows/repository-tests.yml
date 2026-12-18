@@ -30,7 +30,7 @@ on:
       - 'package.json'
       - '.github/workflows/repository-tests.yml'
 
-# Keep push validation separate from the pull_request merge-commit validation.
+# Keep push validation separate from pull_request merge-commit validation.
 # Cancel only superseded runs for the same event and branch/PR.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -40,10 +40,32 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Install and run full test suite
+  fast-check:
+    name: Fast syntax validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+
+      - name: Check syntax of every tracked JavaScript file
+        run: |
+          git ls-files -z -- '*.js' | xargs -0 -r -n1 node --check
+
+  full-suite:
+    name: Full suite shard ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -54,8 +76,46 @@ jobs:
           node-version: 22.13.0
           cache: npm
 
+      - name: Install native dependencies for canvas
+        run: |
+          # The GitHub-hosted Ubuntu image may include a third-party Microsoft APT
+          # source that can return 403s. Canvas dependencies are all from Ubuntu;
+          # use the signed Ubuntu package source only.
+          APT_SOURCE=/etc/apt/sources.list.d/ubuntu.sources
+          test -f "$APT_SOURCE"
+          sudo apt-get update -o Dir::Etc::sourcelist="$APT_SOURCE" -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y -o Dir::Etc::sourcelist="$APT_SOURCE" -o Dir::Etc::sourceparts=- \
+            pkg-config libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
+
       - name: Install locked dependencies and apply patches
         run: npm ci
 
-      - name: Run all automated tests
-        run: npm test
+      - name: Run this shard of the full automated test suite
+        run: |
+          node --test \
+            --test-concurrency=1 \
+            --test-shard=${{ matrix.shard }}/6 \
+            --test-reporter=spec \
+            "tests/**/*.test.js"
+
+  required-validation:
+    name: Full test suite (required)
+    if: ${{ always() }}
+    needs:
+      - fast-check
+      - full-suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require syntax validation and every full-suite shard
+        env:
+          FAST_CHECK_RESULT: ${{ needs.fast-check.result }}
+          FULL_SUITE_RESULT: ${{ needs.full-suite.result }}
+        run: |
+          echo "Fast syntax validation: $FAST_CHECK_RESULT"
+          echo "Full test suite matrix: $FULL_SUITE_RESULT"
+          if [[ "$FAST_CHECK_RESULT" != "success" || "$FULL_SUITE_RESULT" != "success" ]]; then
+            echo "::error::Required validation did not pass."
+            exit 1
+          fi
+          echo "All required validation passed."

@@ -27,3 +27,117 @@ test('each role counts the tokens it wrote to the cache', () => {
     assert.equal(meter.snapshot().roles.task.written, 200);
     assert.equal(meter.snapshot().roles.task.cached, 1600);
 });
+
+test('OpenAI Responses API usage is instrumented and counted exactly once', async () => {
+    const meter = new UsageMeter();
+    const responses = {
+        async create() {
+            return {
+                output_text: 'hello',
+                usage: { input_tokens: 8, output_tokens: 4 }
+            };
+        }
+    };
+    const model = {
+        openai: { responses },
+        async sendRequest() {
+            const response = await this.openai.responses.create();
+            return response.output_text;
+        }
+    };
+
+    meter.instrument(model);
+    const result = await meter.run('chat', () => model.sendRequest());
+
+    assert.equal(result, 'hello');
+    assert.equal(meter.calls, 1);
+    assert.equal(meter.snapshot().roles.chat.input, 8);
+    assert.equal(meter.snapshot().roles.chat.output, 4);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});
+
+test('OpenAI embedding usage is instrumented and counted exactly once', async () => {
+    const meter = new UsageMeter();
+    const embeddings = {
+        async create() {
+            return {
+                data: [{ embedding: [0.1, 0.2] }],
+                usage: { prompt_tokens: 7, total_tokens: 7 }
+            };
+        }
+    };
+    const model = {
+        openai: { embeddings },
+        async embed() {
+            const response = await this.openai.embeddings.create({ input: 'test' });
+            return response.data[0].embedding;
+        }
+    };
+
+    meter.instrument(model);
+    const result = await meter.run('embedding', () => model.embed('test'));
+
+    assert.deepEqual(result, [0.1, 0.2]);
+    assert.equal(meter.calls, 1);
+    assert.equal(meter.snapshot().roles.embedding.input, 7);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});
+
+test('nested instrumented vision methods count one underlying provider request once', async () => {
+    const meter = new UsageMeter();
+    const client = {
+        chat: {
+            completions: {
+                async create() {
+                    return { usage: { prompt_tokens: 11, completion_tokens: 5 } };
+                }
+            }
+        }
+    };
+    const model = {
+        client,
+        async sendVisionRequest(turns, prompt) {
+            return this.sendRequest(turns, prompt);
+        },
+        async sendRequest() {
+            await this.client.chat.completions.create({});
+            return 'vision answer';
+        }
+    };
+
+    meter.instrument(model);
+    const result = await model.sendVisionRequest([], 'describe image');
+
+    assert.equal(result, 'vision answer');
+    assert.equal(meter.calls, 1);
+    assert.equal(meter.snapshot().roles.text.input, 11);
+    assert.equal(meter.snapshot().roles.text.output, 5);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});
+
+test('Gemini embedding usage is instrumented and counted once', async () => {
+    const meter = new UsageMeter();
+    const models = {
+        async embedContent() {
+            return {
+                embeddings: [{ values: [0.1, 0.2] }],
+                usageMetadata: { promptTokenCount: 9 }
+            };
+        }
+    };
+    const model = {
+        genAI: { models },
+        async embed() {
+            const response = await this.genAI.models.embedContent({ contents: 'text' });
+            return response.embeddings[0].values;
+        }
+    };
+
+    meter.instrument(model);
+    const result = await meter.run('embedding', () => model.embed('text'));
+
+    assert.deepEqual(result, [0.1, 0.2]);
+    assert.equal(meter.calls, 1);
+    assert.equal(meter.snapshot().roles.embedding.input, 9);
+    assert.equal(meter.snapshot().unmetered_calls, 0);
+});

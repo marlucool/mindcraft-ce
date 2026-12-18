@@ -17,7 +17,7 @@ export class AgentSystem {
     constructor(agent,{now=Date.now}={}) {
         this.agent=agent;this.now=now;this.queue=new MessageQueue();this.brain=new BrainAgent(agent,this.queue);
         this.rp=new RPAgent(agent);this.task=new TaskAgent(agent,this.queue);agent.taskAgent=this.task;
-        this.pending=Promise.resolve();this.activeTask=null;this.generation=0;this.currentDirective=null;this.lastDirective=null;
+        this.pending=Promise.resolve();this.pendingCount=0;this.processing=false;this.activeTask=null;this.generation=0;this.currentDirective=null;this.lastDirective=null;
         this.ready=false;this.lastCheck=now();this.retasks=0;this.lastFingerprint='';this.lastSaid=null;
     }
     cancelTask() {
@@ -40,8 +40,11 @@ export class AgentSystem {
         }
         const generation=this.generation;
         const interrupted=()=>generation!==this.generation||shouldInterrupt();
+        this.pendingCount++;
+        this.processing=true;
         const operation=this.pending.then(async()=>{
-            if(interrupted()) return false;
+            try {
+                if(interrupted()) return false;
             const supervision = message.startsWith('[Supervision event]');
             if (!supervision) {
                 this.retasks = 0;
@@ -81,6 +84,10 @@ export class AgentSystem {
                     await this.say(source,responseProblem(error));
                 }
                 return false;
+            }
+            } finally {
+                this.pendingCount = Math.max(0, this.pendingCount - 1);
+                this.processing = this.pendingCount > 0;
             }
         });
         this.pending=operation.catch(()=>{});
@@ -198,9 +205,20 @@ export class AgentSystem {
                 console.warn('Task failed:',error.stack||error);
                 await this.say(source,responseProblem(error));
                 if(this.ready) this.wake(source,`Task error: ${error.message}`);
+            }).catch(error => {
+                // The task error reporter itself may fail (for example chat transport).
+                // Contain that second-order failure because this task promise is detached
+                // from the request that assigned it.
+                console.error('Task lifecycle error handler failed:', error?.stack || error);
             }).finally(async()=>{
                 if(this.activeTask===active) this.activeTask=null;
-                await this.agent.history?.save();
+                try {
+                    await this.agent.history?.save();
+                } catch (error) {
+                    // A persistence failure must be visible, but must not turn the detached
+                    // task-completion promise into an unhandled rejection.
+                    console.error('Failed to save state after task completion:', error?.stack || error);
+                }
             });
         this.activeTask=active;
         return 'Task assigned.';

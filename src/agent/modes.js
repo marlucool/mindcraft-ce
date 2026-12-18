@@ -4,10 +4,31 @@ import * as mc from '../utils/mcdata.js';
 import settings from './settings.js'
 import convoManager from './conversation.js';
 
+const lastNarratedAt = new WeakMap();
+const lastNarratedLineAt = new WeakMap();
+const NARRATION_INTERVAL_MS = 2000;
+const REPEAT_NARRATION_INTERVAL_MS = 30000;
+
 async function say(agent, message) {
     agent.bot.modes.behavior_log += message + '\n';
     if (agent.shut_up || !settings.narrate_behavior) return;
-    agent.openChat(message);
+    const now = Date.now();
+    const last = lastNarratedAt.get(agent) ?? -Infinity;
+    const lineTimes = lastNarratedLineAt.get(agent) ?? new Map();
+    const lastLine = lineTimes.get(message) ?? -Infinity;
+    if (now - lastLine < REPEAT_NARRATION_INTERVAL_MS ||
+        now - last < NARRATION_INTERVAL_MS) return;
+    lastNarratedAt.set(agent, now);
+    lineTimes.set(message, now);
+    lastNarratedLineAt.set(agent, lineTimes);
+    try {
+        const result = agent.openChat(message);
+        if (result && typeof result.catch === 'function') {
+            void result.catch(error => console.warn('Mode narration failed:', error?.message || error));
+        }
+    } catch (error) {
+        console.warn('Mode narration failed:', error?.message || error);
+    }
 }
 
 // a mode is a function that is called every tick to respond immediately to the world
@@ -96,7 +117,7 @@ const modes_list = [
         active: false,
         max_stuck_time: 20,
         update: async function (agent) {
-            if (agent.isIdle() || !agent.actions.executing) return;
+            if (agent.isIdle() || !agent.actions.executing || agent.actions.handlesStuck) return;
             const bot = agent.bot;
             agent.actions.progress?.observe(bot);
             if (!agent.actions.progress || agent.actions.progress.healthy(this.max_stuck_time*1000)) return;
@@ -239,7 +260,7 @@ const modes_list = [
         last_entity: null,
         next_change: 0,
         update: function (agent) {
-            const entity = agent.bot.nearestEntity();
+            const entity = world.getNearestEntityWhere(agent.bot, () => true, 10);
             let entity_in_view = entity && entity.position.distanceTo(agent.bot.entity.position) < 10 && entity.name !== 'enderman';
             if (entity_in_view && entity !== this.last_entity) {
                 this.staring = true;
@@ -308,8 +329,10 @@ export async function execute(mode, agent, func, timeout=-1) {
         // auto prompt to respond to the interruption
         let role = convoManager.inConversation() ? agent.last_sender : 'system';
         let logs = agent.bot.modes.flushBehaviorLog();
-        agent.handleMessage(role, `(AUTO MESSAGE)Your previous action '${interrupted_action}' was interrupted by ${mode.name}.
-        Your behavior log: ${logs}\nRespond accordingly.`);
+        void agent.handleMessage(role, `(AUTO MESSAGE)Your previous action '${interrupted_action}' was interrupted by ${mode.name}.
+        Your behavior log: ${logs}\nRespond accordingly.`).catch(error => {
+            console.warn('Mode interruption response failed:', error?.message || error);
+        });
     }
 }
 

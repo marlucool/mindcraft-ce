@@ -1,6 +1,6 @@
 import OpenAIApi from 'openai';
 import { getKey } from '../utils/keys.js';
-import { strictFormat } from '../utils/text.js';
+import { strictFormat, stripThinking } from '../utils/text.js';
 
 // llama, mistral
 export class Novita {
@@ -50,18 +50,7 @@ export class Novita {
               res = 'My brain disconnected, try again.';
           }
       }
-      if (res.includes('<think>')) {
-        let start = res.indexOf('<think>');
-        let end = res.indexOf('</think>') + 8;
-        if (start != -1) {
-          if (end != -1) {
-            res = res.substring(0, start) + res.substring(end);
-          } else {
-            res = res.substring(0, start+7);
-          }
-        }
-        res = res.trim();
-      }
+      res = stripThinking(res);
       return res;
   }
 

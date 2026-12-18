@@ -39,6 +39,19 @@ test('usesAndyAPI detects the main and role model fields', () => {
     assert.equal(usesAndyAPI({ model: { api: 'andy', model: 'auto' } }), true);
     assert.equal(usesAndyAPI({ brain_model: 'andy/auto/mindcraft' }), true);
     assert.equal(usesAndyAPI({ embedding: { model: 'andy/auto/mindcraft' } }), true);
+    assert.equal(usesAndyAPI({ backup_model: { api: 'andy', model: 'auto' } }), true);
+    assert.equal(usesAndyAPI({
+        model_selection: {
+            enabled: true,
+            models: [{ id: 'worker', model: { api: 'andy', model: 'auto' } }]
+        }
+    }), true);
+    assert.equal(usesAndyAPI({
+        model_selection: {
+            enabled: false,
+            models: [{ id: 'worker', model: { api: 'andy', model: 'auto' } }]
+        }
+    }), false);
     assert.equal(usesAndyAPI({ model: 'ollama/llama3.2' }), false);
     assert.equal(usesAndyAPI({ model: { api: 'openai', model: 'gpt-5.4' } }), false);
     assert.equal(usesAndyAPI({}), false);

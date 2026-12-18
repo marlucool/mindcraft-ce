@@ -1,18 +1,9 @@
-import { strictFormat } from '../utils/text.js';
+import { strictFormat, stripThinking } from '../utils/text.js';
 
-export function selectResponseText(content, thinking = '') {
-    const text = typeof content === 'string' ? content : '';
-    const answer = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-    if (answer) return answer;
-    const trace = [];
-    text.replace(/<think>([\s\S]*?)<\/think>/g, (_, inner) => {
-        trace.push(inner.trim());
-        return '';
-    });
-    const fromTrace = trace.filter(Boolean).join('\n').trim();
-    if (fromTrace) return fromTrace;
-    const separate = typeof thinking === 'string' ? thinking.trim() : '';
-    return separate || text.trim();
+const EMPTY_ANSWER_RETRIES = 1;
+
+export function selectResponseText(content) {
+    return stripThinking(content);
 }
 
 export class Ollama {
@@ -23,69 +14,109 @@ export class Ollama {
         this.url = url || 'http://127.0.0.1:11434';
         this.chat_endpoint = '/api/chat';
         this.embedding_endpoint = '/api/embed';
+        this.maxAttempts = 5;
+        this.maxPrompterAttempts = 1;
     }
 
-    async sendRequest(turns, systemMessage, imageBuffer = null) {
+    async sendRequest(turns, systemMessage, imageBuffer = null, { signal } = {}) {
         let model = this.model_name || 'sweaterdog/andy-4:micro-q8_0';
         let messages = strictFormat(turns.map(turn => ({ ...turn })));
         messages.unshift({ role: 'system', content: systemMessage });
         if (imageBuffer) {
             messages.push({ role: 'user', content: systemMessage, images: [imageBuffer.toString('base64')] });
         }
-        const maxAttempts = 5;
+        const maxAttempts = this.maxAttempts;
         let attempt = 0;
         let finalRes = null;
+        let emptyAnswers = 0;
 
         while (attempt < maxAttempts) {
             attempt++;
             console.log(`Awaiting ${this.constructor.prefix} response... (model: ${model}, attempt: ${attempt})`);
             let res;
-            let thinking = '';
             try {
                 let apiResponse = await this.send(this.chat_endpoint, {
                     model: model,
                     messages: messages,
                     stream: false,
                     ...(this.params || {})
-                });
+                }, { signal });
                 if (typeof apiResponse?.message?.content !== 'string') {
                     throw new Error('Ollama returned no chat message.');
                 }
                 res = apiResponse.message.content;
-                thinking = typeof apiResponse.message.thinking === 'string' ? apiResponse.message.thinking : '';
             } catch (err) {
                 if (err.message.toLowerCase().includes('context length') && turns.length > 1) {
                     console.log('Context length exceeded, trying again with shorter context.');
-                    return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer);
+                    return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer, { signal });
+                }
+                if (signal?.aborted) {
+                    throw signal.reason ?? Object.assign(new Error('Ollama request aborted'), { name: 'AbortError' });
                 }
                 console.log(err);
                 const retryable = err.status === 429 || (err.status >= 500 && err.status < 600) || !err.status;
                 if (retryable && attempt < maxAttempts) {
                     const delayMs = Math.min(1000 * 2 ** (attempt - 1), 10000);
                     console.log(`Ollama request failed (${err.status ?? 'network error'}), retrying in ${delayMs}ms...`);
-                    await new Promise(resolve => setTimeout(resolve, delayMs));
+                    await this.wait(delayMs, signal);
                     continue;
                 }
-                throw new Error(`Ollama request failed after retry handling: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+                // A provider failure is not a completed model response. Let callers decide
+                // whether to retry (conversation) or preserve stored data (memory compaction).
+                throw err;
             }
 
-            const hasOpenTag = res.includes("<think>");
-            const hasCloseTag = res.includes("</think>");
+            const lowerRes = res.toLowerCase();
+            const firstOpen = lowerRes.indexOf('<think>');
+            const firstClose = lowerRes.indexOf('</think>');
+            if (firstClose !== -1 && (firstOpen === -1 || firstClose < firstOpen)) {
+                res = '<think>' + res;
+            }
 
-            if ((hasOpenTag && !hasCloseTag)) {
-                console.warn("Partial <think> block detected. Re-generating...");
+            const lowerMarkers = res.toLowerCase();
+            if (lowerMarkers.lastIndexOf('<think>') > lowerMarkers.lastIndexOf('</think>')) {
+                console.warn('Partial <think> block detected. Re-generating...');
                 if (attempt < maxAttempts) continue;
+                throw new Error('Ollama returned no usable answer outside its reasoning trace.');
             }
-            if (hasCloseTag && !hasOpenTag) res = '<think>' + res;
-            finalRes = selectResponseText(res, thinking);
+
+            finalRes = selectResponseText(res);
+            if (!finalRes) {
+                if (emptyAnswers < EMPTY_ANSWER_RETRIES && attempt < maxAttempts) {
+                    emptyAnswers++;
+                    console.warn('Empty answer outside the reasoning. Re-generating...');
+                    continue;
+                }
+                console.warn('No answer outside the reasoning after retry; refusing to use reasoning as the answer.');
+                throw new Error('Ollama returned no usable answer outside its reasoning trace.');
+            }
             break;
         }
 
         if (finalRes == null) {
             console.warn("Could not get a valid response after max attempts.");
-            finalRes = 'I thought too hard, sorry, try again.';
+            throw new Error('Ollama did not return a usable answer after maximum attempts.');
         }
         return finalRes;
+    }
+
+    async wait(delayMs, signal) {
+        if (signal?.aborted) {
+            throw signal.reason ?? Object.assign(new Error('Ollama request aborted'), { name: 'AbortError' });
+        }
+        return await new Promise((resolve, reject) => {
+            let timer;
+            const cleanup = () => signal?.removeEventListener('abort', abort);
+            const finish = () => { cleanup(); resolve(); };
+            const abort = () => {
+                clearTimeout(timer);
+                cleanup();
+                reject(signal.reason ?? Object.assign(new Error('Ollama request aborted'), { name: 'AbortError' }));
+            };
+            timer = setTimeout(finish, delayMs);
+            signal?.addEventListener('abort', abort, { once: true });
+            if (signal?.aborted) abort();
+        });
     }
 
     async embed(text) {
@@ -113,7 +144,9 @@ export class Ollama {
         return await res.json();
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
-        return await this.sendRequest(messages, systemMessage, imageBuffer);
+    async sendVisionRequest(messages, systemMessage, imageBuffer, requestOptions = {}) {
+        const signal = requestOptions?.signal
+            ?? (typeof requestOptions?.addEventListener === 'function' ? requestOptions : undefined);
+        return await this.sendRequest(messages, systemMessage, imageBuffer, { signal });
     }
 }

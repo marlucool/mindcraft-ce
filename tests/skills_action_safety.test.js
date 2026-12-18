@@ -2,7 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
+import minecraftData from 'minecraft-data';
 import { startDoorInterval, useDoor } from '../src/agent/library/skills.js';
+
+const registry = minecraftData('1.21.11');
 
 test('door recovery timers are independent between bots', () => {
     const originalSetInterval = globalThis.setInterval;
@@ -40,8 +43,11 @@ test('door recovery timers are independent between bots', () => {
 test('useDoor returns a clear failure if the selected door disappears before arrival', async () => {
     const bot = {
         output: '',
-        entity: { position: new Vec3(0, 64, 0) },
-        pathfinder: { setGoal() {}, isMoving: () => false },
+        registry,
+        game: { gameMode: 'survival' },
+        inventory: { items: () => [] },
+        entity: { position: new Vec3(0, 64, 0), height: 1.8, width: 0.6 },
+        pathfinder: { setGoal() {}, isMoving: () => false, setMovements() {} },
         blockAt: () => null,
         lookAt: async () => assert.fail('must not look at a missing door'),
         activateBlock: async () => assert.fail('must not activate a missing door'),

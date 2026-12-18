@@ -1,6 +1,6 @@
 import settings from '../settings.js';
 import { planBridge } from '../library/bridge_plan.js';
-import { getServiceUrl, getDimension, terrainAgentName, serviceHeaders } from '../topography/service.js';
+import { getServiceUrl, getDimension, terrainAgentName, serviceRequestOptions } from '../topography/service.js';
 
 const REQUEST_TIMEOUT_MS = 5000;
 const MAX_RUNS = 80;
@@ -66,7 +66,7 @@ async function queryService(endpoint, params, agent = null) {
     const url = `${baseUrl}${endpoint}?${search.toString()}`;
     let response;
     try {
-        response = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), headers: serviceHeaders({}, agent) });
+        response = await fetch(url, { ...serviceRequestOptions({}, agent), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     } catch (error) {
         throw new Error(`cannot reach topography service at ${baseUrl} (${error.message})`, { cause: error });
     }

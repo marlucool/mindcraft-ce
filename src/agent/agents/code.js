@@ -62,8 +62,22 @@ export class CodeAgent {
         const { augment_name, description, parameters, task_context } = spec;
         log.info(`Generating augment: ${augment_name}`);
 
+        const taskAgent = this.agent.taskAgent;
+        const taskGeneration = taskAgent?.operationGeneration;
+        const isCancelled = () => this.agent.bot.interrupt_code || Boolean(taskAgent && (
+            taskAgent.cancelJob === true ||
+            this.agent.taskAgent !== taskAgent ||
+            taskAgent.operationGeneration !== taskGeneration
+        ));
+
+        const isCancellationError = error => Boolean(error && (
+            error.name === 'AbortError' || error.code === 'ABORT_ERR' || error.code === 'cancelled' ||
+            /request cancelled|operation cancelled/i.test(error.message || '') ||
+            (error instanceof AggregateError && [...error.errors].some(isCancellationError))
+        ));
+
         for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
-            if (this.agent.bot.interrupt_code) {
+            if (isCancelled()) {
                 log.info('Interrupted.');
                 return null;
             }
@@ -73,13 +87,31 @@ export class CodeAgent {
             let response;
             try {
                 const messages = await this._buildMessages(spec);
+                // Prompt preparation can await skill-document retrieval. Task cancellation
+                // during that wait must prevent admission of a new primary/backup request.
+                if (isCancelled()) {
+                    log.info('Generation cancelled during prompt preparation.');
+                    return null;
+                }
                 const model = this.agent.prompter.code_model || this.agent.prompter.chat_model;
                 const [generation] = await this.agent.prompter.requestTools(
-                    messages.slice(1), messages[0].content, [], codeAgentResponseFormat, model
+                    messages.slice(1), messages[0].content, [], codeAgentResponseFormat, model, 'coding', {cancelRole: 'task'}
                 );
+                if (isCancelled()) {
+                    log.info('Generation cancelled.');
+                    return null;
+                }
                 response = this._parseResponse(generation);
             } catch (error) {
+                if (isCancelled() || isCancellationError(error)) {
+                    log.info('Generation cancelled.');
+                    return null;
+                }
                 log.error(`LLM call failed (attempt ${attempt}):`, error.message);
+                // requestTools already exhausted its bounded provider/backup attempts.
+                // Retrying it here multiplies provider dispatches; only invalid generated
+                // output should consume another augment-correction attempt.
+                if (error instanceof AggregateError) return null;
                 continue;
             }
 
@@ -93,6 +125,10 @@ export class CodeAgent {
             );
 
             try {
+                if (isCancelled()) {
+                    log.info('Generation cancelled before augment registration.');
+                    return null;
+                }
                 const tool = await this._saveAndRegister(augment_name, source);
                 log.info(`Generated augment: ${augment_name}`);
                 return tool;

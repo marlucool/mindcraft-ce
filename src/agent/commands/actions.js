@@ -1,4 +1,6 @@
 import * as skills from '../library/skills.js';
+import * as world from '../library/world.js';
+import { routeOrNull } from '../library/route_travel.js';
 import settings from '../settings.js';
 import convoManager from '../conversation.js';
 
@@ -38,7 +40,7 @@ export const actionsList = [
         perform: async function(agent, prompt) {
             // just ignore prompt - it is now in context in chat history
             if (!settings.allow_insecure_coding) { 
-                agent.openChat('newAction is disabled. Enable with allow_insecure_coding=true in settings.js');
+                await agent.openChat('newAction is disabled. Enable with allow_insecure_coding=true in settings.js');
                 return "newAction not allowed! Code writing is disabled in settings. Notify the user.";
             }
             let result = "";
@@ -71,8 +73,8 @@ export const actionsList = [
         name: '!stfu',
         description: 'Stop all chatting and self prompting, but continue current action.',
         perform: async function (agent) {
-            agent.openChat('Shutting up.');
             agent.shutUp();
+            await agent.openChat('Shutting up.');
             return;
         }
     },
@@ -88,6 +90,7 @@ export const actionsList = [
         description: 'Clear the chat history.',
         perform: async function (agent) {
             agent.history.clear();
+            await agent.history.save();
             return agent.name + "'s chat history was cleared, starting new conversation from scratch.";
         }
     },
@@ -125,6 +128,8 @@ export const actionsList = [
             'closeness': {type: 'float', description: 'How close to get to the location.', domain: [0, Infinity]}
         },
         perform: runAsAction(async (agent, x, y, z, closeness) => {
+            const routed = await routeOrNull(agent, { x, y, z }, { closeness });
+            if (routed) return routed;
             return await skills.goToPosition(agent.bot, x, y, z, closeness);
         })
     },
@@ -182,6 +187,8 @@ export const actionsList = [
                 skills.log(agent.bot, `No location named "${name}" saved.`);
                 return false;
             }
+            const routed = await routeOrNull(agent, { x: pos[0], y: pos[1], z: pos[2] }, { closeness: 1, label: name });
+            if (routed) return routed;
             return await skills.goToPosition(agent.bot, pos[0], pos[1], pos[2], 1);
         })
     },
@@ -325,7 +332,7 @@ export const actionsList = [
         description: 'Attack a specific player until they die or run away. Remember this is just a game and does not cause real life harm.',
         params: {'player_name': { type: 'string', description: 'The name of the player to attack.'}},
         perform: runAsAction(async (agent, player_name) => {
-            let player = agent.bot.players[player_name]?.entity;
+            let player = world.getPlayerEntity(agent.bot, player_name);
             if (!player) {
                 skills.log(agent.bot, `Could not find player ${player_name}.`);
                 return false;
@@ -384,7 +391,7 @@ export const actionsList = [
         name: '!endGoal',
         description: 'Call when you have accomplished your goal. It will stop self-prompting and the current action. ',
         perform: async function (agent) {
-            agent.self_prompter.stop();
+            await agent.self_prompter.stop();
             return 'Self-prompting stopped.';
         }
     },
@@ -418,11 +425,13 @@ export const actionsList = [
         perform: async function (agent, player_name, message) {
             if (!convoManager.isOtherAgent(player_name))
                 return player_name + ' is not a bot, cannot start conversation.';
-            if (convoManager.inConversation() && !convoManager.inConversation(player_name)) 
+            if (convoManager.inConversation(player_name)) {
+                await agent.history.add('system', "You are already in conversation with " + player_name + ". Don't use this command to talk to them.");
+                return;
+            }
+            if (convoManager.inConversation())
                 convoManager.forceEndCurrentConversation();
-            else if (convoManager.inConversation(player_name))
-                agent.history.add('system', 'You are already in conversation with ' + player_name + '. Don\'t use this command to talk to them.');
-            convoManager.startConversation(player_name, message);
+            await convoManager.startConversation(player_name, message);
         }
     },
     {

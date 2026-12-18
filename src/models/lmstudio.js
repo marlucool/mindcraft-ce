@@ -1,5 +1,5 @@
 import OpenAIApi from 'openai';
-import { strictFormat } from '../utils/text.js';
+import { strictFormat, stripThinking } from '../utils/text.js';
 
 export class LMStudio {
     static prefix = 'lmstudio';
@@ -12,7 +12,8 @@ export class LMStudio {
         });
     }
 
-    async sendRequest(turns, systemMessage, stop_seq='***') {
+    async sendRequest(turns, systemMessage, stop_seq='***', requestOptions = {}) {
+        const signal = requestOptions?.signal;
         let messages = [{ role: 'system', content: systemMessage }].concat(strictFormat(turns));
         let model = this.model_name || 'andy-4.1';
         let res = null;
@@ -25,19 +26,17 @@ export class LMStudio {
                 stop: stop_seq,
                 ...(this.params || {})
             };
-            const completion = await this.openai.chat.completions.create(pack);
+            const completion = await this.openai.chat.completions.create(pack, signal ? { signal } : undefined);
             if (completion.choices[0].finish_reason === 'length')
                 throw new Error('Context length exceeded');
             console.log('Received.');
             res = completion.choices[0].message.content;
-            if (res.includes('</think>')) {
-                if (!res.includes('<think>')) res = '<think>' + res;
-                res = res.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-            }
+            res = stripThinking(res);
         } catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if ((err.message === 'Context length exceeded' || err.code === 'context_length_exceeded') && turns.length > 1) {
                 console.log('Context length exceeded, trying again with shorter context.');
-                return await this.sendRequest(turns.slice(1), systemMessage, stop_seq);
+                return await this.sendRequest(turns.slice(1), systemMessage, stop_seq, requestOptions);
             } else {
                 console.log(err);
                 res = 'My brain disconnected, try again.';
@@ -46,7 +45,7 @@ export class LMStudio {
         return res;
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, signal) {
         const imageMessages = [...messages];
         imageMessages.push({
             role: 'user',
@@ -58,7 +57,7 @@ export class LMStudio {
                 }
             ]
         });
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, '***', { signal });
     }
 
     async embed(text) {

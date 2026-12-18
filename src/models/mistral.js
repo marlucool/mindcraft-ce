@@ -24,6 +24,7 @@ export class Mistral {
                 apiKey: getKey("MISTRAL_API_KEY")
             }
         );
+        this.client = this.#client;
 
         
         // Prevents the following code from running when model not specified
@@ -36,7 +37,8 @@ export class Mistral {
         }
     }
 
-    async sendRequest(turns, systemMessage) {
+    async sendRequest(turns, systemMessage, requestOptions = {}) {
+        const signal = requestOptions?.signal;
 
         let result;
 
@@ -49,14 +51,15 @@ export class Mistral {
             messages.push(...strictFormat(turns));
 
             console.log('Awaiting mistral api response...')
-            const response  = await this.#client.chat.complete({
+            const response  = await this.client.chat.complete({
                 model,
                 messages,
                 ...(this.params || {})
-            });
+            }, signal ? { signal } : undefined);
 
             result = response.choices[0].message.content;
         } catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             if (err.message.includes("A request containing images has been given to a model which does not have the 'vision' capability.")) {
                 result = "Vision is only supported by certain models.";
             } else {
@@ -68,7 +71,7 @@ export class Mistral {
         return result;
     }
 
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, signal) {
         const imageMessages = [...messages];
         imageMessages.push({
             role: "user",
@@ -81,7 +84,7 @@ export class Mistral {
             ]
         });
         
-        return this.sendRequest(imageMessages, systemMessage);
+        return this.sendRequest(imageMessages, systemMessage, { signal });
     }
 
     async embed(text) {

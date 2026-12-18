@@ -1,58 +1,121 @@
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
 import * as mc from '../../utils/mcdata.js';
+import { worldQueries } from './world_queries.js';
 
 
-export function getNearestFreeSpace(bot, size=1, distance=8) {
+const EMPTY_BUILD_CELLS = new Set(['air', 'cave_air', 'void_air']);
+
+function hasFullBuildSupport(block) {
+    if (!block || block.boundingBox !== 'block') return false;
+    // A non-empty collision box is not necessarily a full-height, full-width
+    // support surface (slabs, carpets and many stairs are not suitable).
+    // Require at least one collision shape to cover the complete top face.
+    if (!Array.isArray(block.shapes)) return true;
+    return block.shapes.some(shape =>
+        Array.isArray(shape) && shape.length >= 6 &&
+        Number.isFinite(shape[0]) && Number.isFinite(shape[2]) &&
+        Number.isFinite(shape[3]) && Number.isFinite(shape[4]) &&
+        Number.isFinite(shape[5]) &&
+        shape[0] <= 0.001 && shape[2] <= 0.001 &&
+        shape[3] >= 0.999 && shape[4] >= 0.999 && shape[5] >= 0.999
+    );
+}
+
+export function getNearestFreeSpace(bot, width=1, distance=8, depth=width, clearanceHeight=1, verticalOffset=0) {
     /**
-     * Get the nearest empty space with solid blocks beneath it of the given size.
-     * @param {Bot} bot - The bot to get the nearest free space for.
-     * @param {number} size - The (size x size) of the space to find, default 1.
-     * @param {number} distance - The maximum distance to search, default 8.
-     * @returns {Vec3} - The south west corner position of the nearest free space.
-     * @example
-     * let position = world.getNearestFreeSpace(bot, 1, 8);
-     **/
-    let empty_pos = bot.findBlocks({
-        matching: (block) => {
-            return block && block.name == 'air';
-        },
+     * Find the nearest rectangular footprint of empty cells, each supported by
+     * a full top face. The bot's current collision volume is never a build site.
+     * @param {Bot} bot
+     * @param {number} width - Footprint size along X.
+     * @param {number} distance - Search radius.
+     * @param {number} depth - Footprint size along Z; defaults to width.
+     * @returns {Vec3|null} The south-west corner of a complete build site.
+     */
+    if (!Number.isSafeInteger(width) || width < 1 ||
+        !Number.isSafeInteger(depth) || depth < 1 ||
+        !Number.isSafeInteger(clearanceHeight) || clearanceHeight < 1 ||
+        !Number.isSafeInteger(verticalOffset)) return null;
+    if (!bot || typeof bot.findBlocks !== 'function' || typeof bot.blockAt !== 'function') return null;
+
+    if (!Number.isFinite(distance) || distance <= 0) return null;
+    // Mineflayer truncates findBlocks results at count. Air is extremely common,
+    // so 1,000 matches can all be near the bot and hide valid build sites near
+    // the configured radius. Size the result budget to cover the whole search
+    // sphere, with margin for the integer grid.
+    const candidateLimit = Math.min(
+        100000,
+        Math.max(1000, Math.ceil((4 / 3) * Math.PI * distance ** 3 * 1.5))
+    );
+    const emptyPositions = worldQueries().findBlocks(bot, {
+        matching: block => EMPTY_BUILD_CELLS.has(block?.name),
         maxDistance: distance,
-        count: 1000
-    });
-    // A candidate is not free if it intersects the bot's current collision volume.
+        count: candidateLimit
+    }) || [];
+
     const feet = bot.entity?.position;
     const halfWidth = (bot.entity?.width ?? 0.6) / 2;
     const height = bot.entity?.height ?? 1.8;
-    const bodyTakes = cell => feet
-        && cell.x + 1 > feet.x - halfWidth && cell.x < feet.x + halfWidth
-        && cell.z + 1 > feet.z - halfWidth && cell.z < feet.z + halfWidth
-        && cell.y + 1 > feet.y && cell.y < feet.y + height;
+    const bodyTakes = cell => {
+        if (!feet) return false;
+        return cell.x + 1 > feet.x - halfWidth && cell.x < feet.x + halfWidth &&
+            cell.z + 1 > feet.z - halfWidth && cell.z < feet.z + halfWidth &&
+            cell.y + 1 > feet.y && cell.y < feet.y + height;
+    };
 
-    for (let i = 0; i < empty_pos.length; i++) {
-        let empty = true;
-        for (let x = 0; x < size; x++) {
-            for (let z = 0; z < size; z++) {
-                // Keep the candidate origin stable. Some Vec3 implementations mutate on offset().
-                const origin = empty_pos[i];
+    for (const origin of emptyPositions) {
+        let suitable = true;
+        for (let x = 0; x < width && suitable; x++) {
+            for (let z = 0; z < depth; z++) {
                 const candidate = new Vec3(origin.x + x, origin.y, origin.z + z);
                 const supportPosition = new Vec3(origin.x + x, origin.y - 1, origin.z + z);
-                const top = bot.blockAt(candidate);
-                const bottom = bot.blockAt(supportPosition);
-                if (!top || top.name !== 'air' || !bottom || bottom.drops.length == 0 || !bottom.diggable
-                    || bodyTakes(candidate)) {
-                    empty = false;
+                const support = worldQueries().blockAt(bot, supportPosition);
+                if (!EMPTY_BUILD_CELLS.has(worldQueries().blockAt(bot, candidate)?.name) ||
+                    !hasFullBuildSupport(support) || bodyTakes(candidate)) {
+                    suitable = false;
                     break;
                 }
-            }
-            if (!empty) break;
-        }
-        if (empty) {
-            return new Vec3(empty_pos[i].x, empty_pos[i].y, empty_pos[i].z);
-        }
-    }
-}
 
+                // Negative-offset templates intentionally excavate below the ground.
+                // Require all above-ground layers of the actual building volume to
+                // be empty so a new build cannot clear trees, walls or old structures.
+                for (let layer = 0; layer < clearanceHeight; layer++) {
+                    const relativeY = verticalOffset + layer;
+                    const volumeCell = new Vec3(origin.x + x, origin.y + relativeY, origin.z + z);
+                    if (bodyTakes(volumeCell)) {
+                        suitable = false;
+                        break;
+                    }
+                    // Negative-offset cells are intentionally excavated, but they
+                    // must be diggable. In particular, bedrock must never be selected
+                    // as the floor of a basement/shelter that has to excavate below grade.
+                    const volumeBlock = worldQueries().blockAt(bot, volumeCell);
+                    if (relativeY < 0) {
+                        // Air beneath the anchor is already excavated; it does not need
+                        // to be diggable. Solid cells must be breakable within the same
+                        // bounded limit used by the eventual construction action.
+                        if (EMPTY_BUILD_CELLS.has(volumeBlock?.name)) continue;
+                        if (!volumeBlock || volumeBlock.diggable !== true ||
+                            volumeBlock.name === 'bedrock' ||
+                            (typeof bot.digTime === 'function' &&
+                                (!Number.isFinite(bot.digTime(volumeBlock)) || bot.digTime(volumeBlock) > 15000))) {
+                            suitable = false;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (!EMPTY_BUILD_CELLS.has(volumeBlock?.name)) {
+                        suitable = false;
+                        break;
+                    }
+                }
+                if (!suitable) break;
+            }
+        }
+        if (suitable) return new Vec3(origin.x, origin.y, origin.z);
+    }
+    return null;
+}
 
 export function getBlockAtPosition(bot, x=0, y=0, z=0) {
      /**
@@ -67,7 +130,7 @@ export function getBlockAtPosition(bot, x=0, y=0, z=0) {
      * let blockBelow = world.getBlockAtPosition(bot, 0, -1, 0);
      * let blockAbove = world.getBlockAtPosition(bot, 0, 2, 0); since minecraft position is at the feet
      **/
-    let block = bot.blockAt(bot.entity.position.offset(x, y, z));
+    let block = worldQueries().blockAt(bot, bot.entity.position.offset(x, y, z));
     if (!block) block = {name: 'unknown'};
        
     return block;
@@ -107,15 +170,16 @@ export function getFirstBlockAboveHead(bot, ignore_types=null, distance=32) {
     else {
         if (!Array.isArray(ignore_types))
             ignore_types = [ignore_types];
-        for(let ignore_type of ignore_types) {
-            if (mc.getBlockId(ignore_type)) ignore_blocks.push(ignore_type);
+        for (const ignore_type of ignore_types) {
+            // Air has block ID 0; test existence rather than truthiness.
+            if (mc.getBlockId(ignore_type) !== null) ignore_blocks.push(ignore_type);
         }
     }
     // The block above, stops when it finds a solid block .
     let block_above = {name: 'air'};
     let height = 0
     for (let i = 0; i < distance; i++) {
-        const block = bot.blockAt(bot.entity.position.offset(0, i+2, 0));
+        const block = worldQueries().blockAt(bot, bot.entity.position.offset(0, i+2, 0));
         if (!block) return 'unknown (incomplete scan)';
         // Ignore and continue
         if (ignore_blocks.includes(block.name)) continue;
@@ -150,8 +214,15 @@ export function getNearestBlocks(bot, block_types=null, distance=8, count=10000)
     else {
         if (!Array.isArray(block_types))
             block_types = [block_types];
-        for(let block_type of block_types) {
-            block_ids.push(mc.getBlockId(block_type));
+        const unknown = [];
+        for (const block_type of block_types) {
+            const id = mc.getBlockId(block_type);
+            if (id === null) unknown.push(block_type);
+            else block_ids.push(id);
+        }
+        if (block_ids.length === 0) {
+            if (unknown.length === 0) return [];
+            throw new Error(`Unknown block name${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Use the block's own name, such as "oak_log".`);
         }
     }
     return getNearestBlocksWhere(bot, block_ids, distance, count);  
@@ -179,8 +250,16 @@ export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
     count = Number.isFinite(requestedCount)
         ? Math.min(Math.max(Math.floor(requestedCount), 1), MAX_BLOCK_SEARCH_COUNT)
         : MAX_BLOCK_SEARCH_COUNT;
-    const positions = bot.findBlocks({matching: predicate, maxDistance: distance, count});
-    const blocks = positions.map(position => bot.blockAt(position)).filter(Boolean);
+    let positions = [];
+    try {
+        positions = worldQueries().findBlocks(bot, {matching: predicate, maxDistance: distance, count});
+    } catch (error) {
+        console.warn('findBlocks failed:', error?.message || error);
+        throw new Error(`World block search failed: ${error?.message || error}`, { cause: error });
+    }
+    const blocks = (Array.isArray(positions) ? positions : [])
+        .map(position => position ? worldQueries().blockAt(bot, position) : null)
+        .filter(Boolean);
     return blocks;
 }
 
@@ -205,7 +284,7 @@ export function getNearestBlock(bot, block_type, distance=16) {
 
 export function getNearbyEntities(bot, maxDistance=16) {
     let entities = [];
-    for (const entity of Object.values(bot.entities)) {
+    for (const entity of worldQueries().entities(bot)) {
         const distance = entity.position.distanceTo(bot.entity.position);
         if (distance > maxDistance) continue;
         entities.push({ entity: entity, distance: distance });
@@ -219,14 +298,33 @@ export function getNearbyEntities(bot, maxDistance=16) {
 }
 
 export function getNearestEntityWhere(bot, predicate, maxDistance=16) {
-    return bot.nearestEntity(entity => predicate(entity) && bot.entity.position.distanceTo(entity.position) < maxDistance);
+    return worldQueries().nearestEntity(bot, entity => predicate(entity) && bot.entity.position.distanceTo(entity.position) < maxDistance);
 }
 
+
+/** Look up a player's server-list record, optionally requiring a currently visible entity. */
+export function getPlayerEntry(bot, username, { visibleOnly = false } = {}) {
+    const entries = Object.entries(bot.players ?? {}).filter(([, player]) => !visibleOnly || player.entity);
+    const lower = String(username).toLowerCase();
+    const nameOf = ([key, player]) => player.username ?? key;
+    const match = entries.find(entry => nameOf(entry) === username)
+        ?? entries.find(entry => String(nameOf(entry)).toLowerCase() === lower);
+    return match?.[1] ?? null;
+}
+
+/** Resolve only players in the bot's current world knowledge, respecting fair-play perception. */
+export function getPlayerEntity(bot, username) {
+    const players = worldQueries().entities(bot).filter(entity => entity.type === 'player');
+    const lower = String(username).toLowerCase();
+    return players.find(entity => entity.username === username)
+        ?? players.find(entity => entity.username?.toLowerCase() === lower)
+        ?? null;
+}
 
 export function getNearbyPlayers(bot, maxDistance) {
     if (maxDistance == null) maxDistance = 16;
     let players = [];
-    for (const entity of Object.values(bot.entities)) {
+    for (const entity of worldQueries().entities(bot)) {
         const distance = entity.position.distanceTo(bot.entity.position);
         if (distance > maxDistance) continue;
         if (entity.type == 'player' && entity.username != bot.username) {
@@ -243,11 +341,10 @@ export function getNearbyPlayers(bot, maxDistance) {
 
 // Helper function to get villager profession from metadata
 export function getVillagerProfession(entity) {
-    // Villager profession mapping based on metadata
     const professions = {
         0: 'Unemployed',
         1: 'Armorer',
-        2: 'Butcher', 
+        2: 'Butcher',
         3: 'Cartographer',
         4: 'Cleric',
         5: 'Farmer',
@@ -261,35 +358,22 @@ export function getVillagerProfession(entity) {
         13: 'Toolsmith',
         14: 'Weaponsmith'
     };
-    
-    // The job and level are kept together, in entry 18 of the metadata up to Minecraft 1.21 and in 19
-    // from 26.1, which added an entry before it. So look for the entry shaped like villager data.
-    const villagerData = Object.values(entity.metadata || {})
+    const metadata = entity?.metadata;
+    if (!metadata || typeof metadata !== 'object' || metadata[16] === true) return 'Unknown';
+
+    // Profession and level travel together in a villager-data metadata value.
+    // Other numeric metadata (including the head-shake timer) is not a profession ID.
+    const villagerData = Object.values(metadata)
         .find(value => value && typeof value === 'object' && value.villagerProfession !== undefined);
-    if (entity.metadata && (villagerData || entity.metadata[18])) {
-        // Check if metadata holds an object with villagerProfession property
-        if (villagerData) {
-            const professionId = villagerData.villagerProfession;
-            const level = villagerData.level || 1;
-            const professionName = professions[professionId] || 'Unknown';
-            return `${professionName} L${level}`;
-        }
-        // Fallback for direct profession ID
-        else if (typeof entity.metadata[18] === 'number') {
-            const professionId = entity.metadata[18];
-            return professions[professionId] || 'Unknown';
-        }
+    if (villagerData) {
+        const professionName = professions[villagerData.villagerProfession] || 'Unknown';
+        const level = Number.isInteger(villagerData.level) && villagerData.level > 0 ? villagerData.level : 1;
+        return `${professionName} L${level}`;
     }
-    
-    // If we can't determine profession but it's an adult villager
-    if (entity.metadata && entity.metadata[16] !== true) { // Not a baby
-        return 'Adult';
-    }
-    
-    return 'Unknown';
+
+    // An adult villager without a profession entry has no assigned job.
+    return 'Unemployed L1';
 }
-
-
 export function getInventoryCounts(bot) {
     /**
      * Get an object representing the bot's inventory.
@@ -355,6 +439,11 @@ export function getPosition(bot) {
     return bot.entity.position;
 }
 
+
+/** Whether Mineflayer currently has the chunk column for a block position loaded. */
+export function isChunkLoaded(bot, x, z) {
+    return Boolean(bot.world?.getColumn?.(Math.floor(x) >> 4, Math.floor(z) >> 4));
+}
 
 export function getNearbyEntityTypes(bot) {
     /**
@@ -423,18 +512,35 @@ export function getNearbyBlockTypes(bot, distance=16) {
 
 export async function isClearPath(bot, target) {
     /**
-     * Check if there is a path to the target that requires no digging or placing blocks.
+     * Check if there is a path to the target that requires no digging, scaffolding or placing blocks.
+     * Continue across the pathfinder's partial search slices until it finds a path or reaches the budget.
      * @param {Bot} bot - The bot to get the path for.
      * @param {Entity} target - The target to path to.
      * @returns {boolean} - True if there is a clear path, false otherwise.
      */
-    let movements = new pf.Movements(bot)
+    const movements = new pf.Movements(bot);
     movements.canDig = false;
     movements.canPlaceOn = false;
     movements.canOpenDoors = false;
-    let goal = new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 1);
-    let path = await bot.pathfinder.getPathTo(movements, goal, 100);
-    return path.status === 'success';
+    movements.scafoldingBlocks = [];
+    movements.allow1by1towers = false;
+
+    const goal = new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 1);
+    const getPathFromTo = bot.pathfinder?.getPathFromTo;
+    if (typeof getPathFromTo !== 'function') return false;
+
+    const timeoutMs = 100;
+    const startedAt = Date.now();
+    const search = getPathFromTo.call(bot.pathfinder, movements, bot.entity.position, goal, { timeout: timeoutMs });
+    if (!search || typeof search[Symbol.iterator] !== 'function') return false;
+
+    let lastResult = null;
+    for (const entry of search) {
+        lastResult = entry?.result ?? null;
+        if (lastResult?.status !== 'partial' || Date.now() - startedAt >= timeoutMs) break;
+        await new Promise(resolve => setImmediate(resolve));
+    }
+    return lastResult?.status === 'success';
 }
 
 export function shouldPlaceTorch(bot) {

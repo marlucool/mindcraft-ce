@@ -2,11 +2,15 @@ import { GoogleGenAI } from '@google/genai';
 import { strictFormat } from '../utils/text.js';
 import { getKey } from '../utils/keys.js';
 
+function requestSignal(options) {
+    return options?.signal ?? (typeof options?.addEventListener === 'function' ? options : undefined);
+}
+
 
 export function extractEmbeddingVector(result) {
     const vector = result?.embeddings?.[0]?.values;
     if (!Array.isArray(vector) || !vector.every(value => typeof value === 'number' && Number.isFinite(value))) {
-        throw new Error('Gemini returned no numeric embedding vector.');
+        throw new Error('Gemini returned no embedding: expected a numeric embedding vector.');
     }
     return vector;
 }
@@ -42,7 +46,8 @@ export class Gemini {
         this.genAI = new GoogleGenAI({apiKey: getKey('GEMINI_API_KEY')});
     }
 
-    async sendRequest(turns, systemMessage) {
+    async sendRequest(turns, systemMessage, _imageBuffer = null, requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
         console.log('Awaiting Google API response...');
 
         turns = strictFormat(turns);
@@ -60,7 +65,8 @@ export class Gemini {
             safetySettings: this.safetySettings,
             config: {
                 systemInstruction: systemMessage,
-                ...(this.params || {})
+                ...(this.params || {}),
+                ...(signal ? { abortSignal: signal } : {})
             }
         });
         const response = await result.text;
@@ -70,7 +76,8 @@ export class Gemini {
         return response;
     }
 
-    async sendVisionRequest(turns, systemMessage, imageBuffer) {
+    async sendVisionRequest(turns, systemMessage, imageBuffer, requestOptions = {}) {
+        const signal = requestSignal(requestOptions);
         const imagePart = {
             inlineData: {
                 data: imageBuffer.toString('base64'),
@@ -88,24 +95,26 @@ export class Gemini {
         }
         contents.push({
             role: 'user',
-            parts: [{ text: 'SYSTEM: Vision response' }, imagePart]
+            parts: [{ text: systemMessage }, imagePart]
         })
 
         let res = null;
         try {
             console.log('Awaiting Google API vision response...');
             const result = await this.genAI.models.generateContent({
-                model: this.model_name,
+                model: this.model_name || "gemini-2.5-flash",
                 contents: contents,
                 safetySettings: this.safetySettings,
-                generationConfig: {
-                    ...(this.params || {})
-                },
-                systemInstruction: systemMessage
+                config: {
+                    systemInstruction: systemMessage,
+                    ...(this.params || {}),
+                    ...(signal ? { abortSignal: signal } : {})
+                }
             });
             res = await result.text;
             console.log('Received.');
         } catch (err) {
+            if (signal?.aborted) throw signal.reason ?? err;
             console.log(err);
             if (err.message.includes("Image input modality is not enabled for models/")) {
                 res = "Vision is only supported by certain models.";

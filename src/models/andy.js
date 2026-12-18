@@ -1,5 +1,6 @@
 import { hasKey, getKey } from '../utils/keys.js';
-import { strictFormat } from '../utils/text.js';
+import settings from '../agent/settings.js';
+import { strictFormat, stripThinking } from '../utils/text.js';
 
 export const ANDY_API_URL = 'https://andy.mindcraft-ce.com';
 export const ANDY_KEYS_URL = `${ANDY_API_URL}/keys`;
@@ -32,18 +33,25 @@ export function hasAndyAPIKey() {
     return !!andyAPIKey();
 }
 
-/** Whether a profile or any of its role models selects the Andy API. */
+function usesAndyModel(value) {
+    if (!value) return false;
+    if (typeof value === 'string') return value === 'andy' || value.startsWith('andy/');
+    if (typeof value !== 'object' || Array.isArray(value)) return false;
+    if (value.api === 'andy') return true;
+    return typeof value.model === 'string' && (value.model === 'andy' || value.model.startsWith('andy/'));
+}
+
+/** Whether a profile, backup endpoint, or enabled task-model roster selects Andy. */
 export function usesAndyAPI(profile) {
     if (!profile || typeof profile !== 'object') return false;
     if (profile.api === 'andy') return true;
-    return ['model', 'brain_model', 'task_model', 'rp_model', 'code_model', 'vision_model', 'embedding'].some((name) => {
-        const value = profile[name];
-        if (!value) return false;
-        if (typeof value === 'string') return value === 'andy' || value.startsWith('andy/');
-        if (typeof value !== 'object' || Array.isArray(value)) return false;
-        if (value.api === 'andy') return true;
-        return typeof value.model === 'string' && (value.model === 'andy' || value.model.startsWith('andy/'));
-    });
+    const modelFields = ['model', 'brain_model', 'task_model', 'rp_model', 'code_model',
+        'vision_model', 'embedding', 'backup_model'];
+    if (modelFields.some(name => usesAndyModel(profile[name]))) return true;
+
+    const selection = profile.model_selection;
+    return selection?.enabled === true && Array.isArray(selection.models) &&
+        selection.models.some(entry => usesAndyModel(entry?.model));
 }
 
 /** The one startup warning, or null when Andy has a key or no profile uses it. */
@@ -70,6 +78,8 @@ export class Andy {
         this.embedding_queue = Promise.resolve();
         this.rateLimitNotified = false;
         this.rateLimitNotice = null;
+        // Andy already retries transport/rate-limit failures internally.
+        this.maxPrompterAttempts = 1;
     }
 
     /** Give this model a way to say one line in game when the anonymous limit is hit. */
@@ -93,7 +103,27 @@ export class Andy {
         this.rateLimitNotified = true;
     }
 
-    async sendRequest(turns, systemMessage) {
+    async wait(delayMs, signal) {
+        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' });
+        return await new Promise((resolve, reject) => {
+            let timer;
+            const cleanup = () => signal?.removeEventListener('abort', abort);
+            const finish = () => { cleanup(); resolve(); };
+            const abort = () => {
+                clearTimeout(timer);
+                cleanup();
+                reject(signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' }));
+            };
+            timer = setTimeout(finish, delayMs);
+            signal?.addEventListener('abort', abort, { once: true });
+            if (signal?.aborted) abort();
+        });
+    }
+
+    async sendRequest(turns, systemMessage, imageBuffer = null, requestOptions = {}) {
+        const signal = imageBuffer && typeof imageBuffer.addEventListener === 'function'
+            && typeof imageBuffer.aborted === 'boolean' ? imageBuffer : requestOptions?.signal;
+        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' });
         let model = this.model_name || 'auto';
         let messages = [{ role: 'system', content: systemMessage }].concat(strictFormat(turns));
 
@@ -102,6 +132,7 @@ export class Andy {
         let finalRes = null;
 
         while (attempt < maxAttempts) {
+            if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' });
             attempt++;
             console.log(`Awaiting Andy API response... (model: ${model}, attempt: ${attempt})`);
             let res;
@@ -111,16 +142,27 @@ export class Andy {
                     messages,
                     stream: false,
                     ...(this.params || {})
-                });
+                }, { signal });
+                if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy request cancelled'), { name: 'AbortError' });
                 if (data?.choices?.[0]?.message?.content) {
                     res = data.choices[0].message.content;
                 } else {
                     res = 'No response data.';
                 }
-            } catch (err) {
+            } catch (caught) {
+                const err = caught instanceof Error
+                    ? caught
+                    : Object.assign(new Error(String(caught ?? 'Unknown Andy API error')), {
+                        cause: caught,
+                        status: caught?.status,
+                        code: caught?.code,
+                        serverMessage: caught?.serverMessage
+                    });
+                if (signal?.aborted) throw signal.reason ?? err;
+                if (String(err.code || '').startsWith('budget_')) throw err;
                 if (err.message.toLowerCase().includes('context length') && turns.length > 1) {
                     console.log('Context length exceeded, trying again with shorter context.');
-                    return await this.sendRequest(turns.slice(1), systemMessage);
+                    return await this.sendRequest(turns.slice(1), systemMessage, imageBuffer, requestOptions);
                 }
                 console.log(err);
                 this.noteRateLimit(err);
@@ -128,24 +170,17 @@ export class Andy {
                 if (retryable && attempt < maxAttempts) {
                     const delayMs = Math.min(1000 * 2 ** (attempt - 1), 10000);
                     console.log(`Andy API request failed (${err.status ?? 'network error'}), retrying in ${delayMs}ms...`);
-                    await new Promise(resolve => setTimeout(resolve, delayMs));
+                    await this.wait(delayMs, signal);
                     continue;
                 }
                 res = 'My brain disconnected, try again.';
             }
 
-            const hasOpenTag = res.includes('<think>');
-            const hasCloseTag = res.includes('</think>');
-
-            if (hasOpenTag && !hasCloseTag) {
-                console.warn('Partial <think> block detected. Re-generating...');
+            res = stripThinking(res);
+            if (!res) {
+                console.warn('Andy response contained no usable answer outside its reasoning trace.');
                 if (attempt < maxAttempts) continue;
-            }
-            if (hasCloseTag && !hasOpenTag) {
-                res = '<think>' + res;
-            }
-            if (hasOpenTag && hasCloseTag) {
-                res = res.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+                throw new Error('Andy returned no usable answer outside its reasoning trace.');
             }
             finalRes = res;
             break;
@@ -158,7 +193,10 @@ export class Andy {
         return finalRes;
     }
     
-    async sendVisionRequest(messages, systemMessage, imageBuffer) {
+    async sendVisionRequest(messages, systemMessage, imageBuffer, requestOptions = {}) {
+        const signal = requestOptions && typeof requestOptions.addEventListener === 'function'
+            ? requestOptions : requestOptions?.signal;
+        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy vision request cancelled'), { name: 'AbortError' });
         const payloadMessages = [
             { role: 'system', content: systemMessage },
             ...strictFormat(messages),
@@ -181,7 +219,8 @@ export class Andy {
             messages: payloadMessages,
             stream: false,
             ...(this.params || {})
-        });
+        }, { signal });
+        if (signal?.aborted) throw signal.reason ?? Object.assign(new Error('Andy vision request cancelled'), { name: 'AbortError' });
 
         const content = data?.choices?.[0]?.message?.content;
 
@@ -189,7 +228,9 @@ export class Andy {
             throw new Error('Andy vision API returned no text');
         }
 
-        return content.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+        const answer = stripThinking(content);
+        if (!answer) throw new Error('Andy vision response contained no usable answer outside its reasoning trace.');
+        return answer;
     }
 
     async embed(text) {
@@ -238,16 +279,25 @@ export class Andy {
     async send(endpoint, body, { signal } = {}) {
         const url = new URL(endpoint, this.base_url);
         const headers = { 'Content-Type': 'application/json' };
-        const trustedTransport = url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
+        const officialOrigin = new URL(ANDY_API_URL).origin;
+        const trustedTransport = url.origin === officialOrigin
+            || (url.protocol === 'http:' && isLoopbackHost(url.hostname));
         const apiKey = trustedTransport ? andyAPIKey() : null;
         if (apiKey) {
             headers['Authorization'] = `Bearer ${apiKey}`;
+        }
+        const dataSharingOptIn = settings.andy_data_sharing === true
+            && url.protocol === 'https:'
+            && url.origin === officialOrigin;
+        if (dataSharingOptIn) {
+            headers['X-Mindcraft-Data-Log'] = 'allowed';
         }
         const request = new Request(url, {
             method: 'POST',
             headers,
             body: JSON.stringify(body),
-            signal
+            signal,
+            redirect: dataSharingOptIn ? 'error' : 'follow'
         });
         const res = await fetch(request);
         if (!res.ok) {
