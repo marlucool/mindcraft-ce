@@ -7,6 +7,7 @@ import * as skills from './library/skills.js';
 import * as world from './library/world.js';
 import { Vec3 } from 'vec3';
 import {ESLint} from "eslint";
+import { guardLoops } from './loop_guard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -91,6 +92,9 @@ export class Coder {
             try {
                 console.log('Executing code...');
                 await executionModule.main(this.agent.bot);
+                // A loop may return as soon as its action deadline is reached.
+                if (this.agent.bot.interrupt_code)
+                    return null;
 
                 const code_output = this.agent.actions.getBotOutputSummary();
                 const summary = "Agent wrote this code: \n```" + this._sanitizeCode(code) + "```\nCode Output:\n" + code_output;
@@ -165,6 +169,7 @@ export class Coder {
         console.log(`Generated code: """${code}"""`);
 
         code = code.replaceAll(';\n', '; if(bot.interrupt_code) {log(bot, "Code interrupted.");return;}\n');
+        code = guardLoops(code);
         for (let line of code.split('\n')) {
             src += `    ${line}\n`;
         }
