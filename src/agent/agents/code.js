@@ -5,6 +5,7 @@ import path from 'path';
 import { codeAgentResponseFormat } from './responseFormat.js';
 import settings from '../settings.js';
 import { createLogger } from '../../utils/logger.js';
+import { guardLoops } from '../loop_guard.js';
 
 const log = createLogger('CodeAgent');
 
@@ -88,8 +89,9 @@ export class CodeAgent {
                 continue;
             }
 
+            const functionBody = guardLoops(response.function_body);
             const source = this._buildAugmentFile(
-                augment_name, description, parameters, response.function_body
+                augment_name, description, parameters, functionBody
             );
 
             try {
