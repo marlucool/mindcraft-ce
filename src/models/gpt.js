@@ -6,7 +6,7 @@ import { extractQwenFinalAnswer } from './gpt_utils.js';
 // OpenAI's o-series reasoning models (o1, o3, o4-mini, ...) and GPT-5 reject a stop sequence. The family
 // is matched as a whole part of the name ("openai/gpt-5", "azure:o3-mini"), so unrelated names such as
 // "qwen2.5", "gemini-2.5-flash", and "yolo3" still get theirs.
-const NO_STOP_SEQUENCE = /(?:^|[/:])(?:o\\d+|gpt-5)(?:[-.:/]|$)/i;
+const NO_STOP_SEQUENCE = /(?:^|[/:])(?:o\d+|gpt-5)(?:[-.:/]|$)/i;
 
 function refusesStopSequence(model) {
     return NO_STOP_SEQUENCE.test(model);
