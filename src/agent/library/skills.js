@@ -9,6 +9,13 @@ import settings from "../../../settings.js";
 const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
 const useDelay = blockPlaceDelay > 0;
 
+/** Report meaningful work to the action watchdog without reviving an aborted action. */
+export function reportSkillProgress(bot, message) {
+    if (actionContext(bot)?.signal.aborted) return false;
+    bot.emit?.('skill_progress', { message });
+    return true;
+}
+
 export function log(bot, message) {
     if (actionContext(bot)?.signal.aborted) {
         console.debug('Cancelled action output:', message);
@@ -123,6 +130,7 @@ export async function craftRecipe(bot, itemName, num=1) {
     for (const step of plan.crafts) {
         await bot.craft(recipes[step.recipe], step.num, craftingTable);
     }
+    if (plan.num > 0) reportSkillProgress(bot, `Crafted ${itemName}.`);
     if (plan.num < num) {
         const missing = plan.limitingResources.join(' and ');
         log(bot, `Not enough ${missing} to craft ${num}, crafted ${plan.num}. You now have ${world.getInventoryCounts(bot)[itemName]} ${itemName}.`);
@@ -695,6 +703,7 @@ export async function breakBlockAt(bot, x, y, z) {
             }
         }
         await bot.dig(block, true);
+        reportSkillProgress(bot, `Broke ${block.name} at ${block.position}.`);
         log(bot, `Broke ${block.name} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
     }
     else {
@@ -917,6 +926,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     try {
         if (item_name.includes('bucket')) {
             if (!await useToolOnBlock(bot, item_name, buildOffBlock)) return false;
+            reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             log(bot, `Placed ${blockType} at ${target_dest}.`);
             return true;
         }
@@ -953,6 +963,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
             } finally {
                 if (sneak) bot.setControlState('sneak', false);
             }
+            reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             log(bot, `Placed ${blockType} at ${target_dest}.`);
             await new Promise(resolve => setTimeout(resolve, 200));
             return true;
@@ -960,6 +971,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     } catch (err) {
         assertActionOwner(bot);
         if (desiredMatches(bot.blockAt(target_dest))) {
+            reportSkillProgress(bot, `Placed ${blockType} at ${target_dest}.`);
             log(bot, `Confirmed ${blockType} at ${target_dest} after placement feedback: ${err.message}.`);
             return true;
         }
