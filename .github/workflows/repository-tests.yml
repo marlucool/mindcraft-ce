@@ -1,0 +1,48 @@
+name: Repository test suite
+
+on:
+  push:
+    branches:
+      - develop
+      - 'fix/**'
+    paths:
+      - '**.js'
+      - '**.json'
+      - 'patches/**'
+      - 'package-lock.json'
+      - 'package.json'
+      - '.github/workflows/repository-tests.yml'
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - '**.js'
+      - '**.json'
+      - 'patches/**'
+      - 'package-lock.json'
+      - 'package.json'
+      - '.github/workflows/repository-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Install and run full test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+          cache: npm
+
+      - name: Install locked dependencies and apply patches
+        run: npm ci
+
+      - name: Run all automated tests
+        run: npm test
