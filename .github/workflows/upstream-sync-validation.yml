@@ -1,19 +1,18 @@
-name: Upstream sync validation
+name: Repository test suite
 
 on:
   pull_request:
     branches:
       - develop
-    paths:
-      - '**.js'
-      - '**.json'
-      - '**.xml'
-      - 'patches/**'
-      - '.github/workflows/upstream-sync-validation.yml'
   push:
     branches:
-      - sync/upstream-develop-2026-11-30
+      - develop
   workflow_dispatch:
+
+# Keep validation scoped to each PR/push while cancelling superseded runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
