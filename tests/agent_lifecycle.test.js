@@ -26,7 +26,6 @@ test('a native agent records its death without starting a new action loop', asyn
             cancelResume: () => events.push('cancel resume'),
             stop: async () => { events.push('stop'); }
         },
-        npc: { init() {} },
         memory_bank: { rememberPlace: (...args) => events.push(args) },
         history: {
             add: async (role, note) => { history.push({ role, content: note }); },
@@ -48,7 +47,7 @@ test('a native agent records its death without starting a new action loop', asyn
     const [listener] = agent.bot.listeners('messagestr');
     await listener('Andy was killed', 'system', { translate: 'death.attack.generic' });
 
-    assert.deepEqual(events, ['cancel resume', 'stop', ['last_death_position', 1, 64, -3], 'save']);
+    assert.deepEqual(events, ['cancel resume', 'stop', ['last_death_position', 1, 64, -3], 'save', 'save']);
     assert.equal(agent.agentSystem.generation, 1);
     assert.equal(history[0].role, 'system');
     assert.match(history[0].content, /Andy was killed/);
@@ -66,7 +65,6 @@ test('a legacy stop ends the command chain and suppresses an already pending tur
     Object.assign(agent, {
         name: 'Andy',
         bot: Object.assign(new EventEmitter(), {modes: {flushBehaviorLog: () => ''}}),
-        checkTaskDone: async () => {},
         actions: {
             stop: async () => { stops++; },
             cancelResume() {}
@@ -99,6 +97,43 @@ test('a legacy stop ends the command chain and suppresses an already pending tur
     assert.equal(requests, 2);
     assert.equal(stops, 1);
     assert.ok(!replies.includes('Starting the earlier task.'));
+});
+
+test('a stop signal saves the history and exits cleanly, so the process is not restarted', t => {
+    for (const signal of ['SIGINT', 'SIGTERM']) {
+        const agent = new Agent();
+        const events = [];
+        Object.assign(agent, {
+            name: 'Andy',
+            spawned: true,
+            bot: { chat: message => events.push(['chat', message]) },
+            history: {
+                add: async (role, msg) => { events.push(['add', role, msg]); },
+                save: async () => { events.push('save'); }
+            }
+        });
+        const proc = new EventEmitter();
+        proc.exit = code => events.push(['exit before spawning', code]);
+        t.mock.method(console, 'error', () => {});
+        t.mock.method(process, 'exit', code => { events.push(['exit', code]); });
+        agent.exitOnStopSignals(proc);
+        proc.emit(signal);
+        assert.deepEqual(events, [['add', 'system', `Stopped (${signal}).`], ['chat', 'Exiting.'], 'save', ['exit', 0]], signal);
+        assert.equal(proc.listenerCount(signal), 0, 'handled once');
+        t.mock.restoreAll();
+    }
+});
+
+test('a stop signal before the bot spawned exits at once, with nothing to save', t => {
+    t.mock.method(process, 'exit', () => { throw new Error('the process given is the one to exit'); });
+    const agent = new Agent();
+    const events = [];
+    Object.assign(agent, { name: 'Andy', spawned: false, history: { add: async () => events.push('add'), save: async () => events.push('save') } });
+    const proc = new EventEmitter();
+    proc.exit = code => events.push(['exit', code]);
+    agent.exitOnStopSignals(proc);
+    proc.emit('SIGINT');
+    assert.deepEqual(events, [['exit', 0]]);
 });
 
 function disconnectingAgent(t, spawned) {
@@ -149,8 +184,7 @@ test('a kick at the summary threshold saves the turns still waiting to be summar
         bot: { chat() {} },
         // The summary is still being written when the process exits.
         prompter: { promptMemSaving: () => new Promise(() => {}) },
-        self_prompter: { state: 'stopped', isStopped: () => true },
-        task: { taskStartTime: 1 }
+        self_prompter: { state: 'stopped', isStopped: () => true }
     });
     agent.history = new History(agent);
     agent.history.max_messages = 15; // the default in settings.js; the disconnect note is the 15th turn
@@ -165,7 +199,9 @@ test('a kick at the summary threshold saves the turns still waiting to be summar
     agent.onDisconnect('Kicked', 'You logged in from another location');
 
     const saved = JSON.parse(readFileSync(agent.history.memory_fp, 'utf8'));
-    assert.deepEqual(saved.turns.slice(0, -1), before);
+    // Stored turns keep when they were added; the model-facing history carries only role and content.
+    assert.deepEqual(saved.turns.slice(0, -1).map(({time, ...turn}) => turn), before);
+    assert.ok(saved.turns.slice(0, -1).every(turn => Number.isFinite(turn.time)));
     assert.equal(saved.turns.at(-1).role, 'system');
     assert.match(saved.turns.at(-1).content, /another location/);
 });
@@ -182,7 +218,6 @@ test('clearing chat discards pending summaries without dropping newly added turn
         name: 'Andy',
         prompter: {promptMemSaving: () => (requests++ === 0 ? oldSummary.promise : newSummary.promise)},
         self_prompter: {state: 'stopped', isStopped: () => true},
-        task: {taskStartTime: 1},
     });
     history.max_messages = 2;
     await history.add('Player', 'old turn');
