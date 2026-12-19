@@ -26,7 +26,12 @@ export class AgentSystem {
         if(this.currentDirective) this.lastDirective={...this.currentDirective,outcome:'stopped'};
         this.currentDirective=null;
     }
-    handleMessage(source,message,shouldInterrupt=()=>false,maxResponses=settings.agent_max_steps??50) {
+    async recordWorldEvent(note) {
+        if (this.agent.prompter.use_brain) this.brain.message_history.push({ role: 'system', content: note });
+        await this.agent.history.add('system', note);
+        await this.agent.history.save();
+    }
+    handleMessage(source,message,shouldInterrupt=()=>false,maxResponses=settings.agent_max_steps??50,onResult=null) {
         if(maxResponses<=0) return Promise.resolve(false);
         const addressed=message.trim().replace(new RegExp(`^${String(this.agent.name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}[, ]+`,'i'),'');
         if(/^(?:stop|cancel|stop it|cancel that|stop now)[.!\s]*$/i.test(addressed)) {
@@ -37,8 +42,13 @@ export class AgentSystem {
         const interrupted=()=>generation!==this.generation||shouldInterrupt();
         const operation=this.pending.then(async()=>{
             if(interrupted()) return false;
-            if(!message.startsWith('[Supervision event]')) this.retasks=0;
-            if(this.agent.decisions?.enabled && !['system',this.agent.name,'ADMIN'].includes(source) && !message.startsWith('[Supervision event]')) {
+            const supervision = message.startsWith('[Supervision event]');
+            if (!supervision) {
+                this.retasks = 0;
+                // A reply to an earlier request must not silence the current one.
+                if (this.lastSaid?.source === source) this.lastSaid = null;
+            }
+            if(this.agent.decisions?.enabled && !['system',this.agent.name,'ADMIN'].includes(source) && !supervision) {
                 const triage=await this.agent.decisions.triage(source,message);
                 if(interrupted()) return false;
                 const named=message.toLowerCase().includes(String(this.agent.name).toLowerCase());
@@ -59,17 +69,25 @@ export class AgentSystem {
                         console.warn('Native conversation failed:',error.stack||error);
                         await this.say(source,responseProblem(error));
                     }
+                    if(typeof onResult==='function') onResult({stalled:false,usedTool:false,progressed:false,failed:true,cancelled:Boolean(interrupted()),error:error?.message||String(error)});
                     return false;
                 }
-                if(!result.work_done&&result.chat_response&&!interrupted()) await this.say(source,result.chat_response);
-                await this.agent.history.save();return result.usedTool;
+                if(!result.work_done&&result.chat_response&&!interrupted()&&!(result.stalled&&source==='system')) await this.say(source,result.chat_response);
+                await this.agent.history.save();
+                if(typeof onResult==='function') onResult(result);
+                return result.usedTool;
             }
-            try { return await this.assess(source,message,interrupted); }
+            try {
+                const used=await this.assess(source,message,interrupted);
+                if(typeof onResult==='function') onResult({stalled:false,usedTool:Boolean(used),progressed:Boolean(used),brain:true});
+                return used;
+            }
             catch(error) {
                 if(!interrupted()) {
                     console.warn('Brain request failed:',error.stack||error);
                     await this.say(source,responseProblem(error));
                 }
+                if(typeof onResult==='function') onResult({stalled:false,usedTool:false,progressed:false,failed:true,cancelled:Boolean(interrupted()),brain:true,error:error?.message||String(error)});
                 return false;
             }
         });
@@ -240,7 +258,15 @@ export class AgentSystem {
     snapshot() {return {version:1,goals:this.brain.goals.toJSON(),notes:this.rp.playerNotes,locations:this.agent.memory_bank?.getJson?.(),
         directive:this.currentDirective,lastDirective:this.lastDirective,scope:this.scope()};}
     scope() {return `${settings.host}:${settings.port}/${settings.world_id||this.agent.bot?.worldIdentity||'unknown'}/${this.agent.bot?.game?.dimension||'unknown'}`;}
-    restore(state) {if(state?.version===1) this.saved=state;}
+    restore(state, turns = []) {
+        if (state?.version === 1) this.saved = state;
+        if (this.agent.prompter.use_brain && turns.length) {
+            this.brain.message_history.push(...turns, {
+                role: 'system',
+                content: 'The preceding conversation is from before the restart. Use it for context. Reassess any prior work against the current world and the latest request before taking action.'
+            });
+        }
+    }
     onSpawn() {
         this.ready=true;
         if(this.saved) {
