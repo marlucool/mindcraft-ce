@@ -58,7 +58,7 @@ while it wasn't looking. A memory has `get`, `recall`, `sawOpen`, `observeBlock`
 have `hidesState` and `keepsState`; what each does is at `createPerception` in `perception.js`. A memory
 that keeps the state each block was seen in says so with `keepsState`, and a search for a block in a
 state (ripe wheat, a lit furnace) then finds the ones remembered in it.
-Without one the bot knows only what it touches and sees now.
+Without one the bot knows only what it touches and sees now. [World memory](world-memory.md) is one.
 
 ## The Files
 
@@ -89,7 +89,7 @@ Edition, so a change in the game's data is met in that one file.
 Its unit tests are in `tests/perception/`, and the edition seam's in `tests/edition/`, on small worlds built by
 hand (`tests/helpers/fixture_world.js`); `perception_imports.test.js` fails when a file here imports anything but
 the edition seam. `npm test` runs every `tests/**/*.test.js`.
-`node tests/live/perception_smoke.js` runs perception on a real 1.21.11 server: it needs
+`node tests/live/perception_smoke.js` runs perception on a real 26.1.2 server: it needs
 `MC_TEST_SERVER_JAR`, and makes no model calls. It is written on the live stage (`tests/live/stage.js`), which
 starts the server and builds a scene from its console through methods that say what to build, not how an
 edition's console writes it. Today the stage has Java Edition; a stage for another edition gives the same

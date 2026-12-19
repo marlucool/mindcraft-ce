@@ -14,16 +14,14 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { vanillaFixture, delay, waitFor } from './vanilla_fixture.js';
+import { GAME_VERSION } from '../helpers/game_version.js';
 
-export { delay, waitFor };
+export { delay, waitFor, GAME_VERSION };
 
 const option = name => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 
 /** The edition this run is for: `--edition=`, else MC_TEST_EDITION, else Java. */
 export const EDITION = (option('edition') ?? process.env.MC_TEST_EDITION ?? 'java').toLowerCase();
-
-/** The game version the bot is told to speak: the version of the server jar in MC_TEST_SERVER_JAR. */
-export const GAME_VERSION = process.env.MC_TEST_VERSION || '1.21.11';
 
 /** The height a player's feet are at on the flat world's grass. */
 export const GROUND_Y = -60;
@@ -35,7 +33,7 @@ export const GROUND_Y = -60;
  * @returns {Promise<object>} the stage: `edition`; `settings`, to lay over the repo's own before a bot is made;
  *   `cmd(line)`, which types a line into the server's console and gives the server a moment; `join(bot)`;
  *   `block(name, states)`; `keepLoaded`, `letGo`, `clearEntities`, `freezeDay`, `noSpawning`, `noRandomTicks`,
- *   `summonStill`, `door`, `blast`, `isBlock`, `fillsFit` and `stop`
+ *   `summonStill`, `door`, `bed`, `sign`, `doubleChest`, `putInSlot`, `blast`, `isBlock`, `fillsFit` and `stop`
  */
 export async function openStage({ port = 55950 } = {}) {
     const stage = STAGES[EDITION];
@@ -86,6 +84,22 @@ async function javaStage(port) {
         async door(x, y, z) {
             await cmd(`setblock ${x} ${y} ${z} oak_door[half=lower,facing=east]`);
             await cmd(`setblock ${x} ${y + 1} ${z} oak_door[half=upper,facing=east]`);
+        },
+        /** Sets a bed in a cell and the next one south, its head to the south. */
+        async bed(x, y, z) {
+            await cmd(`setblock ${x} ${y} ${z} red_bed[part=foot,facing=south]`);
+            await cmd(`setblock ${x} ${y} ${z + 1} red_bed[part=head,facing=south]`);
+        },
+        /** Stands a wooden sign in a cell, with nothing written on it. */
+        async sign(x, y, z) { await cmd(`setblock ${x} ${y} ${z} oak_sign`); },
+        /** Sets a double chest in a cell and the next one east, its front to the north. */
+        async doubleChest(x, y, z) {
+            await cmd(`setblock ${x} ${y} ${z} chest[facing=north,type=left]`);
+            await cmd(`setblock ${x + 1} ${y} ${z} chest[facing=north,type=right]`);
+        },
+        /** Puts `count` of an item in one slot of a container block. */
+        async putInSlot(x, y, z, slot, item, count = 1) {
+            await cmd(`item replace block ${x} ${y} ${z} container.${slot} with ${item} ${count}`);
         },
         /** Sets off a creeper's blast at a spot, a second on. It breaks no blocks. */
         async blast(x, y, z) { await cmd(`summon creeper ${x} ${y} ${z} {Fuse:1s,ignited:1b,ExplosionRadius:0b,NoAI:1b}`); },
