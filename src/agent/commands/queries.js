@@ -339,6 +339,44 @@ export const queryList = [
         }
     },
     {
+        name: "!findItem",
+        description: "Search the item catalogue for names containing a fragment, e.g. !findItem('log') finds oak_log, spruce_log and the rest. Use it to discover the exact item name before crafting or mining, since item names must be exact.",
+        params: {
+            'query': { type: 'string', description: 'The fragment of the item name to search for, e.g. log, sword, stairs.' },
+            'limit': { type: 'int', description: 'The maximum number of names to return.', domain: [1, 200, '[]'], optional: true, default: 25 }
+        },
+        perform: function (agent, query, limit = 25) {
+            const names = mc.matchItemNames(query, limit);
+            let res = `ITEMS matching "${query}":`;
+            if (names.length === 0) {
+                res += ' none. Try a shorter fragment, or !findBlock if you meant a block.';
+            } else {
+                for (const name of names) res += `\n- ${name}`;
+                if (names.length >= limit) res += `\n(and more; raise limit or narrow the query)`;
+            }
+            return pad(res);
+        }
+    },
+    {
+        name: "!findBlock",
+        description: "Search the block catalogue for names containing a fragment, e.g. !findBlock('stairs') finds oak_stairs, spruce_stairs and the rest. Use it to discover the exact block name before building or scanning, since block names must be exact.",
+        params: {
+            'query': { type: 'string', description: 'The fragment of the block name to search for, e.g. stairs, ore, door.' },
+            'limit': { type: 'int', description: 'The maximum number of names to return.', domain: [1, 200, '[]'], optional: true, default: 25 }
+        },
+        perform: function (agent, query, limit = 25) {
+            const names = mc.matchBlockNames(query, limit);
+            let res = `BLOCKS matching "${query}":`;
+            if (names.length === 0) {
+                res += ' none. Try a shorter fragment, or !findItem if you meant an item.';
+            } else {
+                for (const name of names) res += `\n- ${name}`;
+                if (names.length >= limit) res += `\n(and more; raise limit or narrow the query)`;
+            }
+            return pad(res);
+        }
+    },
+    {
         name: '!help',
         description: 'Lists all available commands and their descriptions.',
         perform: async function (agent) {

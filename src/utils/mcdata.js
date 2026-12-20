@@ -409,6 +409,38 @@ export function getAllBlockIds(ignore) {
     return blockIds;
 }
 
+// Find the item or block names that contain a fragment. The catalogue is keyed by exact name, so a model
+// that asks for "log" or "stairs" gets nothing back from getItemId/getBlockId. This lets it discover the
+// full names (oak_log, spruce_log, oak_stairs, ...) before it asks for one. Names are matched case
+// insensitively; a query with no letters or digits matches nothing.
+export function matchItemNames(query, limit = 25) {
+    const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    if (!/[a-z0-9]/.test(needle)) return [];
+    const names = [];
+    for (const itemId in mcdata.items) {
+        const item = mcdata.items[itemId];
+        if (item && item.name.includes(needle)) {
+            names.push(item.name);
+            if (names.length >= limit) break;
+        }
+    }
+    return names.sort();
+}
+
+export function matchBlockNames(query, limit = 25) {
+    const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    if (!/[a-z0-9]/.test(needle)) return [];
+    const names = [];
+    for (const blockId in mcdata.blocks) {
+        const block = mcdata.blocks[blockId];
+        if (block && block.name.includes(needle)) {
+            names.push(block.name);
+            if (names.length >= limit) break;
+        }
+    }
+    return names.sort();
+}
+
 export function getAllBiomes() {
     return mcdata.biomes;
 }
