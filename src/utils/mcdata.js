@@ -807,7 +807,11 @@ export function initializeLoopingItems() {
 export function getDetailedCraftingPlan(targetItem, count = 1, current_inventory = {}) {
     initializeLoopingItems();
     if (!targetItem || count <= 0 || !getItemId(targetItem)) {
-        return "Invalid input. Please provide a valid item name and positive count.";
+        // A name that is not an item is often a fragment of one ("planks" for oak_planks). Point at the
+        // closest names so the agent can ask for one exactly instead of guessing.
+        const close = getItemId(targetItem) ? [] : matchItemNames(targetItem, 5);
+        const hint = close.length ? ` Did you mean one of: ${close.join(', ')}?` : '';
+        return `Invalid input. Please provide a valid item name and positive count.${hint}`;
     }
 
     if (isBaseItem(targetItem)) {

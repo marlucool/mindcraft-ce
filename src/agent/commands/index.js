@@ -1,4 +1,4 @@
-import { getBlockId, getItemId, normalizeMinecraftName } from "../../utils/mcdata.js";
+import { getBlockId, getItemId, normalizeMinecraftName, matchItemNames, matchBlockNames } from "../../utils/mcdata.js";
 import { actionsList } from './actions.js';
 import { queryList } from './queries.js';
 import { topographyList } from './topography.js';
@@ -213,11 +213,23 @@ export function parseCommandMessage(message) {
                 suppressNoDomainWarning = true; //Don't spam console. Only give the warning once.
             }
         } else if(param.type === 'BlockName') { //Check that there is a block with this name
-            if(getBlockId(arg) == null) return  `Invalid block type: ${arg}.`
+            if(getBlockId(arg) == null) {
+                const close = matchBlockNames(arg, 5);
+                const hint = close.length ? ` Closest blocks: ${close.join(', ')}.` : '';
+                return `Invalid block type: ${arg}.${hint}`;
+            }
         } else if(param.type === 'ItemName') { //Check that there is an item with this name
-            if(getItemId(arg) == null) return `Invalid item type: ${arg}.`
+            if(getItemId(arg) == null) {
+                const close = matchItemNames(arg, 5);
+                const hint = close.length ? ` Closest items: ${close.join(', ')}.` : '';
+                return `Invalid item type: ${arg}.${hint}`;
+            }
         } else if(param.type === 'BlockOrItemName') {
-            if(getBlockId(arg) == null && getItemId(arg) == null) return  `Invalid block or item type: ${arg}.`
+            if(getBlockId(arg) == null && getItemId(arg) == null) {
+                const close = [...matchItemNames(arg, 5), ...matchBlockNames(arg, 5)];
+                const hint = close.length ? ` Closest items or blocks: ${close.join(', ')}.` : '';
+                return `Invalid block or item type: ${arg}.${hint}`;
+            }
         }
         args[i] = arg;
     }
