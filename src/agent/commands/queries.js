@@ -421,6 +421,29 @@ export const queryList = [
         }
     },
     {
+        name: "!recipes",
+        description: "List every crafting recipe for an item, with its ingredients and how many it makes. Use it to see all the ways an item can be made, not just the one !getCraftingPlan picks.",
+        params: {
+            'item': { type: 'ItemName', description: 'The item to list recipes for, e.g. "stick" or "torch".' }
+        },
+        perform: function (agent, item) {
+            const recipes = mc.getItemCraftingRecipes(item);
+            if (!recipes?.length) {
+                // Not an item, or an item with no crafting recipe. Point at close names so a fragment
+                // ("planks") reads as one, not as "no recipe".
+                const close = mc.matchItemNames(item, 5);
+                const hint = close.length ? ` Closest items: ${close.join(', ')}.` : '';
+                return pad(`${item} is not an item, or has no crafting recipe.${hint}`);
+            }
+            let res = `RECIPES for ${item}:`;
+            for (const [ingredients, { craftedCount }] of recipes) {
+                const parts = Object.entries(ingredients).map(([name, count]) => `${count} ${name}`);
+                res += `\n- ${parts.join(' + ')} -> ${craftedCount} ${item}`;
+            }
+            return pad(res);
+        }
+    },
+    {
         name: '!help',
         description: 'Lists all available commands and their descriptions.',
         perform: async function (agent) {
