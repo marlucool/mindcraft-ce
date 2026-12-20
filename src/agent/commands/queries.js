@@ -377,6 +377,50 @@ export const queryList = [
         }
     },
     {
+        name: "!findNearestBlock",
+        description: "Report where the nearest block of a type is, without moving there. Use it to plan a walk before !searchForBlock commits to one. Several types can be given, separated by commas.",
+        params: {
+            'block_types': { type: 'string', description: 'The block name(s) to look for, separated by commas, e.g. "crafting_table" or "oak_log,birch_log".' },
+            'range': { type: 'int', description: 'How far to look, in blocks.', domain: [1, 128, '[]'], optional: true, default: 64 }
+        },
+        perform: function (agent, block_types, range = 64) {
+            let bot = agent.bot;
+            const names = String(block_types).split(',').map(n => n.trim()).filter(Boolean);
+            if (names.length === 0) return pad('No block name was given.');
+            // Report each type's nearest block, or say it is not in range. A name the game does not know
+            // is called out with the closest real names, so a misspelling reads as one, not as "not nearby".
+            let res = `NEAREST ${names.length > 1 ? 'BLOCKS' : 'BLOCK'} within ${range} blocks:`;
+            let found = 0;
+            for (const name of names) {
+                if (mc.getBlockId(name) === null) {
+                    const close = mc.matchBlockNames(name, 5);
+                    const hint = close.length ? ` (closest: ${close.join(', ')})` : '';
+                    res += `\n- ${name}: not a known block${hint}`;
+                    continue;
+                }
+                let nearest = null;
+                try {
+                    nearest = world.getNearestBlocks(bot, name, range, 1)[0] ?? null;
+                } catch (err) {
+                    res += `\n- ${name}: search failed (${err.message})`;
+                    continue;
+                }
+                if (!nearest) {
+                    res += `\n- ${name}: none within ${range} blocks`;
+                } else {
+                    const p = nearest.position;
+                    const distance = Math.round(bot.entity.position.distanceTo(p));
+                    res += `\n- ${name} at (${p.x}, ${p.y}, ${p.z}), ${distance} away`;
+                    found++;
+                }
+            }
+            if (found === 0 && names.every(n => mc.getBlockId(n) !== null)) {
+                res += '\n(Nothing of that type is in range. Try a larger range, or !scanBlocks for a wider view.)';
+            }
+            return pad(res);
+        }
+    },
+    {
         name: '!help',
         description: 'Lists all available commands and their descriptions.',
         perform: async function (agent) {
