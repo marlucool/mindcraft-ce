@@ -25,7 +25,7 @@ const LOOPS = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'Whil
 // in its temporal dead zone for the whole block, so a check at the top of that block reading `bot` would
 // throw "Cannot access 'bot' before initialization" even when interruption is false. The capture is given
 // a name the model will not use, and is taken once, before any model code runs.
-export const BOT_CAPTURE = 'const __mc_bot = bot;';
+export const BOT_CAPTURE = 'const __mc_bot = bot; '; // trailing space, no newline: prepended to the first line so the line count is unchanged
 export const LOOP_CHECK = 'if (__mc_bot.interrupt_code) return;';
 // For a loop with no function around it to return from: in a class's static block.
 export const LOOP_CHECK_THROWS = 'if (__mc_bot.interrupt_code) throw new Error("Code interrupted.");';
@@ -64,15 +64,15 @@ export function guardLoops(body, check = LOOP_CHECK) {
     });
     // From the end back, so each position still points where it did.
     inserts.sort((a, b) => b[0] - a[0]);
+    // When there are loops to guard, take a capture of `bot` on the first line, so the checks read the
+    // capture rather than a `bot` the model may shadow inside a loop. The capture is prepended to the
+    // first line (no newline), so the line count is unchanged and lint/error line numbers still match.
+    // Code with no loops, or that does not parse, is returned as it was: nothing to guard, nothing to inject.
     let guarded = source;
-    // When there are loops to guard, take a capture of `bot` as the first statement, so the checks read
-    // the capture rather than a `bot` the model may shadow inside a loop. Code with no loops is returned
-    // as it was: nothing to guard, so nothing to inject.
     if (inserts.length > 0) {
-        const capture = BOT_CAPTURE + '\n';
-        guarded = head + capture + body + tail;
-        // The capture line shifts every loop position down by its length; re-apply the inserts there.
-        const offset = capture.length;
+        guarded = head + BOT_CAPTURE + body + tail;
+        // The capture sits on the first line, so every loop position shifts right by its length.
+        const offset = BOT_CAPTURE.length;
         for (const [at, text] of inserts) {
             const pos = at + offset;
             guarded = guarded.slice(0, pos) + text + guarded.slice(pos);
