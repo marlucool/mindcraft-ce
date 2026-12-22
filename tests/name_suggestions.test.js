@@ -83,3 +83,14 @@ test('the command dispatcher suggests close names for an invalid ItemName or Blo
     assert.match(none, /Invalid item type: zzzqqq/);
     assert.doesNotMatch(none, /Closest items/);
 });
+
+test('an item-or-block suggestion names each name once', async () => {
+    await loadGameData();
+    const { parseCommandMessage } = await import('../src/agent/commands/index.js');
+    // !placeHere's type is a BlockOrItemName, and most blocks are items too, so the merged suggestion
+    // must not list the same name twice.
+    const reply = parseCommandMessage('!placeHere("oak_stair")');
+    const names = reply.match(/Closest items or blocks: (.*)\./)[1].split(', ');
+    assert.ok(names.length > 0, reply);
+    assert.deepEqual(names, [...new Set(names)], reply);
+});

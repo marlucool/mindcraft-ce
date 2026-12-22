@@ -1,6 +1,7 @@
 // !findNearestBlock reports where the nearest block of a type is, without moving there, so the agent can
 // plan a walk before !searchForBlock commits to one. This checks it finds and reports a block, says none
-// is in range, calls out a misspelled name with the closest real ones, and handles several types at once.
+// is in range, calls out a name that is not quite right with the closest real ones, and handles several
+// types at once.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vec3 } from 'vec3';
@@ -60,7 +61,7 @@ test('!findNearestBlock says when nothing of the type is in range', async () => 
     assert.match(res, /Nothing of that type is in range/);
 });
 
-test('!findNearestBlock calls out a misspelled name with the closest real blocks', async t => {
+test('!findNearestBlock calls out a name that is not quite right with the closest real blocks', async t => {
     const bot = await loadGameData();
     const agent = agentFor(bot);
     const res = await executeCommand(agent, '!findNearestBlock("stair", 16)');

@@ -9,7 +9,7 @@ import registryFactory from 'prismarine-registry';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
 import { initBot } from '../src/utils/mcdata.js';
-import { getCommand, executeCommand, parseCommandMessage } from '../src/agent/commands/index.js';
+import { getCommand, getCommands, executeCommand, parseCommandMessage } from '../src/agent/commands/index.js';
 import { executeTool } from '../src/agent/commands/tool_registry.js';
 import { initModes } from '../src/agent/modes.js';
 import { serverProxy } from '../src/agent/mindserver_proxy.js';
@@ -34,6 +34,20 @@ test('legacy parser fills optional params for stay strict, entities range, attac
     assert.deepEqual(parseCommandMessage('!followPlayer("Steve", 3)').args, ['Steve', 3, -1]);
     assert.deepEqual(parseCommandMessage('!followPlayer("Steve")').args, ['Steve', 4, -1]);
     assert.match(parseCommandMessage('!attack("zombie", 0)'), /must be an element/);
+});
+
+test('every call a command description shows parses', async () => {
+    await loadGameData();
+    // The command docs tell the model to use double quotes for strings, and the parser only accepts
+    // them, so an example in a description written with single quotes would teach the model a call the
+    // bot rejects. Every !call a description shows must parse, now and for commands added later.
+    const bad = [];
+    for (const command of getCommands())
+        for (const call of (command.description ?? '').match(/![A-Za-z_]+\([^)]*\)/g) ?? []) {
+            const parsed = parseCommandMessage(call);
+            if (typeof parsed === 'string') bad.push(`${command.name}: ${call} -> ${parsed}`);
+        }
+    assert.deepEqual(bad, []);
 });
 
 test('!stats reports the clock time alongside the part of day', async () => {

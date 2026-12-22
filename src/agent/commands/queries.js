@@ -340,7 +340,7 @@ export const queryList = [
     },
     {
         name: "!findItem",
-        description: "Search the item catalogue for names containing a fragment, e.g. !findItem('log') finds oak_log, spruce_log and the rest. Use it to discover the exact item name before crafting or mining, since item names must be exact.",
+        description: "Search the item catalogue for names containing a fragment, e.g. !findItem(\"log\") finds oak_log, spruce_log and the rest. Use it to discover the exact item name before crafting or mining, since item names must be exact.",
         params: {
             'query': { type: 'string', description: 'The fragment of the item name to search for, e.g. log, sword, stairs.' },
             'limit': { type: 'int', description: 'The maximum number of names to return.', domain: [1, 200, '[]'], optional: true, default: 25 }
@@ -359,7 +359,7 @@ export const queryList = [
     },
     {
         name: "!findBlock",
-        description: "Search the block catalogue for names containing a fragment, e.g. !findBlock('stairs') finds oak_stairs, spruce_stairs and the rest. Use it to discover the exact block name before building or scanning, since block names must be exact.",
+        description: "Search the block catalogue for names containing a fragment, e.g. !findBlock(\"stairs\") finds oak_stairs, spruce_stairs and the rest. Use it to discover the exact block name before building or scanning, since block names must be exact.",
         params: {
             'query': { type: 'string', description: 'The fragment of the block name to search for, e.g. stairs, ore, door.' },
             'limit': { type: 'int', description: 'The maximum number of names to return.', domain: [1, 200, '[]'], optional: true, default: 25 }
@@ -388,7 +388,8 @@ export const queryList = [
             const names = String(block_types).split(',').map(n => n.trim()).filter(Boolean);
             if (names.length === 0) return pad('No block name was given.');
             // Report each type's nearest block, or say it is not in range. A name the game does not know
-            // is called out with the closest real names, so a misspelling reads as one, not as "not nearby".
+            // is called out with the closest real names that contain the text, so a fragment reads as one,
+            // not as "not nearby".
             let res = `NEAREST ${names.length > 1 ? 'BLOCKS' : 'BLOCK'} within ${range} blocks:`;
             let found = 0;
             for (const name of names) {
@@ -429,11 +430,10 @@ export const queryList = [
         perform: function (agent, item) {
             const recipes = mc.getItemCraftingRecipes(item);
             if (!recipes?.length) {
-                // Not an item, or an item with no crafting recipe. Point at close names so a fragment
-                // ("planks") reads as one, not as "no recipe".
-                const close = mc.matchItemNames(item, 5);
-                const hint = close.length ? ` Closest items: ${close.join(', ')}.` : '';
-                return pad(`${item} is not an item, or has no crafting recipe.${hint}`);
+                // The ItemName check above has already rejected any name that is not an item, so a name
+                // that gets here is a real item that is gathered rather than crafted (oak_log, a bucket,
+                // ...). There is nothing to suggest - it simply has no recipe.
+                return pad(`${item} has no crafting recipe.`);
             }
             let res = `RECIPES for ${item}:`;
             for (const [ingredients, { craftedCount }] of recipes) {

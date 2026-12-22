@@ -169,9 +169,7 @@ export async function craftRecipe(bot, itemName, num=1) {
     if (!mc.getItemCraftingRecipes(itemName)?.length) {
         // A name that is not an item is often a fragment of one ("planks" for oak_planks). Point at the
         // closest names so the agent can ask for one exactly instead of guessing.
-        const close = mc.matchItemNames(itemName, 5);
-        const hint = close.length ? ` Closest items: ${close.join(', ')}.` : '';
-        log(bot, `${itemName} is either not an item, or it does not have a crafting recipe!${hint}`);
+        log(bot, `${itemName} is either not an item, or it does not have a crafting recipe!${mc.closeNameHint(itemName, 'items')}`);
         return false;
     }
 

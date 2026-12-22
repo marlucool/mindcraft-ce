@@ -441,6 +441,23 @@ export function matchBlockNames(query, limit = 25) {
     return names.sort();
 }
 
+// A name that is not quite an item or block is usually a fragment of one ("planks" for oak_planks).
+// This points at the real catalogue names that contain the text, so an error can suggest the name the
+// agent meant instead of a dead end. `kind` is 'items', 'blocks', or 'both': a block name is matched
+// against blocks and an item name against items, because a fragment can be an item's name without being
+// a block's (cut_copper_stairs is an item but not a block). For 'both' each name is listed once, since
+// most blocks are items too and would otherwise appear twice. When nothing contains the text the hint
+// is empty, so the caller's message stands on its own. This is the one place the suggestion is built,
+// so every ItemName, BlockName and BlockOrItemName command gets it without repeating the matching.
+export function closeNameHint(name, kind, limit = 5) {
+    const pools = kind === 'items' ? [matchItemNames(name, limit)]
+        : kind === 'blocks' ? [matchBlockNames(name, limit)]
+        : [matchItemNames(name, limit), matchBlockNames(name, limit)];
+    const close = [...new Set(pools.flat())].slice(0, limit);
+    const label = kind === 'both' ? 'items or blocks' : kind;
+    return close.length ? ` Closest ${label}: ${close.join(', ')}.` : '';
+}
+
 export function getAllBiomes() {
     return mcdata.biomes;
 }

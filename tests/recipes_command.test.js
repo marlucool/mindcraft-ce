@@ -39,15 +39,15 @@ test('!recipes lists every recipe for an item with ingredients and output', asyn
     assert.match(torch, /1 charcoal \+ 1 stick -> 4 torch/);
 });
 
-test('!recipes says when an item has no crafting recipe, and suggests close names', async () => {
+test('!recipes says when an item has no crafting recipe', async () => {
     const bot = await loadGameData();
     const agent = agentFor(bot);
-    // oak_log is a real item but has no crafting recipe (it is gathered, not crafted).
+    // oak_log is a real item but has no crafting recipe (it is gathered, not crafted). The ItemName
+    // check has already rejected any name that is not an item, so a name that reaches here is a real
+    // item with no recipe - there is nothing to suggest, and the plain answer is the whole answer.
     const res = await executeCommand(agent, '!recipes("oak_log")');
-    assert.match(res, /oak_log is not an item, or has no crafting recipe/);
-    // The closest real names are offered, so the agent can ask for one exactly.
-    assert.match(res, /oak_log/);
-    assert.match(res, /Closest items/);
+    assert.match(res, /oak_log has no crafting recipe/);
+    assert.doesNotMatch(res, /Closest/);
 });
 
 test('!recipes is registered, documented, and takes one required item', async () => {
