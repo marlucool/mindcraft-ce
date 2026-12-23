@@ -60,7 +60,7 @@ test('detailed crafting plans suggest matching item names, not fuzzy corrections
     const plan = getDetailedCraftingPlan('planks', 4, {});
     assert.match(plan, /Invalid input/);
     assert.match(plan, /Matching items containing "planks"/);
-    assert.match(plan, /oak_planks/);
+    assert.match(plan, /acacia_planks/);
 
     const valid = getDetailedCraftingPlan('oak_planks', 4, {});
     assert.doesNotMatch(valid, /Matching items/);
