@@ -564,9 +564,14 @@ test('synchronous bot mutations are blocked after action completion and after th
 
     const expired = actionOwner(bot);
     expired.deadline = Date.now() - 1;
+    withAction(expired, () => bot.setControlState('forward', false));
+    assert.equal(calls, 2, 'an interrupted action may release a control it was holding');
+    assert.throws(() => withAction(expired, () => bot.setControlState('forward', true)), /Action cancelled or expired/);
     assert.throws(() => withAction(expired, () => bot.chat('too late')), /Action cancelled or expired/);
-    assert.equal(calls, 1, 'an expired action cannot send chat either');
+    assert.equal(calls, 2, 'an expired action cannot start movement or send chat');
     releaseAction(expired);
+    assert.throws(() => withAction(expired, () => bot.setControlState('forward', false)), /Action cancelled or expired/,
+        'a late continuation cannot clear controls owned by a newer action');
 });
 
 test('a generated listener thenable getter failure aborts its action without escaping the host emitter', async t => {
