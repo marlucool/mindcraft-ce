@@ -532,6 +532,23 @@ test('generated removeListener removes the action-bound wrapper', async () => {
     assert.equal(bot.output, '');
 });
 
+test('a generated listener thenable getter failure aborts its action without escaping the host emitter', async t => {
+    t.mock.method(console, 'error', () => {});
+    const bot = makeBot();
+    guardBotActions(bot);
+    const owner = actionOwner(bot);
+    await withAction(owner, () => run(bot, `
+        bot.once('bad-then', () => Object.defineProperty({}, 'then', {
+            get() { throw new Error('then getter failure'); }
+        }));
+    `));
+    assert.doesNotThrow(() => bot.emit('bad-then'));
+    await Promise.resolve();
+    assert.equal(owner.signal.aborted, true);
+    assert.equal(owner.signal.reason.code, 'callback_error');
+    releaseAction(owner);
+});
+
 test('an async generated listener sees the completed action after its await', async () => {
     const bot = makeBot();
     bot.wait = ms => new Promise(resolve => setTimeout(resolve, ms));
