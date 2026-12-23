@@ -7,7 +7,7 @@ export function actionContext(bot) {
 }
 export function assertActionOwner(bot) {
     const owner = actionContext(bot);
-    if (owner?.signal.aborted) throw owner.signal.reason || new Error('Action cancelled');
+    if (owner?.completed || owner?.signal.aborted) throw owner.signal.reason || new Error('Action cancelled');
 }
 export const withAction = (owner, fn) => context.run(owner, fn);
 export const withoutAction = fn => context.exit(fn);
@@ -36,6 +36,7 @@ export function keepMovements(bot) {
     return putBack;
 }
 export function releaseAction(owner) {
+    owner.completed = true;
     // the last one first, so that what was changed twice ends as it was before the first change
     for (const cleanup of [...(owner.cleanups || [])].reverse()) {
         try { withoutAction(cleanup); } catch (error) { console.warn('Action cleanup:', error.message); }
@@ -52,9 +53,9 @@ export function guardBotActions(bot) {
     Object.defineProperty(bot, 'interrupt_code', {configurable:true,
         get() {
             const owner = actionContext(bot);
-            return interrupt || Boolean(owner?.signal.aborted) || Date.now() >= (owner?.deadline ?? Infinity);
+            return interrupt || Boolean(owner?.completed) || Boolean(owner?.signal.aborted) || Date.now() >= (owner?.deadline ?? Infinity);
         },
-        set(value) { if (!actionContext(bot)?.signal.aborted) interrupt = Boolean(value); },
+        set(value) { const owner = actionContext(bot); if (!owner?.signal.aborted && !owner?.completed) interrupt = Boolean(value); },
     });
     for (const name of ['dig', 'equip', 'placeBlock', '_placeBlockWithOptions', 'activateBlock', 'look', 'lookAt', 'toss', 'tossStack',
         'craft','openFurnace','openChest','openContainer','clickWindow','closeWindow','transfer','consume','fish','sleep']) {
