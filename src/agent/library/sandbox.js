@@ -109,14 +109,17 @@ function makeActionListenerBinding(bot) {
         register(emitter, event, listener, method) {
             const owner = actionContext(bot);
             if (!owner) return listener;
-            if (owner.completed || owner.signal.aborted) return () => {};
+            if (owner.completed || owner.signal.aborted) throw new Error('Cannot register an event listener after its action has ended.');
 
             const once = method === EventEmitter.prototype.once || method === EventEmitter.prototype.prependOnceListener;
             const entry = { done: false, wrapped: null, unregister: null };
             entry.cleanup = () => {
                 if (entry.done) return;
                 entry.done = true;
-                try { emitter.removeListener(event, entry.wrapped); } catch {}
+                try {
+                    if (emitter instanceof EventEmitter) Reflect.apply(EventEmitter.prototype.removeListener, emitter, [event, entry.wrapped]);
+                    else if (typeof emitter.removeListener === 'function') Reflect.apply(emitter.removeListener, emitter, [event, entry.wrapped]);
+                } catch {}
                 entry.unregister?.();
                 forget(emitter, event, listener, entry);
             };
