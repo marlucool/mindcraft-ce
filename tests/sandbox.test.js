@@ -10,6 +10,7 @@ import { createRequire } from 'module';
 import { Vec3 } from 'vec3';
 import { makeCompartment, lockdown } from '../src/agent/library/lockdown.js';
 import { makeSandbox, PACKAGE_NAMES } from '../src/agent/library/sandbox.js';
+import { guardBotActions, withAction, releaseAction } from '../src/agent/action_context.js';
 
 const require = createRequire(import.meta.url);
 const { goals, Movements } = require('mineflayer-pathfinder');
@@ -470,4 +471,94 @@ test('Date, RegExp, Set, errors and typed arrays are usable through the membrane
     assert.deepEqual(seen.regexp, [true, 'abc', true]);
     assert.deepEqual(seen.error, [true, 'bad', 'Error: bad']);
     assert.deepEqual(seen.bytes, [true, 3, 1, 6]);
+});
+
+
+function actionOwner(bot) {
+    const controller = new AbortController();
+    return { id: 'sandbox-listener-test', bot, controller, signal: controller.signal, deadline: Date.now() + 5000, cleanups: new Set() };
+}
+
+test('generated bot listeners run in their registering action context and once listeners remain one-shot', async () => {
+    const bot = makeBot();
+    guardBotActions(bot);
+    const owner = actionOwner(bot);
+
+    await withAction(owner, () => run(bot, `
+        bot.once('entityMoved', () => { bot.output = String(bot.interrupt_code); });
+    `));
+    assert.equal(bot.listenerCount('entityMoved'), 1);
+    bot.emit('entityMoved');
+    assert.equal(bot.output, 'false');
+    assert.equal(bot.listenerCount('entityMoved'), 0);
+    releaseAction(owner);
+});
+
+test('generated listeners on plugin emitters inherit the action context and are removed at action release', async () => {
+    const bot = makeBot();
+    bot.pathfinder = Object.assign(new EventEmitter(), {
+        bot, goal: null, setGoal(goal) { this.goal = goal; }, movements: new Movements(bot),
+    });
+    guardBotActions(bot);
+    const owner = actionOwner(bot);
+
+    await withAction(owner, () => run(bot, `
+        bot.pathfinder.once('goal_reached', () => { bot.output = String(bot.interrupt_code); });
+        bot.on('later', () => { bot.output = 'stale listener ran'; });
+    `));
+    assert.equal(bot.pathfinder.listenerCount('goal_reached'), 1);
+    assert.equal(bot.listenerCount('later'), 1);
+
+    bot.pathfinder.emit('goal_reached');
+    assert.equal(bot.output, 'false');
+    releaseAction(owner);
+    assert.equal(bot.listenerCount('later'), 0);
+    bot.emit('later');
+    assert.equal(bot.output, 'false');
+});
+
+test('generated removeListener removes the action-bound wrapper', async () => {
+    const bot = makeBot();
+    guardBotActions(bot);
+    const owner = actionOwner(bot);
+    await withAction(owner, () => run(bot, `
+        const listener = () => { bot.output = 'should not run'; };
+        bot.on('manual-remove', listener);
+        bot.removeListener('manual-remove', listener);
+    `));
+    assert.equal(bot.listenerCount('manual-remove'), 0);
+    releaseAction(owner);
+    bot.emit('manual-remove');
+    assert.equal(bot.output, '');
+});
+
+test('an async generated listener sees the completed action after its await', async () => {
+    const bot = makeBot();
+    bot.wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    guardBotActions(bot);
+    const owner = actionOwner(bot);
+    await withAction(owner, () => run(bot, `
+        bot.once('async-event', async () => {
+            await bot.wait(5);
+            bot.output = String(bot.interrupt_code);
+        });
+    `));
+    bot.emit('async-event');
+    releaseAction(owner);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(bot.output, 'true');
+});
+
+test('a throwing generated listener aborts its owning action instead of escaping the packet event', async t => {
+    t.mock.method(console, 'error', () => {});
+    const bot = makeBot();
+    guardBotActions(bot);
+    const owner = actionOwner(bot);
+    await withAction(owner, () => run(bot, `
+        bot.once('failing-event', () => { throw new Error('expected callback failure'); });
+    `));
+    bot.emit('failing-event');
+    assert.equal(owner.signal.aborted, true);
+    assert.equal(owner.signal.reason.code, 'callback_error');
+    releaseAction(owner);
 });
