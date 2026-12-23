@@ -25,7 +25,7 @@ export const queryList = [
             res += `\n- Gamemode: ${bot.game?.gameMode ?? 'Unknown'}`;
             res += `\n- Health: ${Number.isFinite(bot.health) ? Math.round(bot.health) : 'Unknown'} / 20`;
             res += `\n- Hunger: ${Number.isFinite(bot.food) ? Math.round(bot.food) : 'Unknown'} / 20`;
-            res += `\n- Biome: ${world.getBiomeName(bot)}`;
+            res += `\n- Biome: ${bot.world?.getBiome ? world.getBiomeName(bot) : 'unknown'}`;
             let weather = "Clear";
             if (bot.rainState > 0)
                 weather = "Rain";
