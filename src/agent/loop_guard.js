@@ -79,6 +79,7 @@ export function guardLoops(body, check = LOOP_CHECK) {
             inserts.push([inner.end, ' }']);
         }
     });
+    if (inserts.length === 0) return body;
     // From the end back, so each position still points where it did.
     inserts.sort((a, b) => b[0] - a[0]);
     let guarded = source;
