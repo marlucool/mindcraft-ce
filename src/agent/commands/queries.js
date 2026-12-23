@@ -352,6 +352,10 @@ export const queryList = [
             'limit': { type: 'int', description: 'Maximum number of names to return (1–200).', domain: [1, 200, '[]'], optional: true, default: 25 }
         },
         perform: function (_agent, query, kind = 'both', limit = 25) {
+            limit = Number(limit);
+            if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+                return pad('Limit must be an integer from 1 to 200.');
+            }
             if (!['items', 'blocks', 'both'].includes(kind)) {
                 return pad('Search kind must be "items", "blocks", or "both".');
             }
@@ -377,11 +381,16 @@ export const queryList = [
             'range': { type: 'int', description: 'Maximum search distance in blocks (1–128).', domain: [1, 128, '[]'], optional: true, default: 64 }
         },
         perform: function (agent, block_types, range = 64) {
+            range = Number(range);
+            if (!Number.isSafeInteger(range) || range < 1 || range > 128) {
+                return pad('Range must be an integer from 1 to 128.');
+            }
             const names = [...new Set(String(block_types).split(',').map(name => mc.normalizeMinecraftName(name.trim()).toLowerCase()).filter(Boolean))];
             if (names.length === 0) return pad('Give at least one block name to search for.');
             if (names.length > 8) return pad('Search up to 8 block types at a time.');
 
             const bot = agent.bot;
+            if (!bot.entity?.position) return pad('Bot has not spawned yet.');
             let result = `NEAREST ${names.length === 1 ? 'BLOCK' : 'BLOCKS'} within ${range} blocks:`;
             let found = 0;
             let searchFailed = false;
