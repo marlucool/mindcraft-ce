@@ -28,9 +28,16 @@ test('non-timeout cancellation retains the interruption message', () => {
     }, 'Stale output.', false), 'Code execution was interrupted.');
 });
 
-test('building tools retain the structured action result', () => {
+test('native tools retain the structured action result', () => {
     const result = { status: 'failed', message: 'Build action failed.' };
     assert.equal(codeExecutionResult(result, 'Stale output.', true), result);
+});
+
+test('native tools retain structured success results with generated output', () => {
+    const action = { status: 'ok', success: true, message: 'Action output.' };
+    assert.deepEqual(codeExecutionResult(action, 'Generated value.', true), {
+        ...action, text: 'Generated value.',
+    });
 });
 
 test('successful and partial actions can still return generated output', () => {
