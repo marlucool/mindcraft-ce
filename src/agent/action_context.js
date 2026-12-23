@@ -85,17 +85,52 @@ export function guardBotActions(bot) {
 export async function cancellable(bot, operation, timeoutMs, cleanup = () => {}) {
     assertActionOwner(bot);
     const signal = actionContext(bot)?.signal;
-    let timer, abort;
+    let timer, abort, cleanupStarted = false;
+
+    const rejectAfterCleanup = (reject, error) => {
+        if (cleanupStarted) return;
+        cleanupStarted = true;
+        // Settle the race before cleanup runs: asynchronous cleanup must not let a timed-out
+        // operation finish successfully while cancellation is still waiting for cleanup.
+        reject(error);
+        const reportCleanupError = cleanupError => {
+            if (error && (typeof error === 'object' || typeof error === 'function')) {
+                try { error.cleanupError = cleanupError; } catch {}
+            }
+            let message = 'unknown cleanup error';
+            try {
+                if (typeof cleanupError?.message === 'string') message = cleanupError.message;
+                else if (typeof cleanupError === 'string') message = cleanupError;
+            } catch {}
+            try { console.warn('Cancellable operation cleanup:', message); } catch {}
+        };
+        try {
+            const result = withoutAction(cleanup);
+            Promise.resolve(result).catch(reportCleanupError);
+        } catch (cleanupError) {
+            reportCleanupError(cleanupError);
+        }
+    };
+
     try {
         return await Promise.race([
             Promise.resolve().then(operation),
             new Promise((_, reject) => {
-                abort = () => { withoutAction(cleanup); reject(signal.reason || new Error('Action cancelled')); };
+                abort = () => {
+                    const reason = signal.reason;
+                    let message = 'Action cancelled';
+                    try {
+                        if (reason instanceof Error) message = reason.message || reason.name;
+                        else if (reason != null) message = String(reason);
+                    } catch {}
+                    const error = reason instanceof Error ? reason : new Error(message);
+                    rejectAfterCleanup(reject, error);
+                };
                 signal?.addEventListener('abort', abort, {once: true});
                 if (signal?.aborted) abort();
                 if (timeoutMs > 0) timer = setTimeout(() => {
-                    cleanup();
-                    reject(Object.assign(new Error(`Operation made no progress within ${timeoutMs} ms`), {code: 'timeout'}));
+                    rejectAfterCleanup(reject,
+                        Object.assign(new Error(`Operation made no progress within ${timeoutMs} ms`), {code: 'timeout'}));
                 }, timeoutMs);
             }),
         ]);
