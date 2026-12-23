@@ -64,8 +64,9 @@ test('a generated augment runs in the same sandbox, with its args, and is not wr
     assert.ok(tool, 'the augment was made');
     assert.equal(getAugmentRegistry(agent).get('countUp'), tool);
     assert.deepEqual(tool.parameters.map(p => p.name), ['count']);
-    const message = await tool.execute(agent, 3);
-    assert.match(message, /count 3 undefined,function,function,function,function,function/);
+    const result = await tool.execute(agent, 3);
+    assert.equal(result.status, 'ok');
+    assert.match(result.message, /count 3 undefined,function,function,function,function,function/);
     assert.deepEqual(labels, ['action:countUp']);
     const module = fileURLToPath(new URL('../src/agent/commands/tools/augments/Andy-countUp.js', import.meta.url));
     assert.equal(existsSync(module), false);

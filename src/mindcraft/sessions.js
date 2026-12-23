@@ -221,8 +221,25 @@ function copyGrown(from, to, same) {
 }
 
 function writeJson(file, value) {
-    writeFileSync(file + '.tmp', JSON.stringify(value, null, 2));
-    renameSync(file + '.tmp', file); // whole or not at all: a save cut short leaves the last session.json
+    // Never follow a predictable .tmp path: another local process could pre-place a symlink there.
+    // wx creates a unique file exclusively, so a collision or symlink is refused rather than followed.
+    const temporary = `${file}.tmp-${randomUUID()}`;
+    let fd;
+    let created = false;
+    try {
+        fd = openSync(temporary, 'wx', 0o600);
+        created = true;
+        writeFileSync(fd, JSON.stringify(value, null, 2));
+        closeSync(fd);
+        fd = undefined;
+        renameSync(temporary, file); // whole or not at all: the previous metadata survives a failed write
+    } catch (error) {
+        if (fd !== undefined) {
+            try { closeSync(fd); } catch {}
+        }
+        if (created) rmSync(temporary, { force: true });
+        throw error;
+    }
 }
 
 /**

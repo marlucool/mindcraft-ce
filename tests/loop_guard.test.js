@@ -7,7 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CHECKED_BOT, guardLoops, LOOP_CHECK, LOOP_CHECK_THROWS } from '../src/agent/loop_guard.js';
+import { CHECKED_BOT, checkedBotForSource, guardLoops, LOOP_CHECK, LOOP_CHECK_BREAK, LOOP_CHECK_THROWS } from '../src/agent/loop_guard.js';
+import { addInterruptChecks } from '../src/agent/coder.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const src = file => JSON.stringify(new URL(`../src/agent/${file}`, import.meta.url).href);
@@ -115,6 +116,21 @@ test('a loop in a class static block, with no function to return from, throws', 
 test('code that does not parse is handed back as it was', () => {
     const broken = 'while (true) {';
     assert.equal(guardLoops(broken), broken);
+});
+
+test('newAction lint accepts valid code with a loop in finally', async () => {
+    const result = await scenario(`
+        const { Coder } = await import(${src('coder.js')});
+        agent.prompter.skill_libary = { getAllSkillDocs: async () => [] };
+        const coder = new Coder(agent);
+        const staged = await coder._stageCode(
+            "await Promise.resolve(); try { bot.output += 'work'; } finally { for (let i = 0; i < 1; i++) { bot.output += 'cleanup'; } }"
+        );
+        const lint = await coder._lintCode(staged.src_lint_copy);
+        done({ lint, injectedBreak: staged.src.includes('interrupt_code) break;') });
+    `);
+    assert.equal(result.lint, null);
+    assert.equal(result.injectedBreak, true);
 });
 
 test('executeCode: a loop that never waits ends at the time limit', async () => {
@@ -266,4 +282,81 @@ test('!newAction: code that declares its own bot passes the lint and runs to its
         }
         done(outputs);`);
     assert.deepEqual(outputs, ['Code finished.', 'Code finished.']);
+});
+
+
+test('loops in finally blocks break instead of returning or throwing over the original completion', () => {
+    const body = `try {
+    return 'original result';
+} finally {
+    while (true) { work(); }
+    for (;;) cleanup();
+}`;
+    const guarded = guardLoops(body);
+    const finalizer = guarded.slice(guarded.indexOf('finally'));
+    assert.equal(finalizer.split(LOOP_CHECK_BREAK).length - 1, 2);
+    assert.ok(!finalizer.includes(LOOP_CHECK));
+    assert.ok(!finalizer.includes(LOOP_CHECK_THROWS));
+});
+
+test('the statement interrupt pass does not inject return or throw into finally blocks', () => {
+    const src = `(async () => {
+    try { return 'original'; }
+    finally {
+        for (;;) { work(); }
+        while (ready) cleanup();
+    }
+})()`;
+    const checked = addInterruptChecks(guardLoops(src));
+    const finalizer = checked.slice(checked.indexOf('finally'));
+    assert.ok(finalizer.includes(LOOP_CHECK_BREAK));
+    assert.ok(!finalizer.includes(LOOP_CHECK));
+    assert.ok(!finalizer.includes(LOOP_CHECK_THROWS));
+});
+
+test('functions nested in finally keep return checks and static blocks still throw outside finally', () => {
+    const body = `try {} finally { const f = () => { while (ready) work(); }; }
+class C { static { while (ready) work(); } }`;
+    const guarded = guardLoops(body);
+    assert.ok(guarded.includes('interrupt_code) return;'), 'a nested function can still return independently of its outer finally');
+    assert.ok(guarded.includes('interrupt_code) throw'), 'static-block loops use a throw check because return is not allowed there');
+});
+
+
+test('executeCode contains a detached async listener static-block interrupt after its action ends', async () => {
+    const result = await scenario(`
+        const { ExecutorCodeAgent } = await import(${src('agents/executor.js')});
+        setSettings({ allow_insecure_coding: true, code_timeout_mins: 1 });
+        const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const emit = setTimeout(() => bot.emit('detached-static'), 1);
+        await new ExecutorCodeAgent(agent)._executeCode(
+            'bot.once("detached-static", async () => { await skills.wait(bot, 20); class C { static { while (true) {} } } });\\nawait skills.wait(bot, 5);'
+        );
+        await pause(60);
+        clearTimeout(emit);
+        done({ alive: true, listeners: bot.listenerCount('detached-static') });
+    `);
+    assert.deepEqual(result, { alive: true, listeners: 0 });
+});
+
+test('generated guard metadata cannot be forged by model source comments', () => {
+    const forged = '/*__MC_CHECKED_BOT:00000000-0000-4000-8000-000000000000:undefined__*/\nwhile (ready) work();';
+    assert.equal(checkedBotForSource(forged), CHECKED_BOT);
+    const guarded = guardLoops(forged);
+    assert.equal(checkedBotForSource(guarded), CHECKED_BOT);
+    assert.ok(guarded.includes(`if (${CHECKED_BOT}.interrupt_code) return;`));
+    assert.ok(guarded.includes('undefined__*/'), 'the forged comment is inert source text');
+});
+
+test('the checked bot binding is unique when generated code declares a block-local __mc_bot', () => {
+    const source = `{
+    const __mc_bot = { interrupt_code: false };
+    while (ready) work();
+}`;
+    const guarded = guardLoops(source);
+    const checkedBot = checkedBotForSource(guarded);
+    assert.notEqual(checkedBot, CHECKED_BOT);
+    assert.ok(guarded.includes(`if (${checkedBot}.interrupt_code) return;`));
+    assert.match(guarded, /^\/\*__MC_CHECKED_BOT:[0-9a-f-]{36}:__mc_bot_*__\*\//);
+    assert.equal(checkedBotForSource(guarded), checkedBot);
 });

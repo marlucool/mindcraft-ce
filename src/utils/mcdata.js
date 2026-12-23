@@ -410,7 +410,7 @@ export function getAllBlockIds(ignore) {
 // Prefer names that begin with the fragment, and among those the ones most recipes use: "iron" is far more often
 // iron_ingot than iron_axe. Sort all matches before applying the result limit.
 function rankNameMatches(names, needle, limit) {
-    const maximum = Number.isSafeInteger(limit) ? Math.min(200, Math.max(0, limit)) : 25;
+    const maximum = Number.isSafeInteger(limit) ? Math.min(201, Math.max(0, limit)) : 25;
     if (maximum === 0) return [];
     const uses = recipeUses();
     const usesOf = name => (name.startsWith(needle) && uses.get(name)) || 0;
@@ -452,6 +452,23 @@ export function matchBlockNames(query, limit = 25) {
     return rankNameMatches(names, needle, limit);
 }
 
+// Search item, block, or combined catalogues. A 201st result lets bounded commands report truncation accurately.
+export function matchNames(query, kind = 'both', limit = 25) {
+    if (!['items', 'blocks', 'both'].includes(kind)) {
+        throw new TypeError("kind must be 'items', 'blocks', or 'both'");
+    }
+    const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    if (!/[a-z0-9]/.test(needle)) return [];
+    const names = [];
+    if (kind === 'items' || kind === 'both') {
+        for (const item of getAllItems()) if (item?.name?.includes(needle)) names.push(item.name);
+    }
+    if (kind === 'blocks' || kind === 'both') {
+        for (const block of getAllBlocks()) if (block?.name?.includes(needle)) names.push(block.name);
+    }
+    return rankNameMatches(names, needle, limit);
+}
+
 // This reports catalogue entries that contain the supplied text; it is not fuzzy typo correction.
 export function matchingNameHint(name, kind, limit = 5) {
     if (!['items', 'blocks', 'both'].includes(kind)) {
@@ -461,10 +478,7 @@ export function matchingNameHint(name, kind, limit = 5) {
     if (maximum === 0) return '';
     const needle = typeof name === 'string' ? name.trim().toLowerCase() : '';
     if (!/[a-z0-9]/.test(needle)) return '';
-    const pools = kind === 'items' ? [matchItemNames(needle, maximum)]
-        : kind === 'blocks' ? [matchBlockNames(needle, maximum)]
-        : [matchItemNames(needle, maximum), matchBlockNames(needle, maximum)];
-    const matches = rankNameMatches(pools.flat(), needle, maximum);
+    const matches = matchNames(needle, kind, maximum);
     const label = kind === 'both' ? 'items or blocks' : kind;
     return matches.length
         ? ` Matching ${label} containing "${needle}": ${matches.join(', ')}.`

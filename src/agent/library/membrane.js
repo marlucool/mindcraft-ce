@@ -189,7 +189,7 @@ function isClassPrototype(object) {
  *   wrap(value) is what generated code gets for a host value, unwrap(value) what the host gets for a value from
  *   generated code, readOnly(object) marks a host object as not to be changed and returns it.
  */
-export function makeMembrane({ guarded = null, blocked = [], blockedCalls = [], name = 'bot' } = {}) {
+export function makeMembrane({ guarded = null, blocked = [], blockedCalls = [], name = 'bot', listenerBinding = null } = {}) {
     blocked = new Set(blocked);
     blockedCalls = new Map(blockedCalls);
     const sealed = new WeakSet();
@@ -247,16 +247,12 @@ export function makeMembrane({ guarded = null, blocked = [], blockedCalls = [], 
         return found;
     };
 
-    // Both EventEmitter meta-events expose the host's listener functions.
-    const listenerMethods = new WeakMap();
-    const isListenerRegistration = (fn) => {
-        if (!guarded || !isObject(fn)) return false;
-        if (listenerMethods.has(fn)) return listenerMethods.get(fn);
-        const found = ['on', 'addListener', 'prependListener', 'once', 'prependOnceListener']
-            .some(prop => methodIs(guarded, prop, fn));
-        listenerMethods.set(fn, found);
-        return found;
-    };
+    // EventEmitter listener registration and removal must be scoped to the action that created them.
+    const isListenerRegistration = (emitter, fn) => isObject(emitter) && isObject(fn)
+        && ['on', 'addListener', 'prependListener', 'once', 'prependOnceListener']
+            .some(prop => methodIs(emitter, prop, fn));
+    const isListenerRemoval = (emitter, fn) => isObject(emitter) && isObject(fn)
+        && ['removeListener', 'off'].some(prop => methodIs(emitter, prop, fn));
 
     /** The proxy that stands for `real` on the other side. `to` wraps what leaves through it, `from` what enters. */
     const proxyFor = (real, side, to, from, is_host) => {
@@ -327,18 +323,23 @@ export function makeMembrane({ guarded = null, blocked = [], blockedCalls = [], 
                         const blockedProp = blockedMethodName(real);
                         if (blockedProp !== null)
                             throw new Error(`${name}.${blockedProp} is not available in generated code.`);
-                        if (isListenerRegistration(real)) {
-                            const event = args[0];
-                            // Do not let the host coerce a different event name after this check.
-                            if (typeof event !== 'string' && typeof event !== 'symbol')
-                                throw new TypeError('Only string and symbol event names are available in generated code.');
-                            if (event === 'newListener' || event === 'removeListener')
-                                throw new Error(`${name}.${event} is not available in generated code.`);
-                        }
                     }
                     const blockedCall = blockedCalls.get(real);
                     if (blockedCall && (selfReal === guarded || argReals.includes(guarded)))
                         throw new Error(`${blockedCall} is not available in generated code.`);
+                }
+                if (is_host && isListenerRegistration(selfReal, real)) {
+                    const event = args[0];
+                    // Do not let the host coerce a different event name after this check.
+                    if (typeof event !== 'string' && typeof event !== 'symbol')
+                        throw new TypeError('Only string and symbol event names are available in generated code.');
+                    if (event === 'newListener' || event === 'removeListener')
+                        throw new Error(`bot.${event} is not available in generated code.`);
+                    if (listenerBinding && typeof argReals[1] === 'function')
+                        argReals[1] = listenerBinding.register(selfReal, event, argReals[1], real);
+                } else if (is_host && listenerBinding && isListenerRemoval(selfReal, real)
+                    && typeof args[0] !== 'undefined' && typeof argReals[1] === 'function') {
+                    argReals[1] = listenerBinding.remove(selfReal, args[0], argReals[1]);
                 }
                 let result;
                 try { result = Reflect.apply(real, selfReal, argReals); }
@@ -379,7 +380,7 @@ export function makeMembrane({ guarded = null, blocked = [], blockedCalls = [], 
             // A host callback runs without the apply trap and may receive the real bot as `this`.
             if (typeof real === 'function') {
                 const prop = blockedMethodName(real);
-                if (prop !== null || blockedCalls.has(real) || isListenerRegistration(real))
+                if (prop !== null || blockedCalls.has(real) || isListenerRegistration(guarded, real) || isListenerRemoval(guarded, real))
                     throw new TypeError('This host function is not available as a callback in generated code.');
             }
             return real;

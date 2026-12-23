@@ -624,8 +624,8 @@ export function getBiomeName(bot) {
      * @example
      * let biome = world.getBiomeName(bot);
      **/
-    const biomeId = bot.world.getBiome(bot.entity.position);
-    // The game data may have no entry for this biome (a server newer than the data, for one). The bot's
-    // status is built from this on every prompt, so an error here stops it from answering at all.
+    const biomeId = bot.world?.getBiome?.(bot.entity?.position);
+    // The world may not be ready yet, or may report a biome newer than the installed game data. The bot's
+    // status is built from this on every prompt, so either case must not prevent it from answering.
     return mc.getAllBiomes()[biomeId]?.name ?? 'unknown';
 }
