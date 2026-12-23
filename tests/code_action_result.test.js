@@ -8,7 +8,7 @@ import { AugmentTool } from '../src/agent/agents/code.js';
 import ExecuteCodeTool from '../src/agent/commands/tools/executeCode.js';
 import { ExecutorCodeAgent } from '../src/agent/agents/executor.js';
 
-const newAction = getCommand('!newAction');
+const newAction = getCommand('!newAction').perform;
 
 test('!newAction returns ActionManager timeout status to native tools and timeout text to legacy callers', async () => {
     setSettings({ ...rootSettings, allow_insecure_coding: true, code_timeout_mins: 0.01 });
@@ -57,14 +57,28 @@ test('generated augment calls preserve ActionManager failure status', async () =
     assert.equal(await augment.execute(agent), timedOut);
 });
 
-test('native executeCode explicitly requests structured executor results', async t => {
-    setSettings({ ...rootSettings, allow_insecure_coding: true });
-    const result = { status: 'failed', text: 'Code timed out.', code: 'timeout' };
-    const mock = t.mock.method(ExecutorCodeAgent.prototype, 'executeTask', async () => result);
-    const tool = new ExecuteCodeTool();
-
-    assert.equal(await tool.execute({}, 'inspect the area', 'near spawn'), result);
-    assert.deepEqual(mock.mock.calls[0].arguments, [
-        'inspect the area', 'near spawn', { structured: true },
-    ]);
+test('!newAction reports exhausted code generation as failed', async () => {
+    setSettings({ ...rootSettings, allow_insecure_coding: true, code_timeout_mins: 0.01 });
+    for (const failure of [
+        'Code generation failed after 5 attempts.',
+        'Action failed, agent would not write code.',
+    ]) {
+        const agent = {
+            coder: { generateCode: async () => failure },
+            history: {},
+            actions: {
+                async runAction(_label, fn) {
+                    await fn();
+                    return { status: 'ok', success: true, message: '' };
+                },
+            },
+            openChat() {},
+        };
+        assert.equal(await newAction(agent, 'ignored'), failure);
+        const structured = await newAction.structured(agent, 'ignored');
+        assert.equal(structured.status, 'failed');
+        assert.equal(structured.text, failure);
+    }
 });
+
+
