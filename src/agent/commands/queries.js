@@ -10,6 +10,36 @@ const pad = (str) => {
     return '\n' + str + '\n';
 }
 
+/**
+ * Search the Minecraft item/block catalogue without depending on the invalid-name suggestion feature.
+ * Prefix matches rank first, then remaining substring matches are ordered deterministically.
+ * One extra internal result slot supports an accurate "and more" indicator for the public 1–200 limit.
+ */
+export function searchCatalogueNames(query, kind = 'both', limit = 25) {
+    if (!['items', 'blocks', 'both'].includes(kind)) {
+        throw new TypeError("kind must be 'items', 'blocks', or 'both'");
+    }
+    const maximum = Number.isSafeInteger(limit) ? Math.min(201, Math.max(0, limit)) : 25;
+    const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    if (maximum === 0 || !/[a-z0-9]/.test(needle)) return [];
+
+    const names = [];
+    if (kind === 'items' || kind === 'both') {
+        for (const item of mc.getAllItems()) {
+            if (typeof item?.name === 'string' && item.name.toLowerCase().includes(needle)) names.push(item.name);
+        }
+    }
+    if (kind === 'blocks' || kind === 'both') {
+        for (const block of mc.getAllBlocks()) {
+            if (typeof block?.name === 'string' && block.name.toLowerCase().includes(needle)) names.push(block.name);
+        }
+    }
+    return [...new Set(names)].sort((a, b) => {
+        const prefixOrder = Number(!a.toLowerCase().startsWith(needle)) - Number(!b.toLowerCase().startsWith(needle));
+        return prefixOrder || (a < b ? -1 : a > b ? 1 : 0);
+    }).slice(0, maximum);
+}
+
 // queries are commands that just return strings and don't affect anything in the world
 export const queryList = [
     {
@@ -337,6 +367,92 @@ export const queryList = [
                 console.error("Error fetching or parsing HTML:", error);
                 return `The following error occurred: ${error}`
               }
+        }
+    },
+    {
+        name: '!findNames',
+        description: 'Search the Minecraft item and block catalogues for names containing text. Use kind "items", "blocks", or "both" (default). Example: !findNames("log", "both", 10). This returns names only; it does not search the world.',
+        params: {
+            'query': { type: 'string', description: 'Text contained in the item or block name, for example log or stairs.' },
+            'kind': { type: 'string', description: 'Which catalogue to search: items, blocks, or both.', optional: true, default: 'both' },
+            'limit': { type: 'int', description: 'Maximum number of names to return (1–200).', domain: [1, 200, '[]'], optional: true, default: 25 }
+        },
+        perform: function (_agent, query, kind = 'both', limit = 25) {
+            if (!['items', 'blocks', 'both'].includes(kind)) {
+                return pad('Search kind must be "items", "blocks", or "both".');
+            }
+            const matches = searchCatalogueNames(query, kind, limit + 1);
+            const names = matches.slice(0, limit);
+            const hasMore = matches.length > limit;
+            const label = kind === 'both' ? 'ITEMS AND BLOCKS' : kind.toUpperCase();
+            let res = `${label} containing "${query}":`;
+            if (names.length === 0) {
+                res += ' none. Try a shorter text fragment.';
+            } else {
+                for (const name of names) res += `\n- ${name}`;
+                if (hasMore) res += '\n(and more; raise limit or narrow the query)';
+            }
+            return pad(res);
+        }
+    },
+    {
+        name: '!findNearestBlock',
+        description: 'Report the nearest currently loaded/readable block of one or more exact types within a range, without moving. This searches the bot’s available world data, not the entire Minecraft world. Example: !findNearestBlock("crafting_table", 32).',
+        params: {
+            'block_types': { type: 'string', description: 'One exact block name, or several exact names separated by commas.' },
+            'range': { type: 'int', description: 'Maximum search distance in blocks (1–128).', domain: [1, 128, '[]'], optional: true, default: 64 }
+        },
+        perform: function (agent, block_types, range = 64) {
+            const names = [...new Set(String(block_types).split(',').map(name => mc.normalizeMinecraftName(name.trim()).toLowerCase()).filter(Boolean))];
+            if (names.length === 0) return pad('Give at least one block name to search for.');
+            if (names.length > 8) return pad('Search up to 8 block types at a time.');
+
+            const bot = agent.bot;
+            let result = `NEAREST ${names.length === 1 ? 'BLOCK' : 'BLOCKS'} within ${range} blocks:`;
+            let found = 0;
+            let searchFailed = false;
+            for (const name of names) {
+                if (mc.getBlockId(name) == null) {
+                    const suggestions = searchCatalogueNames(name, 'blocks', 5);
+                    const hint = suggestions.length ? ` Matching blocks containing "${name}": ${suggestions.join(", ")}.` : "";
+                    result += `\n- ${name}: not a known block.${hint}`;
+                    continue;
+                }
+                try {
+                    const block = world.getNearestBlock(bot, name, range);
+                    if (!block) {
+                        result += `\n- ${name}: none within ${range} blocks`;
+                        continue;
+                    }
+                    const distance = Math.round(bot.entity.position.distanceTo(block.position));
+                    result += `\n- ${name} at (${block.position.x}, ${block.position.y}, ${block.position.z}), ${distance} away`;
+                    found++;
+                } catch (error) {
+                    searchFailed = true;
+                    result += `\n- ${name}: search failed (${error?.message || 'unknown error'})`;
+                }
+            }
+            if (found === 0 && !searchFailed && names.every(name => mc.getBlockId(name) != null)) {
+                result += '\n(No matching block was found in the bot’s available world data.)';
+            }
+            return pad(result);
+        }
+    },
+    {
+        name: '!recipes',
+        description: 'List every crafting recipe for a valid item, including ingredient counts and output count. Example: !recipes("stick").',
+        params: {
+            'item': { type: 'ItemName', description: 'Exact item name to inspect.' }
+        },
+        perform: function (_agent, item) {
+            const recipes = mc.getItemCraftingRecipes(item);
+            if (!recipes?.length) return pad(`${item} has no crafting recipe.`);
+            let result = `RECIPES for ${item}:`;
+            for (const [ingredients, { craftedCount }] of recipes) {
+                const parts = Object.entries(ingredients).map(([name, count]) => `${count} ${name}`);
+                result += `\n- ${parts.join(' + ')} -> ${craftedCount} ${item}`;
+            }
+            return pad(result);
         }
     },
     {
