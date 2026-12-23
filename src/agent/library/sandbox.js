@@ -97,6 +97,8 @@ function makeActionListenerBinding(bot) {
     };
 
     const fail = (owner, error) => {
+        // Cancellation of a detached callback is expected; it must stop quietly and never affect a later action.
+        if (owner.signal.aborted || owner.completed) return;
         // The thrown value belongs to generated code and may be a proxy with hostile getters or coercion hooks.
         // Never let error reporting itself escape the callback boundary.
         let message = 'unknown error';
