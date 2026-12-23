@@ -123,7 +123,8 @@ test('executeCode: a loop that never waits ends at the time limit', async () => 
         const { ExecutorCodeAgent } = await import(${src('agents/executor.js')});
         setSettings({ allow_insecure_coding: true, code_timeout_mins: 0.002 });
         done(await new ExecutorCodeAgent(agent)._executeCode('let n = 0;\\nwhile (true) { n++; }'));`);
-    assert.match(result, /timed out/);
+    assert.equal(result.status, 'failed');
+    assert.match(result.message, /timed out/);
 });
 
 test('executeCode: a loop that awaits only settled promises ends at the time limit', async () => {
@@ -131,7 +132,8 @@ test('executeCode: a loop that awaits only settled promises ends at the time lim
         const { ExecutorCodeAgent } = await import(${src('agents/executor.js')});
         setSettings({ allow_insecure_coding: true, code_timeout_mins: 0.002 });
         done(await new ExecutorCodeAgent(agent)._executeCode('for (;;) await null;'));`);
-    assert.match(result, /timed out/);
+    assert.equal(result.status, 'failed');
+    assert.match(result.message, /timed out/);
 });
 
 test('executeCode: a waiting loop stops when the action is stopped, not only when its result is given up', async () => {
@@ -149,7 +151,7 @@ test('executeCode: a waiting loop stops when the action is stopped, not only whe
         const stopped = bot.turns;
         await pause(100);
         done({ answer, going: stopped > 0, after: bot.turns - stopped });`);
-    assert.equal(result.answer, 'Code execution was interrupted.');
+    assert.equal(result.answer.status, 'cancelled');
     assert.equal(result.going, true);
     assert.equal(result.after, 0, 'the loop went no further after the stop');
 });
@@ -249,7 +251,8 @@ test('executeCode: a loop in code with its own bot still ends at the time limit'
         const { ExecutorCodeAgent } = await import(${src('agents/executor.js')});
         setSettings({ allow_insecure_coding: true, code_timeout_mins: 0.002 });
         done(await new ExecutorCodeAgent(agent)._executeCode('var bot = {};\\nlet n = 0;\\nwhile (true) { n++; }'));`);
-    assert.match(result, /timed out/);
+    assert.equal(result.status, 'failed');
+    assert.match(result.message, /timed out/);
 });
 
 test('!newAction: code that declares its own bot passes the lint and runs to its end', async () => {
