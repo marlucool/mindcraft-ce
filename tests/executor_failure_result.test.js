@@ -10,7 +10,7 @@ test('code action failure remains a failure and is not retried after possible wo
         requests++;
         return Promise.resolve([JSON.stringify({is_complete:true,function_body:'throw new Error("failed");'}),[]]);
     }},actions:{runAction:()=>{executions++;return Promise.resolve({status:'failed',text:'pos.floored is not a function',code:'error'});}}};
-    const result=await new ExecutorCodeAgent(agent).executeTask('inspect','');
+    const result=await new ExecutorCodeAgent(agent).executeTask('inspect','',{structured:true});
     assert.equal(result.status,'failed');
     assert.match(result.text,/pos\.floored/);
     assert.equal(requests,1);
