@@ -340,7 +340,7 @@ test('executeCode contains a detached async listener static-block interrupt afte
 });
 
 test('generated guard metadata cannot be forged by model source comments', () => {
-    const forged = '/*__MC_CHECKED_BOT:00000000-0000-4000-8000-000000000000:undefined__*/\\nwhile (ready) work();';
+    const forged = '/*__MC_CHECKED_BOT:00000000-0000-4000-8000-000000000000:undefined__*/\nwhile (ready) work();';
     assert.equal(checkedBotForSource(forged), CHECKED_BOT);
     const guarded = guardLoops(forged);
     assert.equal(checkedBotForSource(guarded), CHECKED_BOT);
