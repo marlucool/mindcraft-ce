@@ -20,6 +20,20 @@ function isCancelled(error) {
     ));
 }
 
+
+// The ActionManager's result is authoritative. Generated text returned before a deadline must not hide a later
+// timeout/cancellation, while successful and partial code may still return its own text.
+export function codeExecutionResult(codeReturn, generatedResult, buildingTools = false) {
+    if (codeReturn.status && !['ok', 'partial'].includes(codeReturn.status)) {
+        if (buildingTools) return codeReturn;
+        if (codeReturn.interrupted && !codeReturn.timedout) return 'Code execution was interrupted.';
+        if (codeReturn.timedout) return codeReturn.message || 'Code execution timed out.';
+        return codeReturn.message || generatedResult || 'Code execution failed.';
+    }
+    if (codeReturn.interrupted && !codeReturn.timedout) return 'Code execution was interrupted.';
+    return generatedResult || codeReturn.message || 'Code executed.';
+}
+
 export class ExecutorCodeAgent {
     constructor(agent) {
         this.agent = agent;
@@ -148,15 +162,8 @@ ${functionBody}
             { timeout: settings.code_timeout_mins }
         );
 
-        // The action manager captures exceptions and returns a structured
-        // failure. Preserve it instead of reporting the error text as success.
-        // Do not retry here: the code may already have changed the world.
-        if (visionSettings(this.agent.prompter.profile, settings).buildingTools && code_return.status && !['ok', 'partial'].includes(code_return.status))
-            return code_return;
-        if (code_return.interrupted && !code_return.timedout)
-            return 'Code execution was interrupted.';
-
-        return result || code_return.message || 'Code executed.';
+        // Do not let a generated return value hide a later timeout or action failure.
+        return codeExecutionResult(code_return, result, visionSettings(this.agent.prompter.profile, settings).buildingTools);
     }
 
     _parseResponse(response) {
