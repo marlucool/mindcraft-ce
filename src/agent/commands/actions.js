@@ -33,30 +33,45 @@ function runAsAction (actionFn, resume = false, timeout = -1) {
     return wrappedAction;
 }
 
+async function performNewAction(agent, _prompt, structured = false) {
+    // The prompt is already in chat history; generation uses that context.
+    if (!settings.allow_insecure_coding) {
+        const message = "newAction not allowed! Code writing is disabled in settings. Notify the user.";
+        agent.openChat('newAction is disabled. Enable with allow_insecure_coding=true in settings.js');
+        return structured ? toolResult('blocked', message, 'disabled') : message;
+    }
+
+    let result = "";
+    const actionFn = async () => {
+        try {
+            result = await agent.coder.generateCode(agent.history);
+        } catch (error) {
+            result = 'Error generating code: ' + error.toString();
+        }
+    };
+    const codeReturn = await agent.actions.runAction('action:newAction', actionFn, { timeout: settings.code_timeout_mins });
+
+    // A late result may look successful even though ActionManager has already classified the action as timed out.
+    if (!codeReturn.success) return structured ? codeReturn : (codeReturn.message || 'Code generation failed.');
+    if (typeof result === 'string' && result.startsWith('Error generating code:')) {
+        const failure = toolResult('failed', result, 'code_generation');
+        return structured ? failure : failure.text;
+    }
+    const success = toolResult('ok', result || codeReturn.message || 'Code generation completed.');
+    return structured ? success : success.text;
+}
+
+const newActionPerform = (agent, prompt) => performNewAction(agent, prompt, false);
+newActionPerform.structured = (agent, prompt) => performNewAction(agent, prompt, true);
+
 export const actionsList = [
     {
         name: '!newAction',
-        description: 'Perform new and unknown custom behaviors that are not available as a command.', 
+        description: 'Perform new and unknown custom behaviors that are not available as a command.',
         params: {
             'prompt': { type: 'string', description: 'A natural language prompt to guide code generation. Make a detailed step-by-step plan.' }
         },
-        perform: async function(agent, prompt) {
-            // just ignore prompt - it is now in context in chat history
-            if (!settings.allow_insecure_coding) { 
-                agent.openChat('newAction is disabled. Enable with allow_insecure_coding=true in settings.js');
-                return "newAction not allowed! Code writing is disabled in settings. Notify the user.";
-            }
-            let result = "";
-            const actionFn = async () => {
-                try {
-                    result = await agent.coder.generateCode(agent.history);
-                } catch (e) {
-                    result = 'Error generating code: ' + e.toString();
-                }
-            };
-            await agent.actions.runAction('action:newAction', actionFn, {timeout: settings.code_timeout_mins});
-            return result;
-        }
+        perform: newActionPerform
     },
     {
         name: '!stop',
