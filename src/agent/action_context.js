@@ -68,12 +68,23 @@ export function guardBotActions(bot) {
             return await original.apply(this, args);
         };
     }
-    for (const [object, name] of [[bot, 'setControlState'], [bot.pathfinder, 'setGoal'], [bot.pathfinder, 'setMovements'],
-        ...['chat','attack','activateItem','activateEntity','setQuickBarSlot'].map(name => [bot,name])]) {
+    const safelyClearsControl = (name, args) =>
+        (name === 'setControlState' && args[1] === false) ||
+        (name === 'setGoal' && args[0] == null) ||
+        ['clearControlStates', 'stopDigging', 'stop'].includes(name);
+
+    for (const [object, name] of [
+        [bot, 'setControlState'], [bot, 'clearControlStates'], [bot, 'stopDigging'],
+        [bot.pathfinder, 'setGoal'], [bot.pathfinder, 'setMovements'], [bot.pathfinder, 'stop'],
+        ...['chat','attack','activateItem','activateEntity','setQuickBarSlot'].map(name => [bot,name]),
+    ]) {
         const original = object?.[name];
-        if (!original) continue;
+        if (typeof original !== 'function') continue;
         object[name] = function (...args) {
-            assertActionOwner(bot);
+            const owner = actionContext(bot);
+            const cleanup = owner && !owner.completed &&
+                (owner.signal.aborted || Date.now() >= (owner.deadline ?? Infinity));
+            if (!(cleanup && safelyClearsControl(name, args))) assertActionOwner(bot);
             return original.apply(this, args);
         };
     }
