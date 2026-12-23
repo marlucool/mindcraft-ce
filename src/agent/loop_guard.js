@@ -13,6 +13,7 @@
 // The code is parsed with ESLint's own parser (espree), which is already used to lint it. The checks are put
 // in on the lines where the loops are, so line numbers in lint messages and errors still match the code
 // the model wrote. Code that doesn't parse is handed back as it is, for the lint or the run to report.
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 // Found through ESLint, so it is the copy ESLint itself installed.
