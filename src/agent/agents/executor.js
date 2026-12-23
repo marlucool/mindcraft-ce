@@ -3,6 +3,7 @@ import { listAugments } from './code.js';
 import { createLogger } from '../../utils/logger.js';
 import settings from '../settings.js';
 import { toolResult } from '../tool_result.js';
+import { visionSettings } from '../vision/vision_settings.js';
 import { guardLoops } from '../loop_guard.js';
 import { codeRunnerFor, hostError } from '../coder.js';
 
@@ -42,7 +43,8 @@ export class ExecutorCodeAgent {
         this.maxAttempts = 3;
     }
 
-    async executeTask(task, context, { structured = true } = {}) {
+    async executeTask(task, context, options = {}) {
+        const structured = options.structured ?? visionSettings(this.agent.prompter.profile, settings).buildingTools;
         if (!settings.allow_insecure_coding) throw new Error('Code execution is disabled');
         log.info(`Task: ${task}`);
 
