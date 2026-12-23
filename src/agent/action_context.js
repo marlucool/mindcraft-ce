@@ -7,7 +7,8 @@ export function actionContext(bot) {
 }
 export function assertActionOwner(bot) {
     const owner = actionContext(bot);
-    if (owner?.completed || owner?.signal.aborted) throw owner.signal.reason || new Error('Action cancelled');
+    if (owner?.completed || owner?.signal.aborted || Date.now() >= (owner?.deadline ?? Infinity))
+        throw owner.signal.reason || Object.assign(new Error('Action cancelled or expired'), { code: 'interrupted' });
 }
 export const withAction = (owner, fn) => context.run(owner, fn);
 export const withoutAction = fn => context.exit(fn);
@@ -72,7 +73,7 @@ export function guardBotActions(bot) {
         const original = object?.[name];
         if (!original) continue;
         object[name] = function (...args) {
-            if (actionContext(bot)?.signal.aborted) return;
+            assertActionOwner(bot);
             return original.apply(this, args);
         };
     }
