@@ -5,13 +5,22 @@ import { selfPrompterOf } from './self_prompting/points.js';
 
 // Lifecycle/progress events are observer hooks. A faulty extension listener must not break
 // an action, prevent later listeners from running, or create an unhandled rejection.
+function logObserverError(event, error, async = false) {
+    let message = 'unknown error';
+    try {
+        if (typeof error?.message === 'string') message = error.message;
+        else if (typeof error === 'string') message = error;
+    } catch {}
+    try { console.error(`Error in ${async ? 'async ' : ''}${event} listener:`, message); } catch {}
+}
+
 function emitObserverEvent(bot, event, payload) {
     const listeners = typeof bot?.rawListeners === 'function' ? bot.rawListeners(event) : null;
     if (!listeners) {
         try {
             bot?.emit?.(event, payload);
         } catch (error) {
-            console.error(`Error in ${event} listener:`, error?.stack || error);
+            logObserverError(event, error);
         }
         return;
     }
@@ -19,17 +28,13 @@ function emitObserverEvent(bot, event, payload) {
     for (const listener of listeners) {
         try {
             const result = listener.call(bot, payload);
-            if (result && typeof result.then === 'function') {
-                Promise.resolve(result).catch(error => {
-                    console.error(`Error in async ${event} listener:`, error?.stack || error);
-                });
-            }
+            // Promise.resolve also contains hostile thenable getters; checking result.then first would not.
+            Promise.resolve(result).catch(error => logObserverError(event, error, true));
         } catch (error) {
-            console.error(`Error in ${event} listener:`, error?.stack || error);
+            logObserverError(event, error);
         }
     }
 }
-
 
 export class ActionManager {
     constructor(agent) {
