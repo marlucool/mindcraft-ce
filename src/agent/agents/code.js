@@ -33,7 +33,8 @@ export class AugmentTool extends BaseTool {
             }
         };
         const code_return = await agent.actions.runAction(`action:${this.name}`, actionFn, { timeout: this.timeout });
-        return code_return;
+        // Keep the established text response for success, but preserve structured failures for tool callers.
+        return code_return.status === 'ok' ? code_return.message : code_return;
     }
 }
 
