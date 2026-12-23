@@ -5,7 +5,7 @@ import { Vec3 } from 'vec3';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
 import { initBot, getAllItems, getAllBlocks } from '../src/utils/mcdata.js';
-import { searchCatalogueNames } from '../src/agent/commands/queries.js';
+import { searchCatalogueNames } from '../src/agent/commands/name_search.js';
 import { executeCommand, getCommand, getCommands, getCommandDocs, parseCommandMessage } from '../src/agent/commands/index.js';
 import { getToolDefinitions } from '../src/agent/commands/tool_registry.js';
 
