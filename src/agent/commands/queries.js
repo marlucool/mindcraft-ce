@@ -16,6 +16,7 @@ export const queryList = [
         description: "Get your bot's location, health, hunger, and time of day.", 
         perform: function (agent) {
             let bot = agent.bot;
+            if (!bot.entity?.position) return pad('STATS\\n- Bot has not spawned yet.');
             let res = 'STATS';
             let pos = bot.entity.position;
             // display position to 2 decimal places
