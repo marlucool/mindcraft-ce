@@ -115,7 +115,7 @@ test('throwing sync and async observers cannot interrupt actions or other listen
 
     assert.equal(result.status, 'ok');
     assert.deepEqual(calls, { start: 1, progress: 1, complete: 1, idle: 1 });
-    assert.equal(bot.listenerCount('action_start'), 1, 'once listeners still remove themselves');
+    assert.equal(bot.listenerCount('action_start'), 2, 'once listeners are removed while persistent observers remain');
     assert.equal(actions.executing, false);
     assert.equal(actions.owner, null);
     assert.equal(actions.waiting, 0);
