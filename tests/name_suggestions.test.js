@@ -9,6 +9,9 @@ import {
     getDetailedCraftingPlan,
     matchItemNames,
     matchBlockNames,
+    matchNames,
+    getAllItems,
+    getAllBlocks,
     matchingNameHint,
 } from '../src/utils/mcdata.js';
 
@@ -133,4 +136,22 @@ test('native tool argument validation gives the same item-name hint as text comm
         executeTool(agent, 'craftRecipe', { recipe_name: 'planks', num: 1 }),
         /Invalid item type: planks\. Matching items containing "planks": .*acacia_planks/,
     );
+});
+
+
+test('combined item and block name search deduplicates, ranks, and supports a truncation sentinel', async () => {
+    await loadGameData();
+    const names = matchNames('wood', 'both', 201);
+    const all = new Set([
+        ...getAllItems().map(item => item.name),
+        ...getAllBlocks().map(block => block.name),
+    ].filter(name => name.includes('wood')));
+    assert.equal(names.length, Math.min(201, all.size));
+    assert.equal(new Set(names).size, names.length);
+    assert.ok(names.every(name => name.includes('wood')));
+    const firstNonPrefix = names.findIndex(name => !name.startsWith('wood'));
+    const lastPrefix = names.reduce((last, name, index) => name.startsWith('wood') ? index : last, -1);
+    assert.ok(firstNonPrefix === -1 || lastPrefix < firstNonPrefix, names.join(', '));
+    assert.deepEqual(matchNames('wood', 'both', 5), names.slice(0, 5));
+    assert.throws(() => matchNames('wood', 'entities'), /kind must be/);
 });
