@@ -53,6 +53,9 @@ test('combined name hints preserve prefix ranking across item and block catalogu
     assert.ok(names.every(name => name.includes('wood')), hint);
     const prefixCount = names.filter(name => name.startsWith('wood')).length;
     assert.ok(prefixCount > 0, hint);
+    const firstNonPrefix = names.findIndex(name => !name.startsWith('wood'));
+    const lastPrefix = names.reduce((last, name, index) => name.startsWith('wood') ? index : last, -1);
+    assert.ok(firstNonPrefix === -1 || lastPrefix < firstNonPrefix, hint);
 });
 
 test('matchingNameHint deduplicates item-and-block names and describes substring matches accurately', async () => {
