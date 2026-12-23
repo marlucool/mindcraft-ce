@@ -42,7 +42,7 @@ export class ExecutorCodeAgent {
         this.maxAttempts = 3;
     }
 
-    async executeTask(task, context, { structured = false } = {}) {
+    async executeTask(task, context, { structured = true } = {}) {
         if (!settings.allow_insecure_coding) throw new Error('Code execution is disabled');
         log.info(`Task: ${task}`);
 
