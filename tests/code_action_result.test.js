@@ -51,3 +51,23 @@ test('generated augment calls preserve ActionManager failure status', async () =
 
     assert.equal(await augment.execute(agent), timedOut);
 });
+
+test('!newAction reports exhausted code generation as failed', async () => {
+    setSettings({ ...rootSettings, allow_insecure_coding: true, code_timeout_mins: 0.01 });
+    const failure = 'Code generation failed after 5 attempts.';
+    const agent = {
+        coder: { generateCode: async () => failure },
+        history: {},
+        actions: {
+            async runAction(_label, fn) {
+                await fn();
+                return { status: 'ok', success: true, message: '' };
+            },
+        },
+        openChat() {},
+    };
+    assert.equal(await newAction(agent, 'ignored'), failure);
+    const structured = await newAction.structured(agent, 'ignored');
+    assert.equal(structured.status, 'failed');
+    assert.equal(structured.text, failure);
+});
