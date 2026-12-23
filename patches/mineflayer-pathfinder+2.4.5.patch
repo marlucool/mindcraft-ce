@@ -2197,4 +2197,4 @@ index a762b27..0e83e6d 100644
 +      if (smallerChild < size) {
          const rightChildNode = this.heap[smallerChild + 1]
          if (smallerChildNode.f > rightChildNode.f) {
-             smallerChild++
+           smallerChild++
