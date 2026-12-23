@@ -534,6 +534,7 @@ test('generated removeListener removes the action-bound wrapper', async () => {
 
 test('an async generated listener sees the completed action after its await', async () => {
     const bot = makeBot();
+    bot.wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     guardBotActions(bot);
     const owner = actionOwner(bot);
     await withAction(owner, () => run(bot, `
