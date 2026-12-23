@@ -308,6 +308,22 @@ class C { static { while (ready) work(); } }`;
 });
 
 
+test('executeCode contains a detached async listener static-block interrupt after its action ends', async () => {
+    const result = await scenario(`
+        const { ExecutorCodeAgent } = await import(${src('agents/executor.js')});
+        setSettings({ allow_insecure_coding: true, code_timeout_mins: 1 });
+        const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const emit = setTimeout(() => bot.emit('detached-static'), 1);
+        await new ExecutorCodeAgent(agent)._executeCode(
+            'bot.once("detached-static", async () => { await skills.wait(bot, 20); class C { static { while (true) {} } } });\\nawait skills.wait(bot, 5);'
+        );
+        await pause(60);
+        clearTimeout(emit);
+        done({ alive: true, listeners: bot.listenerCount('detached-static') });
+    `);
+    assert.deepEqual(result, { alive: true, listeners: 0 });
+});
+
 test('the checked bot binding is unique when generated code declares a block-local __mc_bot', () => {
     const source = `{
     const __mc_bot = { interrupt_code: false };
