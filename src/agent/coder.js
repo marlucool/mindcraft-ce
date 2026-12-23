@@ -60,7 +60,7 @@ export function addInterruptChecks(src, checkedBot = checkedBotForSource(src)) {
             }
         }
         else if (LOOP_TYPES.includes(node.type) && inFinally) {
-            const check = `if(${checkedBot}.interrupt_code) break;`;
+            const check = `if (${checkedBot}.interrupt_code) break;`;
             if (node.body.type === 'BlockStatement') {
                 const next = src.slice(node.body.range[0] + 1, node.body.range[0] + 120);
                 if (!next.includes(check)) inserts.push({ pos: node.body.range[0] + 1, text: check });
