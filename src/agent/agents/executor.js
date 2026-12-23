@@ -2,7 +2,6 @@ import { executorCodeAgentResponseFormat } from './responseFormat.js';
 import { listAugments } from './code.js';
 import { createLogger } from '../../utils/logger.js';
 import settings from '../settings.js';
-import { visionSettings } from '../vision/vision_settings.js';
 import { guardLoops } from '../loop_guard.js';
 import { codeRunnerFor, hostError } from '../coder.js';
 import { toolResult } from '../tool_result.js';
