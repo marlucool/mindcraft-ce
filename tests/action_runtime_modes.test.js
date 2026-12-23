@@ -92,7 +92,7 @@ test('an action unpauses modes when it finishes, throws, or is stopped', async t
 test('throwing sync and async observers cannot interrupt actions or other listeners', async t => {
     t.mock.method(console, 'error', () => {});
     const { bot, actions } = setup();
-    const calls = { start: 0, progress: 0, complete: 0, idle: 0 };
+    const calls = { start: 0, progress: 0, complete: 0, idle: 0, idleArgs: null };
 
     bot.once('action_start', () => { throw new Error('sync start observer failed'); });
     bot.on('action_start', () => Object.defineProperty({}, 'then', {
@@ -105,7 +105,7 @@ test('throwing sync and async observers cannot interrupt actions or other listen
     bot.on('action_complete', () => { throw new Error('sync completion observer failed'); });
     bot.on('action_complete', () => { calls.complete++; });
     bot.on('idle', async () => { throw new Error('async idle observer failed'); });
-    bot.on('idle', () => { calls.idle++; });
+    bot.on('idle', (...args) => { calls.idle++; calls.idleArgs = args.length; });
 
     const result = await actions.runAction('observed', async () => {
         actions.reportProgress('still working');
@@ -114,7 +114,7 @@ test('throwing sync and async observers cannot interrupt actions or other listen
     await tick();
 
     assert.equal(result.status, 'ok');
-    assert.deepEqual(calls, { start: 1, progress: 1, complete: 1, idle: 1 });
+    assert.deepEqual(calls, { start: 1, progress: 1, complete: 1, idle: 1, idleArgs: 0 });
     assert.equal(bot.listenerCount('action_start'), 2, 'once listeners are removed while persistent observers remain');
     assert.equal(actions.executing, false);
     assert.equal(actions.owner, null);
