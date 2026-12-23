@@ -449,7 +449,7 @@ export function matchingNameHint(name, kind, limit = 5) {
     const pools = kind === 'items' ? [matchItemNames(needle, maximum)]
         : kind === 'blocks' ? [matchBlockNames(needle, maximum)]
         : [matchItemNames(needle, maximum), matchBlockNames(needle, maximum)];
-    const matches = [...new Set(pools.flat())].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, maximum);
+    const matches = rankNameMatches(pools.flat(), needle, maximum);
     const label = kind === 'both' ? 'items or blocks' : kind;
     return matches.length
         ? ` Matching ${label} containing "${needle}": ${matches.join(', ')}.`
