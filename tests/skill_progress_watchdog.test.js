@@ -48,6 +48,27 @@ test('an aborted skill cannot refresh the watchdog with phantom progress', () =>
     assert.deepEqual(progressEvents, []);
 });
 
+test('completed and expired skill owners cannot report phantom progress', () => {
+    const bot = new EventEmitter();
+    const events = [];
+    bot.on('skill_progress', event => events.push(event));
+
+    const completedController = new AbortController();
+    const completedOwner = {
+        id: 3, bot, controller: completedController, signal: completedController.signal, cleanups: new Set(),
+    };
+    releaseAction(completedOwner);
+    assert.equal(reportSkillProgress(bot, 'Late completion.', completedOwner), false);
+
+    const expiredController = new AbortController();
+    const expiredOwner = {
+        id: 4, bot, controller: expiredController, signal: expiredController.signal,
+        deadline: Date.now() - 1, cleanups: new Set(),
+    };
+    assert.equal(reportSkillProgress(bot, 'After deadline.', expiredOwner), false);
+    assert.deepEqual(events, []);
+});
+
 test('the watchdog recognises an active dig only for its estimated duration', () => {
     let now = 0;
     const tracker = new ProgressTracker(() => now);
