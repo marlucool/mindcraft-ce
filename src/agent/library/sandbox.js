@@ -129,12 +129,13 @@ function makeActionListenerBinding(bot) {
                 let result;
                 try {
                     result = withAction(owner, () => Reflect.apply(listener, this, args));
+                    // Promise.resolve safely assimilates thenables. Reading result.then directly here could invoke
+                    // a generated getter outside the listener's error boundary and throw through the host emitter.
+                    Promise.resolve(result).catch(error => fail(owner, error));
                 } catch (error) {
                     fail(owner, error);
                     return;
                 }
-                if (result && typeof result.then === 'function')
-                    Promise.resolve(result).catch(error => fail(owner, error));
                 return result;
             };
             entry.unregister = onActionCleanup(bot, entry.cleanup);
