@@ -24,7 +24,7 @@ async function performNewAction(agent, _prompt, structured = false) {
     const generationFailed = typeof result === 'string' && (
         result.startsWith('Error generating code:') ||
         result.startsWith('Action failed, agent would not write code.') ||
-        /^Code generation failed after \\d+ attempts\\./.test(result)
+        /^Code generation failed after \d+ attempts\./.test(result)
     );
     if (generationFailed) {
         const failure = toolResult('failed', result, 'code_generation');
