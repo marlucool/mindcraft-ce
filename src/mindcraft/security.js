@@ -82,3 +82,34 @@ export function mindServerClientUrl(port, hostPublic = false, bindHost = process
     if (isIP(host) === 6) host = `[${host}]`;
     return `http://${host}:${port}`;
 }
+
+/**
+ * Browser sockets must be same-origin. SameSite cookies alone do not prevent a sibling subdomain
+ * from opening a cross-origin socket. Requests without Origin are native/non-browser clients.
+ */
+export function isAllowedSocketOrigin(request, { loopbackOnly = false } = {}) {
+    const origin = request?.headers?.origin;
+    if (origin == null || origin === '') return true;
+    if (typeof origin !== 'string') return false;
+    const host = request?.headers?.host;
+    if (typeof host !== 'string' || !host) return false;
+
+    try {
+        const url = new URL(origin);
+        if (!['http:', 'https:'].includes(url.protocol) || url.origin === 'null'
+            || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
+
+        const requestUrl = new URL(`${url.protocol}//${host}`);
+        if (requestUrl.username || requestUrl.password || requestUrl.pathname !== '/'
+            || requestUrl.search || requestUrl.hash) return false;
+
+        const hostname = url.hostname.startsWith('[') && url.hostname.endsWith(']')
+            ? url.hostname.slice(1, -1) : url.hostname;
+        // A tokenless loopback server must not trust an attacker-controlled DNS name that
+        // happens to resolve to localhost (DNS rebinding). Token-protected remote hosts may.
+        if (loopbackOnly && !isLoopbackBindHost(hostname)) return false;
+        return url.origin === requestUrl.origin;
+    } catch {
+        return false;
+    }
+}

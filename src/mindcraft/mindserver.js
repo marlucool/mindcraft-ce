@@ -7,6 +7,7 @@ import * as mindcraft from './mindcraft.js';
 import { readFileSync, existsSync, copyFileSync, renameSync, rmSync } from 'fs';
 import {
     isAuthorizedControlRequest,
+    isAllowedSocketOrigin,
     resolveControlToken,
     resolveMindServerBindHost,
 } from './security.js';
@@ -543,6 +544,14 @@ export function createMindServer(host_public = false, port = 8080, options = {})
     const app = express();
     server = http.createServer(app);
     io = new Server(server);
+    io.use((socket, next) => {
+        if (!isAllowedSocketOrigin(socket.handshake, { loopbackOnly: !controlToken })) {
+            const error = new Error('Forbidden MindServer socket origin.');
+            error.data = { code: 'ORIGIN_NOT_ALLOWED' };
+            return next(error);
+        }
+        next();
+    });
     sessions.setDirs({ bots: options.bots_dir, sessions: options.sessions_dir });
     agent_control = options.agent_control ?? mindcraft;
     restore_session = options.restoreSession ?? sessions.restoreSession;
