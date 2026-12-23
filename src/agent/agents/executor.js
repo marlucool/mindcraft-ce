@@ -2,9 +2,9 @@ import { executorCodeAgentResponseFormat } from './responseFormat.js';
 import { listAugments } from './code.js';
 import { createLogger } from '../../utils/logger.js';
 import settings from '../settings.js';
+import { toolResult } from '../tool_result.js';
 import { guardLoops } from '../loop_guard.js';
 import { codeRunnerFor, hostError } from '../coder.js';
-import { toolResult } from '../tool_result.js';
 
 const log = createLogger('ExecutorAgent');
 
@@ -23,13 +23,17 @@ function isCancelled(error) {
 
 // The ActionManager's result is authoritative. Generated text returned before a deadline must not hide a later
 // timeout/cancellation, while successful and partial code may still return its own text.
-export function codeExecutionResult(codeReturn, generatedResult) {
-    // Preserve ActionManager's status for every caller. Returning only its timeout message makes asToolResult()
-    // classify that plain string as success, hiding the actual failed/cancelled execution.
-    if (codeReturn?.status && codeReturn.status !== 'ok') return codeReturn;
-    if (codeReturn?.success === false) return codeReturn;
-    if (codeReturn?.interrupted) return toolResult('cancelled', 'Code execution was interrupted.', 'interrupted');
-    return generatedResult || codeReturn?.message || 'Code executed.';
+export function codeExecutionResult(codeReturn, generatedResult, structured = false) {
+    if (codeReturn.status && !['ok', 'partial'].includes(codeReturn.status)) {
+        if (structured) return codeReturn;
+        if (codeReturn.interrupted && !codeReturn.timedout) return 'Code execution was interrupted.';
+        if (codeReturn.timedout) return codeReturn.message || 'Code execution timed out.';
+        return codeReturn.message || generatedResult || 'Code execution failed.';
+    }
+    if (codeReturn.interrupted && !codeReturn.timedout)
+        return structured ? toolResult('cancelled', 'Code execution was interrupted.', 'interrupted') : 'Code execution was interrupted.';
+    if (structured) return { ...codeReturn, text: generatedResult || codeReturn.message || 'Code executed.' };
+    return generatedResult || codeReturn.message || 'Code executed.';
 }
 
 export class ExecutorCodeAgent {
@@ -38,7 +42,7 @@ export class ExecutorCodeAgent {
         this.maxAttempts = 3;
     }
 
-    async executeTask(task, context) {
+    async executeTask(task, context, { structured = false } = {}) {
         if (!settings.allow_insecure_coding) throw new Error('Code execution is disabled');
         log.info(`Task: ${task}`);
 
@@ -47,7 +51,7 @@ export class ExecutorCodeAgent {
         for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {
             if (this.agent.bot.interrupt_code) {
                 log.info('Interrupted.');
-                return toolResult('cancelled', 'Code execution was interrupted.', 'interrupted');
+                return structured ? toolResult('cancelled', 'Code execution interrupted.', 'interrupted') : 'Code execution interrupted.';
             }
 
             log.info(`Attempt ${attempt}/${this.maxAttempts}`);
@@ -63,7 +67,7 @@ export class ExecutorCodeAgent {
             } catch (error) {
                 if (this.agent.bot.interrupt_code || isCancelled(error)) {
                     log.info('Code generation interrupted; not retrying.');
-                    return toolResult('cancelled', 'Code execution was interrupted.', 'interrupted');
+                    return structured ? toolResult('cancelled', 'Code execution interrupted.', 'interrupted') : 'Code execution interrupted.';
                 }
                 log.error(`LLM call failed (attempt ${attempt}):`, error.message);
                 lastError = `LLM call failed: ${error.message}`;
@@ -77,8 +81,8 @@ export class ExecutorCodeAgent {
             }
 
             try {
-                const result = await this._executeCode(response.function_body);
-                if (result?.status && !['ok', 'partial'].includes(result.status)) {
+                const result = await this._executeCode(response.function_body, { structured });
+                if (structured && result?.status && !['ok', 'partial'].includes(result.status)) {
                     log.warn('Execution stopped:', result.text);
                     return result;
                 }
@@ -92,7 +96,8 @@ export class ExecutorCodeAgent {
         }
 
         log.error(`Failed after ${this.maxAttempts} attempts.`);
-        return toolResult('failed', `Code execution failed after ${this.maxAttempts} attempts. Last error: ${lastError}`, 'code_generation');
+        const failure = `Code execution failed after ${this.maxAttempts} attempts. Last error: ${lastError}`;
+        return structured ? toolResult('failed', failure, 'code_generation') : failure;
     }
 
     async _buildMessages(task, context, lastError) {
@@ -125,7 +130,7 @@ export class ExecutorCodeAgent {
         ];
     }
 
-    async _executeCode(functionBody) {
+    async _executeCode(functionBody, { structured = false } = {}) {
         if (!settings.allow_insecure_coding) throw new Error('Code execution is disabled');
         // A loop that never awaits would hold the thread past every stop and time limit; each one checks for a stop.
         functionBody = guardLoops(functionBody);
@@ -161,7 +166,7 @@ ${functionBody}
         );
 
         // Do not let a generated return value hide a later timeout or action failure.
-        return codeExecutionResult(code_return, result);
+        return codeExecutionResult(code_return, result, structured);
     }
 
     _parseResponse(response) {
