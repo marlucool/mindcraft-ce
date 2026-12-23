@@ -21,7 +21,7 @@ class ExecuteCodeTool extends BaseTool {
         }
 
         const executor = new ExecutorCodeAgent(agent);
-        return await executor.executeTask(task, context || '');
+        return await executor.executeTask(task, context || '', { structured: true });
     }
 }
 
