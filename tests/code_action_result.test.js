@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
-import { newActionPerform } from '../src/agent/commands/new_action.js';
+import { getCommand } from '../src/agent/commands/index.js';
 import { AugmentTool } from '../src/agent/agents/code.js';
 
-const newAction = newActionPerform;
+const newAction = getCommand('!newAction');
 
 test('!newAction returns ActionManager timeout status to native tools and timeout text to legacy callers', async () => {
     setSettings({ ...rootSettings, allow_insecure_coding: true, code_timeout_mins: 0.01 });
