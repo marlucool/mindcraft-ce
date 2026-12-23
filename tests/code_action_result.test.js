@@ -5,6 +5,8 @@ import rootSettings from '../settings.js';
 import { setSettings } from '../src/agent/settings.js';
 import { getCommand } from '../src/agent/commands/index.js';
 import { AugmentTool } from '../src/agent/agents/code.js';
+import ExecuteCodeTool from '../src/agent/commands/tools/executeCode.js';
+import { ExecutorCodeAgent } from '../src/agent/agents/executor.js';
 
 const newAction = getCommand('!newAction');
 
@@ -53,4 +55,16 @@ test('generated augment calls preserve ActionManager failure status', async () =
     const augment = new AugmentTool('testAugment', 'test', [], '', 0.01);
 
     assert.equal(await augment.execute(agent), timedOut);
+});
+
+test('native executeCode explicitly requests structured executor results', async t => {
+    setSettings({ ...rootSettings, allow_insecure_coding: true });
+    const result = { status: 'failed', text: 'Code timed out.', code: 'timeout' };
+    const mock = t.mock.method(ExecutorCodeAgent.prototype, 'executeTask', async () => result);
+    const tool = new ExecuteCodeTool();
+
+    assert.equal(await tool.execute({}, 'inspect the area', 'near spawn'), result);
+    assert.deepEqual(mock.mock.calls[0].arguments, [
+        'inspect the area', 'near spawn', { structured: true },
+    ]);
 });
