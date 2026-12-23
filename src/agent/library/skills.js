@@ -3508,7 +3508,7 @@ export async function goToGoal(bot, goal) {
     }
 
     const doorCheckInterval = startDoorInterval(bot);
-    const unregister = onActionCleanup(bot, () => clearInterval(doorCheckInterval));
+    const unregister = onActionCleanup(bot, () => stopDoorInterval(bot, doorCheckInterval));
 
     // the pathfinder retries forever when the bot can't physically follow its path, so give up after a few tries in one spot
     const max_stuck_resets = 4;
@@ -3570,7 +3570,7 @@ export async function goToGoal(bot, goal) {
         for (let attempt = 0; ; attempt++) {
             try {
                 await bot.pathfinder.goto(goal);
-                clearInterval(doorCheckInterval);
+                stopDoorInterval(bot, doorCheckInterval);
                 return true;
             } catch (err) {
                 bot.pathfinder.setGoal?.(null);
@@ -3598,7 +3598,7 @@ export async function goToGoal(bot, goal) {
     } catch (err) {
         throw stuck_error ?? err;
     } finally {
-        clearInterval(doorCheckInterval);
+        stopDoorInterval(bot, doorCheckInterval);
         clearInterval(stallInterval);
         bot.removeListener?.('diggingCompleted', onDigCompleted);
         bot.removeListener?.('path_reset', onPathReset);
@@ -3703,14 +3703,13 @@ async function drainFallingColumn(bot) {
     return carried() > before;
 }
 
-let _doorInterval = null;
+const doorIntervals = new WeakMap();
 export function startDoorInterval(bot) {
-    // Start helper interval that opens nearby doors if the bot is stuck. Returns the interval id.
+    // Start helper interval that opens nearby doors if this bot is stuck. Each bot owns its own timer.
     // It is exported for tests only. Its comment is not a doc comment, so it stays out of the skill docs
     // the model reads: a walk starts and stops it.
-    if (_doorInterval) {
-        clearInterval(_doorInterval);
-    }
+    const previous = doorIntervals.get(bot);
+    if (previous) clearInterval(previous);
     let prev_pos = bot.entity.position.clone();
     let prev_check = Date.now();
     let stuck_time = 0;
@@ -3766,8 +3765,14 @@ export function startDoorInterval(bot) {
         prev_pos = bot.entity.position.clone();
         prev_check = now;
     }, 200);
-    _doorInterval = doorCheckInterval;
+    doorIntervals.set(bot, doorCheckInterval);
     return doorCheckInterval;
+}
+
+function stopDoorInterval(bot, interval) {
+    if (!interval) return;
+    clearInterval(interval);
+    if (doorIntervals.get(bot) === interval) doorIntervals.delete(bot);
 }
 
 // How long a /tp is given to move the bot.
@@ -4696,7 +4701,7 @@ export async function followEntity(bot, target, distance=4, seconds=-1, label=nu
             if (bot.interrupt_code) break;
 
             if (distance_from_entity <= nearby_distance) {
-                clearInterval(doorCheckInterval);
+                stopDoorInterval(bot, doorCheckInterval);
                 doorCheckInterval = null;
                 pauseMode(bot, 'unstuck');
                 pauseMode(bot, 'elbow_room');
@@ -4710,7 +4715,7 @@ export async function followEntity(bot, target, distance=4, seconds=-1, label=nu
             }
         }
     } finally {
-        clearInterval(doorCheckInterval);
+        stopDoorInterval(bot, doorCheckInterval);
         // the goal follows for as long as it is set: taken away here, whatever ended the following
         bot.pathfinder.setGoal(null);
         putBack();
@@ -5082,6 +5087,10 @@ export async function useDoor(bot, door_pos=null) {
     }
     
     let door_block = queryBlock(bot, door_pos);
+    if (!door_block || !door_block.name?.includes('door')) {
+        log(bot, `Could not use the door at ${door_pos}; it is no longer present.`);
+        return false;
+    }
     // Face the middle of the doorway: the walk below is straight ahead. A block's position is its corner,
     // and facing that, the bot walks into the edge of a door that is already open.
     await bot.lookAt(door_pos.offset(0.5, 0.5, 0.5));
