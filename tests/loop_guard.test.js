@@ -305,3 +305,16 @@ class C { static { while (ready) work(); } }`;
     assert.ok(guarded.includes('const f = () => { if (__mc_bot.interrupt_code) return;'));
     assert.ok(guarded.includes('static { if (__mc_bot.interrupt_code) throw'));
 });
+
+
+test('the checked bot binding is unique when generated code declares a block-local __mc_bot', () => {
+    const source = `{
+    const __mc_bot = { interrupt_code: false };
+    while (ready) work();
+}`;
+    const guarded = guardLoops(source);
+    const checkedBot = checkedBotForSource(guarded);
+    assert.notEqual(checkedBot, CHECKED_BOT);
+    assert.ok(guarded.includes(`if (${checkedBot}.interrupt_code) return;`));
+    assert.ok(guarded.startsWith(`/*__MC_CHECKED_BOT:${checkedBot}__*/`));
+});
