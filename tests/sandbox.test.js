@@ -532,6 +532,26 @@ test('generated removeListener removes the action-bound wrapper', async () => {
     assert.equal(bot.output, '');
 });
 
+test('synchronous bot mutations are blocked after action completion and after the deadline', () => {
+    const bot = makeBot();
+    let calls = 0;
+    bot.setControlState = () => { calls++; };
+    bot.chat = () => { calls++; };
+    guardBotActions(bot);
+
+    const completed = actionOwner(bot);
+    withAction(completed, () => bot.setControlState('forward', true));
+    releaseAction(completed);
+    assert.throws(() => withAction(completed, () => bot.setControlState('forward', false)), /Action cancelled/);
+    assert.equal(calls, 1, 'a completed action cannot keep changing controls');
+
+    const expired = actionOwner(bot);
+    expired.deadline = Date.now() - 1;
+    assert.throws(() => withAction(expired, () => bot.chat('too late')), /Action cancelled or expired/);
+    assert.equal(calls, 1, 'an expired action cannot send chat either');
+    releaseAction(expired);
+});
+
 test('a generated listener thenable getter failure aborts its action without escaping the host emitter', async t => {
     t.mock.method(console, 'error', () => {});
     const bot = makeBot();
