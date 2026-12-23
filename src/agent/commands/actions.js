@@ -53,11 +53,21 @@ async function performNewAction(agent, _prompt, structured = false) {
 
     // A late result may look successful even though ActionManager has already classified the action as timed out.
     if (!codeReturn.success) return structured ? codeReturn : (codeReturn.message || 'Code generation failed.');
-    if (typeof result === 'string' && result.startsWith('Error generating code:')) {
-        const failure = toolResult('failed', result, 'code_generation');
+    if (result == null) {
+        const interrupted = toolResult('cancelled', 'Code generation was interrupted.', 'interrupted');
+        return structured ? interrupted : interrupted.text;
+    }
+    const generationFailed = typeof result === 'string' && (
+        result.startsWith('Error generating code:') ||
+        /^Code generation failed after \\d+ attempts\\./.test(result) ||
+        result.startsWith('Action failed, agent would not write code.')
+    );
+    if (generationFailed || result === '') {
+        const failure = toolResult('failed', result || 'Code generation returned no result.', 'code_generation');
         return structured ? failure : failure.text;
     }
-    const success = toolResult('ok', result || codeReturn.message || 'Code generation completed.');
+    const success = toolResult(codeReturn.status === 'partial' ? 'partial' : 'ok',
+        result || codeReturn.message || 'Code generation completed.');
     return structured ? success : success.text;
 }
 
