@@ -91,3 +91,22 @@ test('craftRecipe suggests only invalid item names, not valid items with no reci
     assert.equal(await craftRecipe(validNoRecipe, 'oak_log', 1), false);
     assert.doesNotMatch(validNoRecipe.output, /Matching items/);
 });
+
+
+test('native tool argument validation gives the same item-name hint as text commands', async () => {
+    const bot = await loadGameData();
+    const { executeTool } = await import('../src/agent/commands/tool_registry.js');
+    const agent = {
+        name: 'Bot',
+        bot,
+        blocked_actions: [],
+        actions: { currentActionLabel: '' },
+        isIdle: () => true,
+        prompter: { profile: {} },
+    };
+
+    await assert.rejects(
+        executeTool(agent, 'craftRecipe', { recipe_name: 'planks', num: 1 }),
+        /Invalid item type: planks\. Matching items containing "planks": .*oak_planks/,
+    );
+});
