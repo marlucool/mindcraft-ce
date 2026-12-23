@@ -125,6 +125,24 @@ test('nearest-block command caps multi-type input and validates exact block name
     assert.match(many, /Search up to 8 block types at a time/);
 });
 
+test('discovery tools enforce search bounds even when native tool arguments bypass command parsing', async () => {
+    await loadGameData();
+    const agent = agentFor({
+        entity: { position: new Vec3(0, 64, 0) },
+        findBlocks: () => [],
+        blockAt: () => null,
+    });
+    assert.match(getCommand('!findNames').perform(agent, 'log', 'both', 201), /Limit must be an integer from 1 to 200/);
+    assert.match(getCommand('!findNearestBlock').perform(agent, 'oak_log', 129), /Range must be an integer from 1 to 128/);
+    assert.match(getCommand('!findNearestBlock').perform(agent, 'oak_log', 0), /Range must be an integer from 1 to 128/);
+});
+
+test('!findNearestBlock reports when the bot has not spawned', async () => {
+    await loadGameData();
+    const agent = agentFor({ entity: null });
+    assert.match(getCommand('!findNearestBlock').perform(agent, 'oak_log'), /Bot has not spawned yet/);
+});
+
 test('new discovery commands appear in model docs and tool definitions', async () => {
     const bot = await loadGameData();
     const agent = agentFor(bot);
