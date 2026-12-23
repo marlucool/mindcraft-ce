@@ -414,7 +414,7 @@ function rankNameMatches(names, needle, limit) {
     return [...new Set(names)]
         .sort((a, b) => {
             const prefixOrder = Number(!a.startsWith(needle)) - Number(!b.startsWith(needle));
-            return prefixOrder || a.localeCompare(b);
+            return prefixOrder || (a < b ? -1 : a > b ? 1 : 0);
         })
         .slice(0, maximum);
 }
@@ -442,12 +442,14 @@ export function matchingNameHint(name, kind, limit = 5) {
     if (!['items', 'blocks', 'both'].includes(kind)) {
         throw new TypeError("kind must be 'items', 'blocks', or 'both'");
     }
+    const maximum = Number.isSafeInteger(limit) ? Math.min(200, Math.max(0, limit)) : 5;
+    if (maximum === 0) return '';
     const needle = typeof name === 'string' ? name.trim().toLowerCase() : '';
     if (!/[a-z0-9]/.test(needle)) return '';
-    const pools = kind === 'items' ? [matchItemNames(needle, limit)]
-        : kind === 'blocks' ? [matchBlockNames(needle, limit)]
-        : [matchItemNames(needle, limit), matchBlockNames(needle, limit)];
-    const matches = [...new Set(pools.flat())].sort((a, b) => a.localeCompare(b)).slice(0, limit);
+    const pools = kind === 'items' ? [matchItemNames(needle, maximum)]
+        : kind === 'blocks' ? [matchBlockNames(needle, maximum)]
+        : [matchItemNames(needle, maximum), matchBlockNames(needle, maximum)];
+    const matches = [...new Set(pools.flat())].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, maximum);
     const label = kind === 'both' ? 'items or blocks' : kind;
     return matches.length
         ? ` Matching ${label} containing "${needle}": ${matches.join(', ')}.`
