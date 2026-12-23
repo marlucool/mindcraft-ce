@@ -48,16 +48,21 @@ function makeBot() {
 
     pf.pathfinder(bot);
     // Isolate the executor from A* so every tick attempts the same target block.
-    bot.pathfinder.getPathTo = () => ({
-        status: 'success',
-        path: [{
-            x: 1,
-            y: 64,
-            z: 0,
-            toBreak: [{ x: 1, y: 64, z: 0 }],
-            toPlace: [],
-        }],
-    });
+    bot.pathfinder.getPathFromTo = function * () {
+        yield {
+            result: {
+                status: 'success',
+                path: [{
+                    x: 1,
+                    y: 64,
+                    z: 0,
+                    toBreak: [{ x: 1, y: 64, z: 0 }],
+                    toPlace: [],
+                }],
+            },
+            astarContext: null,
+        };
+    };
     bot.on('pathfinder_dig_failed', event => failed.push(event));
 
     return {
