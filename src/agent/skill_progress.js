@@ -1,8 +1,12 @@
 import { actionContext, onActionCleanup } from './action_context.js';
 
-/** Report a skill checkpoint without letting an aborted action refresh the watchdog. */
+function isActionActive(owner) {
+    return !!owner && !owner.completed && !owner.signal?.aborted && Date.now() < (owner.deadline ?? Infinity);
+}
+
+/** Report a skill checkpoint only while its owning action is still active. */
 export function reportSkillProgress(bot, message, owner = actionContext(bot)) {
-    if (owner?.signal.aborted) return false;
+    if (!isActionActive(owner)) return false;
     bot.emit?.('skill_progress', { message });
     return true;
 }
@@ -18,7 +22,7 @@ export async function withCraftProgress(bot, message, operation) {
     let lastUpdate = 0;
 
     const onSlotUpdate = (slot) => {
-        if (owner?.signal.aborted) return;
+        if (!isActionActive(owner)) return;
         const now = Date.now();
         // Crafting can update several slots in a burst. Bound progress messages
         // without masking a genuine pause in the operation.
@@ -35,7 +39,7 @@ export async function withCraftProgress(bot, message, operation) {
 
     const onWindowOpen = (window) => {
         attachWindow(window);
-        if (!owner?.signal.aborted)
+        if (isActionActive(owner))
             reportSkillProgress(bot, `${message}: crafting window opened.`, owner);
     };
 
