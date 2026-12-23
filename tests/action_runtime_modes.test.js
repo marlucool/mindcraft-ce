@@ -95,8 +95,12 @@ test('throwing sync and async observers cannot interrupt actions or other listen
     const calls = { start: 0, progress: 0, complete: 0, idle: 0 };
 
     bot.once('action_start', () => { throw new Error('sync start observer failed'); });
+    bot.on('action_start', () => Object.defineProperty({}, 'then', {
+        get() { throw new Error('hostile then getter failed'); },
+    }));
     bot.on('action_start', () => { calls.start++; });
     bot.on('action_progress', async () => { throw new Error('async progress observer failed'); });
+    bot.on('action_progress', () => { throw new Proxy({}, { get() { throw new Error('hostile error getter'); } }); });
     bot.on('action_progress', () => { calls.progress++; });
     bot.on('action_complete', () => { throw new Error('sync completion observer failed'); });
     bot.on('action_complete', () => { calls.complete++; });
