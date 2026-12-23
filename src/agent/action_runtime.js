@@ -14,11 +14,11 @@ function logObserverError(event, error, async = false) {
     try { console.error(`Error in ${async ? 'async ' : ''}${event} listener:`, message); } catch {}
 }
 
-function emitObserverEvent(bot, event, payload) {
+function emitObserverEvent(bot, event, ...args) {
     const listeners = typeof bot?.rawListeners === 'function' ? bot.rawListeners(event) : null;
     if (!listeners) {
         try {
-            bot?.emit?.(event, payload);
+            bot?.emit?.(event, ...args);
         } catch (error) {
             logObserverError(event, error);
         }
@@ -27,7 +27,7 @@ function emitObserverEvent(bot, event, payload) {
 
     for (const listener of listeners) {
         try {
-            const result = listener.call(bot, payload);
+            const result = listener.apply(bot, args);
             // Promise.resolve also contains hostile thenable getters; checking result.then first would not.
             Promise.resolve(result).catch(error => logObserverError(event, error, true));
         } catch (error) {
