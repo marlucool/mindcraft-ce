@@ -28,11 +28,12 @@ export const LOOP_CHECK_BREAK = `if (${CHECKED_BOT}.interrupt_code) break;`;
 // A return/throw in finally overrides the original completion; break only leaves the interrupted loop.
 export const LOOP_CHECK_THROWS = `if (${CHECKED_BOT}.interrupt_code) throw new Error("Code interrupted.");`;
 
-const CHECKED_BOT_MARKER = /\/\*__MC_CHECKED_BOT:([A-Za-z_$][\w$]*)__\*\//;
+const CHECKED_BOT_MARKER_TOKEN = randomUUID();
+const CHECKED_BOT_MARKER = /\/\*__MC_CHECKED_BOT:([0-9a-f-]{36}):(__mc_bot_*)__\*\//;
 
 export function checkedBotForSource(source) {
     const marker = source.match(CHECKED_BOT_MARKER);
-    if (marker) return marker[1];
+    if (marker && marker[1] === CHECKED_BOT_MARKER_TOKEN) return marker[2];
     let name = CHECKED_BOT;
     while (source.includes(name)) name += '_';
     return name;
@@ -84,7 +85,7 @@ export function guardLoops(body, check = LOOP_CHECK) {
     inserts.sort((a, b) => b[0] - a[0]);
     let guarded = source;
     for (const [at, text] of inserts) guarded = guarded.slice(0, at) + text + guarded.slice(at);
-    return `/*__MC_CHECKED_BOT:${checkedBot}__*/${guarded.slice(head.length, guarded.length - tail.length)}`;
+    return `/*__MC_CHECKED_BOT:${CHECKED_BOT_MARKER_TOKEN}:${checkedBot}__*/${guarded.slice(head.length, guarded.length - tail.length)}`;
 }
 
 // Calls `each` with every node, and whether its nearest enclosing function-like scope is a class's static block.
