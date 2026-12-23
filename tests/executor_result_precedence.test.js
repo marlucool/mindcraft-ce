@@ -8,15 +8,17 @@ test('a timeout result takes precedence over generated text returned before the 
         timedout: true,
         interrupted: true,
         message: 'Code execution timed out after 30 seconds.',
-    }, 'Generated a success-looking result before timing out.', false);
-    assert.equal(result, 'Code execution timed out after 30 seconds.');
+    }, 'Generated a success-looking result before timing out.');
+    assert.equal(result.status, 'failed');
+    assert.equal(result.timedout, true);
+    assert.equal(result.message, 'Code execution timed out after 30 seconds.');
 });
 
 test('an action failure takes precedence over a generated success-looking result', () => {
     assert.equal(codeExecutionResult({
         status: 'failed',
         message: 'The action failed while executing the generated code.',
-    }, 'Looks successful.', false), 'The action failed while executing the generated code.');
+    }, 'Looks successful.').message, 'The action failed while executing the generated code.');
 });
 
 test('non-timeout cancellation retains the interruption message', () => {
@@ -25,15 +27,16 @@ test('non-timeout cancellation retains the interruption message', () => {
         interrupted: true,
         timedout: false,
         message: 'Action was cancelled.',
-    }, 'Stale output.', false), 'Code execution was interrupted.');
+    }, 'Stale output.').status, 'cancelled');
 });
 
 test('building tools retain the structured action result', () => {
     const result = { status: 'failed', message: 'Build action failed.' };
-    assert.equal(codeExecutionResult(result, 'Stale output.', true), result);
+    assert.equal(codeExecutionResult(result, 'Stale output.'), result);
 });
 
 test('successful and partial actions can still return generated output', () => {
-    assert.equal(codeExecutionResult({ status: 'ok', message: 'ok' }, 'Done.', false), 'Done.');
-    assert.equal(codeExecutionResult({ status: 'partial', message: 'Partial.' }, 'Progress.', false), 'Progress.');
+    assert.equal(codeExecutionResult({ status: 'ok', message: 'ok' }, 'Done.'), 'Done.');
+    const partial = { status: 'partial', message: 'Partial.' };
+    assert.equal(codeExecutionResult(partial, 'Progress.'), partial);
 });
