@@ -62,12 +62,12 @@ test('detailed crafting plans suggest matching item names, not fuzzy corrections
     assert.match(plan, /Matching items containing "planks"/);
     assert.match(plan, /acacia_planks/);
 
-    const valid = getDetailedCraftingPlan('oak_planks', 4, {});
+    const valid = getDetailedCraftingPlan('acacia_planks', 4, {});
     assert.doesNotMatch(valid, /Matching items/);
     const none = getDetailedCraftingPlan('zzzqqq', 1, {});
     assert.match(none, /Invalid input/);
     assert.doesNotMatch(none, /Matching items/);
-    const invalidCount = getDetailedCraftingPlan('oak_planks', 0, {});
+    const invalidCount = getDetailedCraftingPlan('acacia_planks', 0, {});
     assert.match(invalidCount, /Invalid input/);
     assert.doesNotMatch(invalidCount, /Matching items/);
 });
@@ -85,7 +85,7 @@ test('craftRecipe suggests only invalid item names, not valid items with no reci
     const badName = makeBot();
     assert.equal(await craftRecipe(badName, 'planks', 1), false);
     assert.match(badName.output, /Matching items containing "planks"/);
-    assert.match(badName.output, /oak_planks/);
+    assert.match(badName.output, /acacia_planks/);
 
     const validNoRecipe = makeBot();
     assert.equal(await craftRecipe(validNoRecipe, 'oak_log', 1), false);
@@ -107,6 +107,6 @@ test('native tool argument validation gives the same item-name hint as text comm
 
     await assert.rejects(
         executeTool(agent, 'craftRecipe', { recipe_name: 'planks', num: 1 }),
-        /Invalid item type: planks\. Matching items containing "planks": .*oak_planks/,
+        /Invalid item type: planks\. Matching items containing "planks": .*acacia_planks/,
     );
 });
