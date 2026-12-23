@@ -20,13 +20,12 @@ const espree = createRequire(import.meta.resolve('eslint'))('espree');
 
 const LOOPS = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement']);
 
-// The name the checks read the bot by. The code runner gives it to the code from outside (makeSandboxRunner in
-// coder.js), and it is a name the model will not use: code that declares a `bot` of its own, with var, let or const and
-// at any depth, would otherwise have the checks read that one, often before it has a value.
+// The code runner gives the checks a source-specific binding to the real bot. A suffix is added whenever the
+// generated source already contains the default name, so a block-local declaration cannot shadow the checks.
 export const CHECKED_BOT = '__mc_bot';
 export const LOOP_CHECK = `if (${CHECKED_BOT}.interrupt_code) return;`;
 export const LOOP_CHECK_BREAK = `if (${CHECKED_BOT}.interrupt_code) break;`;
-// For a loop with no function around it to return from: in a class's static block.
+// A return/throw in finally overrides the original completion; break only leaves the interrupted loop.
 export const LOOP_CHECK_THROWS = `if (${CHECKED_BOT}.interrupt_code) throw new Error("Code interrupted.");`;
 
 const CHECKED_BOT_MARKER = /\/\*__MC_CHECKED_BOT:([A-Za-z_$][\w$]*)__\*\//;
@@ -46,7 +45,7 @@ const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFu
 /**
  * Adds a stop check at the top of every loop body in a function body.
  * @param {string} body - the body of an async function (it may use `await` and `return`), run where
- *     CHECKED_BOT is the bot
+ *     the source-specific checked-bot binding is the bot
  * @param {string} [check] - the statement to put in each loop
  * @returns {string} the body with the checks in, or as it was if it doesn't parse
  */
@@ -84,7 +83,7 @@ export function guardLoops(body, check = LOOP_CHECK) {
     inserts.sort((a, b) => b[0] - a[0]);
     let guarded = source;
     for (const [at, text] of inserts) guarded = guarded.slice(0, at) + text + guarded.slice(at);
-    return `/*__MC_CHECKED_BOT:${checkedBot}__*/\n${guarded.slice(head.length, guarded.length - tail.length)}`;
+    return `/*__MC_CHECKED_BOT:${checkedBot}__*/${guarded.slice(head.length, guarded.length - tail.length)}`;
 }
 
 // Calls `each` with every node, and whether its nearest enclosing function-like scope is a class's static block.
