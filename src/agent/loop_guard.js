@@ -25,8 +25,20 @@ const LOOPS = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'Whil
 // at any depth, would otherwise have the checks read that one, often before it has a value.
 export const CHECKED_BOT = '__mc_bot';
 export const LOOP_CHECK = `if (${CHECKED_BOT}.interrupt_code) return;`;
+export const LOOP_CHECK_BREAK = `if (${CHECKED_BOT}.interrupt_code) break;`;
 // For a loop with no function around it to return from: in a class's static block.
 export const LOOP_CHECK_THROWS = `if (${CHECKED_BOT}.interrupt_code) throw new Error("Code interrupted.");`;
+
+const CHECKED_BOT_MARKER = /\/\*__MC_CHECKED_BOT:([A-Za-z_$][\w$]*)__\*\//;
+
+export function checkedBotForSource(source) {
+    const marker = source.match(CHECKED_BOT_MARKER);
+    if (marker) return marker[1];
+    let name = CHECKED_BOT;
+    while (source.includes(name)) name += '_';
+    return name;
+}
+
 
 // What a loop's check returns from: the nearest of these around it.
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
@@ -39,9 +51,14 @@ const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFu
  * @returns {string} the body with the checks in, or as it was if it doesn't parse
  */
 export function guardLoops(body, check = LOOP_CHECK) {
+    const checkedBot = checkedBotForSource(body);
+    const sourceBody = body.replace(CHECKED_BOT_MARKER, '');
+    const loopCheck = check.replaceAll(CHECKED_BOT, checkedBot);
+    const loopCheckThrows = LOOP_CHECK_THROWS.replaceAll(CHECKED_BOT, checkedBot);
+    const loopCheckBreak = LOOP_CHECK_BREAK.replaceAll(CHECKED_BOT, checkedBot);
     const head = '(async () => {\n';
     const tail = '\n})';
-    const source = head + body + tail;
+    const source = head + sourceBody + tail;
     let tree;
     try {
         tree = espree.parse(source, { ecmaVersion: 'latest', sourceType: 'script' });
@@ -49,9 +66,11 @@ export function guardLoops(body, check = LOOP_CHECK) {
         return body;
     }
     const inserts = [];
-    visit(tree, (node, inStaticBlock) => {
+    visit(tree, (node, inStaticBlock, inFinally) => {
         if (!LOOPS.has(node.type)) return;
-        const statement = inStaticBlock && check === LOOP_CHECK ? LOOP_CHECK_THROWS : check;
+        // A return/throw in finally overrides the original completion; only break the interrupted loop.
+        const statement = inFinally ? loopCheckBreak
+            : inStaticBlock && check === LOOP_CHECK ? loopCheckThrows : loopCheck;
         const inner = node.body;
         if (inner.type === 'BlockStatement') {
             inserts.push([inner.start + 1, ` ${statement}`]);
@@ -65,19 +84,22 @@ export function guardLoops(body, check = LOOP_CHECK) {
     inserts.sort((a, b) => b[0] - a[0]);
     let guarded = source;
     for (const [at, text] of inserts) guarded = guarded.slice(0, at) + text + guarded.slice(at);
-    return guarded.slice(head.length, guarded.length - tail.length);
+    return \`/*__MC_CHECKED_BOT:\${checkedBot}__*/\n\${guarded.slice(head.length, guarded.length - tail.length)}\`;
 }
 
 // Calls `each` with every node, and whether its nearest enclosing function-like scope is a class's static block.
-function visit(node, each, inStaticBlock = false) {
+function visit(node, each, inStaticBlock = false, inFinally = false) {
     if (Array.isArray(node)) {
-        for (const item of node) visit(item, each, inStaticBlock);
+        for (const item of node) visit(item, each, inStaticBlock, inFinally);
         return;
     }
     if (!node || typeof node.type !== 'string') return;
-    each(node, inStaticBlock);
-    const inside = node.type === 'StaticBlock' ? true : FUNCTIONS.has(node.type) ? false : inStaticBlock;
+    each(node, inStaticBlock, inFinally);
+    const insideStatic = node.type === 'StaticBlock' ? true : FUNCTIONS.has(node.type) ? false : inStaticBlock;
+    const insideFinally = FUNCTIONS.has(node.type) ? false : inFinally;
     for (const [key, value] of Object.entries(node)) {
-        if (key !== 'loc' && key !== 'range' && value && typeof value === 'object') visit(value, each, inside);
+        if (key === 'loc' || key === 'range' || !value || typeof value !== 'object') continue;
+        const childFinally = node.type === 'TryStatement' && key === 'finalizer' ? true : insideFinally;
+        visit(value, each, insideStatic, childFinally);
     }
 }
