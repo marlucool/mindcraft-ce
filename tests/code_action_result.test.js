@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import rootSettings from '../../../settings.js';
-import { setSettings } from '../settings.js';
-import { newActionPerform } from './new_action.js';
-import { AugmentTool } from '../agents/code.js';
+import rootSettings from '../settings.js';
+import { setSettings } from '../src/agent/settings.js';
+import { newActionPerform } from '../src/agent/commands/new_action.js';
+import { AugmentTool } from '../src/agent/agents/code.js';
 
 const newAction = newActionPerform;
 
