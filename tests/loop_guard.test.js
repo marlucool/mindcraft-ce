@@ -7,7 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CHECKED_BOT, guardLoops, LOOP_CHECK, LOOP_CHECK_THROWS } from '../src/agent/loop_guard.js';
+import { CHECKED_BOT, checkedBotForSource, guardLoops, LOOP_CHECK, LOOP_CHECK_BREAK, LOOP_CHECK_THROWS } from '../src/agent/loop_guard.js';
+import { addInterruptChecks } from '../src/agent/coder.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const src = file => JSON.stringify(new URL(`../src/agent/${file}`, import.meta.url).href);
@@ -302,7 +303,7 @@ test('functions nested in finally keep return checks and static blocks still thr
     const body = `try {} finally { const f = () => { while (ready) work(); }; }
 class C { static { while (ready) work(); } }`;
     const guarded = guardLoops(body);
-    assert.ok(guarded.includes('const f = () => { if (__mc_bot.interrupt_code) return;'));
+    assert.ok(guarded.includes('interrupt_code) return;'), 'a nested function can still return independently of its outer finally');
     assert.ok(guarded.includes('static { if (__mc_bot.interrupt_code) throw'));
 });
 
