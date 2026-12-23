@@ -532,6 +532,23 @@ test('generated removeListener removes the action-bound wrapper', async () => {
     assert.equal(bot.output, '');
 });
 
+test('a hostile thrown value cannot escape the generated listener error boundary', async t => {
+    t.mock.method(console, 'error', () => {});
+    const bot = makeBot();
+    guardBotActions(bot);
+    const owner = actionOwner(bot);
+    await withAction(owner, () => run(bot, `
+        bot.once('hostile-error', () => {
+            throw new Proxy({}, { get() { throw new Error('hostile error getter'); } });
+        });
+    `));
+    assert.doesNotThrow(() => bot.emit('hostile-error'));
+    assert.equal(owner.signal.aborted, true);
+    assert.equal(owner.signal.reason.code, 'callback_error');
+    assert.match(owner.signal.reason.message, /unknown error/);
+    releaseAction(owner);
+});
+
 test('synchronous bot mutations are blocked after action completion and after the deadline', () => {
     const bot = makeBot();
     let calls = 0;
