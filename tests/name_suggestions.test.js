@@ -47,7 +47,7 @@ test('name matching handles empty, invalid, and zero-limit input safely', async 
 test('combined name hints preserve prefix ranking across item and block catalogues', async () => {
     await loadGameData();
     const hint = matchingNameHint('wood', 'both', 5);
-    const names = hint.match(/: (.*)\\.$/)?.[1]?.split(', ') ?? [];
+    const names = hint.match(/: (.*)\.$/)?.[1]?.split(', ') ?? [];
     assert.equal(names.length, 5, hint);
     assert.ok(names.some(name => name.startsWith('wood')), hint);
     assert.ok(names.every(name => name.includes('wood')), hint);
