@@ -63,7 +63,10 @@ export const queryList = [
             res += '\n- Nearby Human Players: ' + (players.length > 0 ? players.join(', ') : 'None.');
             res += '\n- Nearby Bot Players: ' + (bots.length > 0 ? bots.join(', ') : 'None.');
 
-            const modeDocs = typeof bot.modes?.getMiniDocs === 'function'\n                ? bot.modes.getMiniDocs()\n                : 'Mode information unavailable.';\n            res += '\n' + modeDocs + '\n';
+            const modeDocs = typeof bot.modes?.getMiniDocs === 'function'
+                ? bot.modes.getMiniDocs()
+                : 'Mode information unavailable.';
+            res += '\n' + modeDocs + '\n';
             return pad(res);
         }
     },
