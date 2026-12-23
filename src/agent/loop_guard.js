@@ -25,6 +25,7 @@ const LOOPS = new Set(['ForStatement', 'ForInStatement', 'ForOfStatement', 'Whil
 // at any depth, would otherwise have the checks read that one, often before it has a value.
 export const CHECKED_BOT = '__mc_bot';
 export const LOOP_CHECK = `if (${CHECKED_BOT}.interrupt_code) return;`;
+export const LOOP_CHECK_BREAK = `if (${CHECKED_BOT}.interrupt_code) break;`;
 // For a loop with no function around it to return from: in a class's static block.
 export const LOOP_CHECK_THROWS = `if (${CHECKED_BOT}.interrupt_code) throw new Error("Code interrupted.");`;
 
@@ -49,9 +50,11 @@ export function guardLoops(body, check = LOOP_CHECK) {
         return body;
     }
     const inserts = [];
-    visit(tree, (node, inStaticBlock) => {
+    visit(tree, (node, inStaticBlock, inFinally) => {
         if (!LOOPS.has(node.type)) return;
-        const statement = inStaticBlock && check === LOOP_CHECK ? LOOP_CHECK_THROWS : check;
+        // A return/throw in finally overrides the original completion; only break the interrupted loop.
+        const statement = inFinally ? LOOP_CHECK_BREAK
+            : inStaticBlock && check === LOOP_CHECK ? LOOP_CHECK_THROWS : check;
         const inner = node.body;
         if (inner.type === 'BlockStatement') {
             inserts.push([inner.start + 1, ` ${statement}`]);
@@ -69,15 +72,18 @@ export function guardLoops(body, check = LOOP_CHECK) {
 }
 
 // Calls `each` with every node, and whether its nearest enclosing function-like scope is a class's static block.
-function visit(node, each, inStaticBlock = false) {
+function visit(node, each, inStaticBlock = false, inFinally = false) {
     if (Array.isArray(node)) {
-        for (const item of node) visit(item, each, inStaticBlock);
+        for (const item of node) visit(item, each, inStaticBlock, inFinally);
         return;
     }
     if (!node || typeof node.type !== 'string') return;
-    each(node, inStaticBlock);
-    const inside = node.type === 'StaticBlock' ? true : FUNCTIONS.has(node.type) ? false : inStaticBlock;
+    each(node, inStaticBlock, inFinally);
+    const insideStatic = node.type === 'StaticBlock' ? true : FUNCTIONS.has(node.type) ? false : inStaticBlock;
+    const insideFinally = FUNCTIONS.has(node.type) ? false : inFinally;
     for (const [key, value] of Object.entries(node)) {
-        if (key !== 'loc' && key !== 'range' && value && typeof value === 'object') visit(value, each, inside);
+        if (key === 'loc' || key === 'range' || !value || typeof value !== 'object') continue;
+        const childFinally = node.type === 'TryStatement' && key === 'finalizer' ? true : insideFinally;
+        visit(value, each, insideStatic, childFinally);
     }
 }

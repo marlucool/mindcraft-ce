@@ -32,29 +32,41 @@ export function addInterruptChecks(src) {
 
     // inserts at the same position keep the order they are added in, and children are visited before their parents
     const inserts = [];
-    const visit = (node, inStaticBlock = false) => {
+    const visit = (node, inStaticBlock = false, inFinally = false) => {
         if (!node || typeof node.type !== 'string') return;
         const hereStatic = inStaticBlock || node.type === 'StaticBlock';
         const childStatic = node.type === 'StaticBlock' ? true
             : FUNCTION_TYPES.has(node.type) ? false : inStaticBlock;
+        const insideFinally = FUNCTION_TYPES.has(node.type) ? false : inFinally;
         for (const key in node) {
             if (key === 'parent' || key === 'loc' || key === 'range') continue;
             const child = node[key];
-            if (Array.isArray(child)) child.forEach(c => visit(c, childStatic));
-            else if (child && typeof child.type === 'string') visit(child, childStatic);
+            const childFinally = node.type === 'TryStatement' && key === 'finalizer' ? true : insideFinally;
+            if (Array.isArray(child)) child.forEach(c => visit(c, childStatic, childFinally));
+            else if (child && typeof child.type === 'string') visit(child, childStatic, childFinally);
         }
-        if (node.type === 'BlockStatement' || node.type === 'StaticBlock') {
+        if ((node.type === 'BlockStatement' || node.type === 'StaticBlock') && !inFinally) {
             const check = hereStatic ? INTERRUPT_CHECK_THROWS : INTERRUPT_CHECK;
             for (const statement of node.body) {
                 if (!JUMP_TYPES.includes(statement.type))
                     inserts.push({ pos: statement.range[1], text: check });
             }
         }
-        else if (node.type === 'SwitchCase') {
+        else if (node.type === 'SwitchCase' && !inFinally) {
             const check = hereStatic ? INTERRUPT_CHECK_THROWS : INTERRUPT_CHECK;
             for (const statement of node.consequent) {
                 if (!JUMP_TYPES.includes(statement.type))
                     inserts.push({ pos: statement.range[1], text: check });
+            }
+        }
+        else if (LOOP_TYPES.includes(node.type) && inFinally) {
+            const check = `if(${CHECKED_BOT}.interrupt_code) break;`;
+            if (node.body.type === 'BlockStatement') {
+                const next = src.slice(node.body.range[0] + 1, node.body.range[0] + 120);
+                if (!next.includes(check)) inserts.push({ pos: node.body.range[0] + 1, text: check });
+            } else {
+                inserts.push({ pos: node.body.range[0], text: `{ ${check} ` });
+                inserts.push({ pos: node.body.range[1], text: ' }' });
             }
         }
         else if (LOOP_TYPES.includes(node.type) && node.body.type !== 'BlockStatement') {

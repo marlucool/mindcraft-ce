@@ -267,3 +267,41 @@ test('!newAction: code that declares its own bot passes the lint and runs to its
         done(outputs);`);
     assert.deepEqual(outputs, ['Code finished.', 'Code finished.']);
 });
+
+
+test('loops in finally blocks break instead of returning or throwing over the original completion', () => {
+    const body = `try {
+    return 'original result';
+} finally {
+    while (true) { work(); }
+    for (;;) cleanup();
+}`;
+    const guarded = guardLoops(body);
+    const finalizer = guarded.slice(guarded.indexOf('finally'));
+    assert.equal(finalizer.split(LOOP_CHECK_BREAK).length - 1, 2);
+    assert.ok(!finalizer.includes(LOOP_CHECK));
+    assert.ok(!finalizer.includes(LOOP_CHECK_THROWS));
+});
+
+test('the statement interrupt pass does not inject return or throw into finally blocks', () => {
+    const src = `(async () => {
+    try { return 'original'; }
+    finally {
+        for (;;) { work(); }
+        while (ready) cleanup();
+    }
+})()`;
+    const checked = addInterruptChecks(guardLoops(src));
+    const finalizer = checked.slice(checked.indexOf('finally'));
+    assert.ok(finalizer.includes(LOOP_CHECK_BREAK));
+    assert.ok(!finalizer.includes(LOOP_CHECK));
+    assert.ok(!finalizer.includes(LOOP_CHECK_THROWS));
+});
+
+test('functions nested in finally keep return checks and static blocks still throw outside finally', () => {
+    const body = `try {} finally { const f = () => { while (ready) work(); }; }
+class C { static { while (ready) work(); } }`;
+    const guarded = guardLoops(body);
+    assert.ok(guarded.includes('const f = () => { if (__mc_bot.interrupt_code) return;'));
+    assert.ok(guarded.includes('static { if (__mc_bot.interrupt_code) throw'));
+});
