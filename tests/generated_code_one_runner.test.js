@@ -51,8 +51,7 @@ test('executeCode runs in the same sandbox as !newAction, and returns what the c
 test('executeCode reports what the code threw, null included', async t => {
     const { agent } = makeAgent(t, 'throw null;');
     const result = await new ExecutorCodeAgent(agent)._executeCode('throw null;');
-    assert.equal(result.status, 'failed');
-    assert.equal(result.message, 'null');
+    assert.equal(result, 'null');
 });
 
 test('a generated augment runs in the same sandbox, with its args, and is not written out as a module', async t => {
