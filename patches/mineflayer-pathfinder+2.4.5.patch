@@ -1273,7 +1273,7 @@ index cc6d875..694fc76 100644
    }
  
    heuristic (node) {
-@@ -273,7 +282,7 @@ class GoalCompositeAll extends Goal {
+@@ -273,6 +282,6 @@ class GoalCompositeAll extends Goal {
    }
  
    heuristic (node) {
