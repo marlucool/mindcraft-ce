@@ -59,7 +59,7 @@ async function performNewAction(agent, _prompt, structured = false) {
     }
     const generationFailed = typeof result === 'string' && (
         result.startsWith('Error generating code:') ||
-        /^Code generation failed after \\d+ attempts\\./.test(result) ||
+        /^Code generation failed after \d+ attempts\./.test(result) ||
         result.startsWith('Action failed, agent would not write code.')
     );
     if (generationFailed || result === '') {
