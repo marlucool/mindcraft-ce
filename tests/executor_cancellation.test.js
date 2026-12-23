@@ -47,3 +47,21 @@ test('an ordinary error still retries up to the attempt limit', async () => {
     assert.equal(count(), 3, 'ordinary failures still use all attempts');
     assert.equal(result, 'Code execution failed after 3 attempts. Last error: LLM call failed: transient network blip');
 });
+
+test('native tool execution keeps cancellation as a structured result', async () => {
+    const err = new Error('The operation was aborted');
+    err.name = 'AbortError';
+    const { agent, count } = cancelledAgent(err);
+    const result = await new ExecutorCodeAgent(agent).executeTask('inspect', '', { structured: true });
+    assert.equal(result.status, 'cancelled');
+    assert.match(result.text, /interrupted|cancelled/i);
+    assert.equal(count(), 1);
+});
+
+test('native tool execution keeps exhausted generation failures structured', async () => {
+    const { agent, count } = cancelledAgent(new Error('transient network blip'));
+    const result = await new ExecutorCodeAgent(agent).executeTask('inspect', '', { structured: true });
+    assert.equal(count(), 3);
+    assert.equal(result.status, 'failed');
+    assert.match(result.text, /Code execution failed after 3 attempts/);
+});
