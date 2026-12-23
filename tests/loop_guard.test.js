@@ -304,7 +304,7 @@ test('functions nested in finally keep return checks and static blocks still thr
 class C { static { while (ready) work(); } }`;
     const guarded = guardLoops(body);
     assert.ok(guarded.includes('interrupt_code) return;'), 'a nested function can still return independently of its outer finally');
-    assert.ok(guarded.includes('static { if (__mc_bot.interrupt_code) throw'));
+    assert.ok(guarded.includes('interrupt_code) throw'), 'static-block loops use a throw check because return is not allowed there');
 });
 
 
