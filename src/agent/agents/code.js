@@ -33,7 +33,7 @@ export class AugmentTool extends BaseTool {
             }
         };
         const code_return = await agent.actions.runAction(`action:${this.name}`, actionFn, { timeout: this.timeout });
-        return code_return.message;
+        return code_return;
     }
 }
 
