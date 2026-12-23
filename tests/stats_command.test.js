@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { queryList } from '../src/agent/commands/queries.js';
+import { getCommand } from '../src/agent/commands/index.js';
+import { Vec3 } from 'vec3';
 
-const stats = queryList.find(command => command.name === '!stats');
+const stats = getCommand('!stats');
 
 test('!stats reports unavailable metadata instead of throwing before the world is ready', async () => {
     const bot = {
-        entity: { position: { x: 1, y: 64, z: -2 } },
+        entity: { position: new Vec3(1, 64, -2) },
         entities: {},
         username: 'TestBot',
+        players: {},
     };
     const agent = {
         bot,
