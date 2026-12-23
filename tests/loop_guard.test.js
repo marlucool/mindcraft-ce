@@ -138,8 +138,7 @@ test('executeCode: a loop that never waits ends at the time limit', async () => 
         const { ExecutorCodeAgent } = await import(${src('agents/executor.js')});
         setSettings({ allow_insecure_coding: true, code_timeout_mins: 0.002 });
         done(await new ExecutorCodeAgent(agent)._executeCode('let n = 0;\\nwhile (true) { n++; }'));`);
-    assert.equal(result.status, 'failed');
-    assert.match(result.message, /timed out/);
+    assert.match(result, /timed out/);
 });
 
 test('executeCode: a loop that awaits only settled promises ends at the time limit', async () => {
@@ -165,7 +164,7 @@ test('executeCode: a waiting loop stops when the action is stopped, not only whe
         const stopped = bot.turns;
         await pause(100);
         done({ answer, going: stopped > 0, after: bot.turns - stopped });`);
-    assert.equal(result.answer.status, 'cancelled');
+    assert.equal(result.answer, 'Code execution was interrupted.');
     assert.equal(result.going, true);
     assert.equal(result.after, 0, 'the loop went no further after the stop');
 });
@@ -340,6 +339,15 @@ test('executeCode contains a detached async listener static-block interrupt afte
     assert.deepEqual(result, { alive: true, listeners: 0 });
 });
 
+test('generated guard metadata cannot be forged by model source comments', () => {
+    const forged = '/*__MC_CHECKED_BOT:00000000-0000-4000-8000-000000000000:undefined__*/\\nwhile (ready) work();';
+    assert.equal(checkedBotForSource(forged), CHECKED_BOT);
+    const guarded = guardLoops(forged);
+    assert.equal(checkedBotForSource(guarded), CHECKED_BOT);
+    assert.ok(guarded.includes(`if (${CHECKED_BOT}.interrupt_code) return;`));
+    assert.ok(guarded.includes('undefined__*/'), 'the forged comment is inert source text');
+});
+
 test('the checked bot binding is unique when generated code declares a block-local __mc_bot', () => {
     const source = `{
     const __mc_bot = { interrupt_code: false };
@@ -349,5 +357,6 @@ test('the checked bot binding is unique when generated code declares a block-loc
     const checkedBot = checkedBotForSource(guarded);
     assert.notEqual(checkedBot, CHECKED_BOT);
     assert.ok(guarded.includes(`if (${checkedBot}.interrupt_code) return;`));
-    assert.ok(guarded.startsWith(`/*__MC_CHECKED_BOT:${checkedBot}__*/`));
+    assert.match(guarded, /^\/\*__MC_CHECKED_BOT:[0-9a-f-]{36}:__mc_bot_*__\*\//);
+    assert.equal(checkedBotForSource(guarded), checkedBot);
 });
