@@ -6,7 +6,6 @@ import { routeOrNull } from '../library/route_travel.js';
 import { serverProxy } from '../mindserver_proxy.js';
 import { toolResult } from '../tool_result.js';
 import { selfPrompterOf } from '../self_prompting/points.js';
-import { newActionPerform } from './new_action.js';
 
 
 function runAsAction (actionFn, resume = false, timeout = -1) {
@@ -33,6 +32,37 @@ function runAsAction (actionFn, resume = false, timeout = -1) {
     wrappedAction.structured = (agent, ...args) => invoke(agent, args, true);
     return wrappedAction;
 }
+
+async function performNewAction(agent, _prompt, structured = false) {
+    // The prompt is already in chat history; generation uses that context.
+    if (!settings.allow_insecure_coding) {
+        const message = "newAction not allowed! Code writing is disabled in settings. Notify the user.";
+        agent.openChat('newAction is disabled. Enable with allow_insecure_coding=true in settings.js');
+        return structured ? toolResult('blocked', message, 'disabled') : message;
+    }
+
+    let result = "";
+    const actionFn = async () => {
+        try {
+            result = await agent.coder.generateCode(agent.history);
+        } catch (error) {
+            result = 'Error generating code: ' + error.toString();
+        }
+    };
+    const codeReturn = await agent.actions.runAction('action:newAction', actionFn, { timeout: settings.code_timeout_mins });
+
+    // A late result may look successful even though ActionManager has already classified the action as timed out.
+    if (!codeReturn.success) return structured ? codeReturn : (codeReturn.message || 'Code generation failed.');
+    if (typeof result === 'string' && result.startsWith('Error generating code:')) {
+        const failure = toolResult('failed', result, 'code_generation');
+        return structured ? failure : failure.text;
+    }
+    const success = toolResult('ok', result || codeReturn.message || 'Code generation completed.');
+    return structured ? success : success.text;
+}
+
+const newActionPerform = (agent, prompt) => performNewAction(agent, prompt, false);
+newActionPerform.structured = (agent, prompt) => performNewAction(agent, prompt, true);
 
 export const actionsList = [
     {
