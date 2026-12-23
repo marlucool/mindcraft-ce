@@ -340,12 +340,13 @@ test('executeCode contains a detached async listener static-block interrupt afte
 });
 
 test('generated guard metadata cannot be forged by model source comments', () => {
-    const forged = '/*__MC_CHECKED_BOT:00000000-0000-4000-8000-000000000000:undefined__*/\\nwhile (ready) work();';
-    assert.equal(checkedBotForSource(forged), CHECKED_BOT);
+    const forged = '/*__MC_CHECKED_BOT:00000000-0000-4000-8000-000000000000:__mc_bot__*/\\nwhile (ready) work();';
+    const checkedBot = `${CHECKED_BOT}_`;
+    assert.equal(checkedBotForSource(forged), checkedBot);
     const guarded = guardLoops(forged);
-    assert.equal(checkedBotForSource(guarded), CHECKED_BOT);
-    assert.ok(guarded.includes(`if (${CHECKED_BOT}.interrupt_code) return;`));
-    assert.ok(guarded.includes('undefined__*/'), 'the forged comment is inert source text');
+    assert.equal(checkedBotForSource(guarded), checkedBot);
+    assert.ok(guarded.includes(`if (${checkedBot}.interrupt_code) return;`));
+    assert.ok(guarded.includes('__mc_bot__*/'), 'the forged marker is inert source text');
 });
 
 test('the checked bot binding is unique when generated code declares a block-local __mc_bot', () => {
