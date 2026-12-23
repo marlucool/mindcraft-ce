@@ -97,9 +97,16 @@ function makeActionListenerBinding(bot) {
     };
 
     const fail = (owner, error) => {
-        console.error('Generated event listener failed:', error?.stack || error);
+        // The thrown value belongs to generated code and may be a proxy with hostile getters or coercion hooks.
+        // Never let error reporting itself escape the callback boundary.
+        let message = 'unknown error';
+        try {
+            if (typeof error?.message === 'string') message = error.message;
+            else if (typeof error === 'string') message = error;
+        } catch {}
+        try { console.error('Generated event listener failed:', message); } catch {}
         if (!owner.signal.aborted && !owner.completed && owner.controller) {
-            const reason = new Error(`Generated event listener failed: ${error?.message || String(error)}`, { cause: error });
+            const reason = new Error(`Generated event listener failed: ${message}`);
             reason.code = 'callback_error';
             owner.controller.abort(reason);
         }
