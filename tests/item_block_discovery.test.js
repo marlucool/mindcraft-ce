@@ -139,7 +139,7 @@ test('new discovery commands appear in model docs and tool definitions', async (
 test('!stats tolerates a spawned bot whose game and time metadata are not ready yet', async () => {
     const bot = await loadGameData();
     bot.entity = { position: new Vec3(1, 64, 1) };
-    bot.world = { getBiome: () => 0 };
+    bot.world = undefined;
     bot.entities = {};
     bot.modes = { getMiniDocs: () => '' };
     const result = await executeCommand(agentFor(bot), '!stats');
@@ -147,4 +147,5 @@ test('!stats tolerates a spawned bot whose game and time metadata are not ready 
     assert.match(result, /Health: Unknown/);
     assert.match(result, /Hunger: Unknown/);
     assert.match(result, /Time: Unknown/);
+    assert.match(result, /Biome: unknown/);
 });
