@@ -16,14 +16,15 @@ export const queryList = [
         description: "Get your bot's location, health, hunger, and time of day.", 
         perform: function (agent) {
             let bot = agent.bot;
+            if (!bot.entity?.position) return pad('STATS\n- Bot has not spawned yet.');
             let res = 'STATS';
             let pos = bot.entity.position;
             // display position to 2 decimal places
             res += `\n- Position: x: ${pos.x.toFixed(2)}, y: ${pos.y.toFixed(2)}, z: ${pos.z.toFixed(2)}`;
             // Gameplay
-            res += `\n- Gamemode: ${bot.game.gameMode}`;
-            res += `\n- Health: ${Math.round(bot.health)} / 20`;
-            res += `\n- Hunger: ${Math.round(bot.food)} / 20`;
+            res += `\n- Gamemode: ${bot.game?.gameMode ?? 'Unknown'}`;
+            res += `\n- Health: ${Number.isFinite(bot.health) ? Math.round(bot.health) : 'Unknown'} / 20`;
+            res += `\n- Hunger: ${Number.isFinite(bot.food) ? Math.round(bot.food) : 'Unknown'} / 20`;
             res += `\n- Biome: ${world.getBiomeName(bot)}`;
             let weather = "Clear";
             if (bot.rainState > 0)
@@ -38,11 +39,15 @@ export const queryList = [
 
 
             // the clock, where tick 0 of the day is 6:00 am, and the part of the day after it
-            const ticks = bot.time.timeOfDay;
-            const minutes = Math.floor(((ticks + 6000) % 24000) * 0.06);
-            const hour = Math.floor(minutes / 60);
-            const clock = `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`;
-            res += `\n- Time: ${clock} (${ticks < 6000 ? 'Morning' : ticks < 12000 ? 'Afternoon' : 'Night'})`;
+            const ticks = bot.time?.timeOfDay;
+            if (Number.isFinite(ticks)) {
+                const minutes = Math.floor(((ticks + 6000) % 24000) * 0.06);
+                const hour = Math.floor(minutes / 60);
+                const clock = `${hour % 12 || 12}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`;
+                res += `\n- Time: ${clock} (${ticks < 6000 ? 'Morning' : ticks < 12000 ? 'Afternoon' : 'Night'})`;
+            } else {
+                res += '\n- Time: Unknown';
+            }
 
             // get the bot's current action
             let action = agent.actions.currentActionLabel;
