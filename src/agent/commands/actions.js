@@ -33,7 +33,7 @@ function runAsAction (actionFn, resume = false, timeout = -1) {
     return wrappedAction;
 }
 
-async function performNewAction(agent, prompt, structured = false) {
+async function performNewAction(agent, _prompt, structured = false) {
     // The prompt is already in chat history; generation uses that context.
     if (!settings.allow_insecure_coding) {
         const message = "newAction not allowed! Code writing is disabled in settings. Notify the user.";
