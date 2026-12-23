@@ -10,10 +10,12 @@ index b38bd30..468bdaf 100644
    const ladderId = bot.registry.blocksByName.ladder.id
    const vineId = bot.registry.blocksByName.vine.id
    let stateMovements = new Movements(bot)
-@@ -24,23 +25,182 @@ function inject (bot) {
+@@ -24,23 +25,184 @@ function inject (bot) {
    let path = []
    let pathUpdated = false
    let digging = false
++  let failedDigKey = null
++  let failedDigCount = 0
 +  // Counts the paths dropped (resetPath). A dig or a placement keeps the count it began under, and once the
 +  // path it was for is gone, what comes of it (an answer, a refusal, an equip done) touches no flag, lock or
 +  // key: by then they belong to the next path.
@@ -298,10 +300,12 @@ index b38bd30..468bdaf 100644
      lockEquipItem.release()
      lockPlaceBlock.release()
      lockUseBlock.release()
-@@ -140,8 +349,21 @@ function inject (bot) {
+@@ -140,8 +349,23 @@ function inject (bot) {
    }
  
    bot.pathfinder.setGoal = (goal, dynamic = false) => {
++    failedDigKey = null
++    failedDigCount = 0
 +    // (w5) no goal any more, in the middle of a jump: finish the jump first, as a stop does. The keys were let
 +    // go at once, and a bot half way over a gap came down in it
 +    if (goal === null && path.length > 0 && path[0].parkour && !bot.entity.onGround && !bot.entity.isInWater && !bot.entity.isInLava) {
@@ -686,7 +690,7 @@ index b38bd30..468bdaf 100644
      if (path.length === 0) {
        lastNodeTime = performance.now()
        if (stateGoal && stateMovements) {
-@@ -463,39 +942,103 @@ function inject (bot) {
+@@ -463,39 +942,113 @@ function inject (bot) {
              fullStop()
            }
          } else if (!pathUpdated) {
@@ -788,12 +792,22 @@ index b38bd30..468bdaf 100644
 +                fallingDigTime = performance.now()
 +              }
 +              if (generation !== pathGeneration) return
++              failedDigKey = null
++              failedDigCount = 0
                lastNodeTime = performance.now()
                digging = false
 +            }, _ignoreError => {
 +              if (generation !== pathGeneration) return
 +              digging = false
-+              resetPath('dig_error')
++              const key = `${block.position.x},${block.position.y},${block.position.z}`
++              if (failedDigKey === key) failedDigCount++
++              else { failedDigKey = key; failedDigCount = 1 }
++              if (failedDigCount >= 3) {
++                bot.emit('pathfinder_dig_failed', { position: block.position.clone(), attempts: failedDigCount, error: _ignoreError })
++                bot.pathfinder.setGoal(null)
++                return
++              }
+               resetPath('dig_error')
              })
          }
  
