@@ -423,6 +423,7 @@ export const queryList = [
             return pad(result);
         }
     },
+    {
         name: '!help',
         description: 'Lists all available commands and their descriptions.',
         perform: async function (agent) {
