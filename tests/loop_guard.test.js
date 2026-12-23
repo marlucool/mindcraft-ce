@@ -118,6 +118,21 @@ test('code that does not parse is handed back as it was', () => {
     assert.equal(guardLoops(broken), broken);
 });
 
+test('newAction lint accepts valid code with a loop in finally', async () => {
+    const result = await scenario(`
+        const { Coder } = await import(${src('coder.js')});
+        agent.prompter.skill_libary = { getAllSkillDocs: async () => [] };
+        const coder = new Coder(agent);
+        const staged = await coder._stageCode(
+            "await Promise.resolve(); try { bot.output += 'work'; } finally { for (let i = 0; i < 1; i++) { bot.output += 'cleanup'; } }"
+        );
+        const lint = await coder._lintCode(staged.src_lint_copy);
+        done({ lint, injectedBreak: staged.src.includes('interrupt_code) break;') });
+    `);
+    assert.equal(result.lint, null);
+    assert.equal(result.injectedBreak, true);
+});
+
 test('executeCode: a loop that never waits ends at the time limit', async () => {
     const result = await scenario(`
         const { ExecutorCodeAgent } = await import(${src('agents/executor.js')});
