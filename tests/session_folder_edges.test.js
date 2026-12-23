@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as sessions from '../src/mindcraft/sessions.js';
@@ -37,4 +37,29 @@ test('saveSession removes stale saved files when the working agent folder is mis
     });
     assert.equal(existsSync(path.join(saves, 'stale', 'bots', 'ghost', 'memory.json')), false);
     assert.equal(existsSync(path.join(saves, 'stale', 'bots', 'ghost')), true);
+});
+
+
+test('saveSession never follows pre-existing predictable temporary-file symlinks', () => {
+    const name = 'temp-symlinks';
+    const dir = path.join(saves, name);
+    const outsideConversations = path.join(root, 'outside-conversations.json');
+    const outsideSession = path.join(root, 'outside-session.json');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(outsideConversations, 'keep conversations outside untouched');
+    writeFileSync(outsideSession, 'keep session metadata outside untouched');
+    symlinkSync(outsideConversations, path.join(dir, 'conversations.json.tmp'));
+    symlinkSync(outsideSession, path.join(dir, 'session.json.tmp'));
+
+    sessions.saveSession({
+        name,
+        agents: [],
+        world: WORLD,
+        conversations: { hello: ['world'] },
+    });
+
+    assert.equal(readFileSync(outsideConversations, 'utf8'), 'keep conversations outside untouched');
+    assert.equal(readFileSync(outsideSession, 'utf8'), 'keep session metadata outside untouched');
+    assert.equal(sessions.readSession(name).name, name);
+    assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'conversations.json'), 'utf8')), { hello: ['world'] });
 });
