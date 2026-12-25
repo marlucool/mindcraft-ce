@@ -3,6 +3,36 @@ import { ProgressTracker } from './progress.js';
 import { toolResult } from './tool_result.js';
 import { selfPrompterOf } from './self_prompting/points.js';
 
+
+// Lifecycle/progress events are observers. A faulty listener must not break an action,
+// prevent later listeners from running, or create an unhandled rejection.
+function logObserverError(event, error, async = false) {
+    let message = 'unknown error';
+    try {
+        if (typeof error?.message === 'string') message = error.message;
+        else if (typeof error === 'string') message = error;
+    } catch {}
+    try { console.error(`Error in ${async ? 'async ' : ''}${event} listener:`, message); } catch {}
+}
+
+function emitObserverEvent(bot, event, ...args) {
+    const listeners = typeof bot?.rawListeners === 'function' ? bot.rawListeners(event) : null;
+    if (!listeners) {
+        try { bot?.emit?.(event, ...args); }
+        catch (error) { logObserverError(event, error); }
+        return;
+    }
+
+    for (const listener of listeners) {
+        try {
+            const result = listener.apply(bot, args);
+            Promise.resolve(result).catch(error => logObserverError(event, error, true));
+        } catch (error) {
+            logObserverError(event, error);
+        }
+    }
+}
+
 export class ActionManager {
     constructor(agent) {
         this.agent = agent;
@@ -81,7 +111,7 @@ export class ActionManager {
     }
     reportProgress(message) {
         this.progress.report(message);
-        this.agent.bot.emit('action_progress', {action: this.currentActionLabel, message});
+        emitObserverEvent(this.agent.bot, 'action_progress', {action: this.currentActionLabel, message});
     }
 
     attachSkillProgress(bot = this.agent.bot) {
@@ -160,7 +190,7 @@ export class ActionManager {
         // True when the action ended after its deadline but before its timer could fire; it is timed out all the same.
         const overran = () => !owner.signal.aborted && Date.now() >= owner.deadline;
         const timer = timeout > 0 ? setTimeout(timeUp, timeout * 60000) : null;
-        this.agent.bot.emit('action_start', {action: label, id: owner.id});
+        emitObserverEvent(this.agent.bot, 'action_start', {action: label, id: owner.id});
         let abort;
         try {
             const value = await Promise.race([
@@ -202,7 +232,7 @@ export class ActionManager {
                 // what the action paused was paused for the action: modes must come back even when it was
                 // cancelled or threw (an aborted action does not emit idle)
                 this.agent.bot?.modes?.unPauseAll?.();
-                if (!owner.signal.aborted) this.agent.bot.emit('idle');
+                if (!owner.signal.aborted) emitObserverEvent(this.agent.bot, 'idle');
             }
         }
     }
@@ -211,7 +241,7 @@ export class ActionManager {
         const ended = {...result, text, success: ['ok', 'partial'].includes(result.status), message: text,
             interrupted: owner.signal.aborted, timedout: Boolean(owner.timedout)};
         if (this.owner === owner) this.lastResult = ended;
-        this.agent.bot.emit('action_complete', {id: owner.id, result: ended});
+        emitObserverEvent(this.agent.bot, 'action_complete', {id: owner.id, result: ended});
         return ended;
     }
     _cancelledBeforeStart() {
