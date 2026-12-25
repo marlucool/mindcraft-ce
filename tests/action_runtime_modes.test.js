@@ -87,3 +87,40 @@ test('an action unpauses modes when it finishes, throws, or is stopped', async t
     assert.equal((await pending).status, 'cancelled');
     assert.equal(bot.modes.paused.has('self_defense'), false);
 });
+
+
+test('throwing sync and async observers cannot interrupt actions or other listeners', async t => {
+    t.mock.method(console, 'error', () => {});
+    const { bot, actions } = setup();
+    const calls = { start: 0, progress: 0, complete: 0, idle: 0, idleArgs: null };
+
+    bot.once('action_start', () => { throw new Error('sync start observer failed'); });
+    bot.on('action_start', () => Object.defineProperty({}, 'then', {
+        get() { throw new Error('hostile then getter failed'); },
+    }));
+    bot.on('action_start', () => { calls.start++; });
+    bot.on('action_progress', async () => { throw new Error('async progress observer failed'); });
+    bot.on('action_progress', () => { throw new Proxy({}, { get() { throw new Error('hostile error getter'); } }); });
+    bot.on('action_progress', () => { calls.progress++; });
+    bot.on('action_complete', () => { throw new Error('sync completion observer failed'); });
+    bot.on('action_complete', () => { calls.complete++; });
+    bot.on('idle', async () => { throw new Error('async idle observer failed'); });
+    bot.on('idle', (...args) => { calls.idle++; calls.idleArgs = args.length; });
+
+    const result = await actions.runAction('observed', async () => {
+        actions.reportProgress('still working');
+        return true;
+    }, { timeout: 0 });
+    await tick();
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(calls, { start: 1, progress: 1, complete: 1, idle: 1, idleArgs: 0 });
+    assert.equal(bot.listenerCount('action_start'), 2, 'once listeners are removed while persistent observers remain');
+    assert.equal(actions.executing, false);
+    assert.equal(actions.owner, null);
+    assert.equal(actions.waiting, 0);
+
+    const next = await actions.runAction('next', () => Promise.resolve(true), { timeout: 0 });
+    assert.equal(next.status, 'ok');
+    assert.equal(actions.executing, false);
+});
