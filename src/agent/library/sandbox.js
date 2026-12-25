@@ -20,6 +20,7 @@ import { EventEmitter } from 'events';
 import { createRequire } from 'module';
 import { Vec3 } from 'vec3';
 import { makeMembrane } from './membrane.js';
+import { actionContext, onActionCleanup, withAction } from '../action_context.js';
 import * as skills from './skills.js';
 import * as world from './world.js';
 
@@ -70,8 +71,98 @@ const BLOCKED_CALLS = Reflect.ownKeys(EventEmitter).flatMap(key => {
         : [];
 });
 
+
+// Event callbacks registered by generated code belong to the action that registered them. This carries its
+// AsyncLocalStorage context into Mineflayer's packet callbacks and removes listeners when that action ends.
+function makeActionListenerBinding(bot) {
+    const records = new WeakMap();
+
+    const stackFor = (emitter, event, listener, create = false) => {
+        let byListener = records.get(emitter);
+        if (!byListener && create) records.set(emitter, byListener = new WeakMap());
+        if (!byListener) return null;
+        let byEvent = byListener.get(listener);
+        if (!byEvent && create) byListener.set(listener, byEvent = new Map());
+        if (!byEvent) return null;
+        let stack = byEvent.get(event);
+        if (!stack && create) byEvent.set(event, stack = []);
+        return stack || null;
+    };
+
+    const forget = (emitter, event, listener, entry) => {
+        const stack = stackFor(emitter, event, listener);
+        if (!stack) return;
+        const index = stack.indexOf(entry);
+        if (index >= 0) stack.splice(index, 1);
+    };
+
+    const fail = (owner, error) => {
+        // Cancellation of a detached callback is expected; it must stop quietly and never affect a later action.
+        if (owner.signal.aborted || owner.completed) return;
+        // The thrown value belongs to generated code and may be a proxy with hostile getters or coercion hooks.
+        // Never let error reporting itself escape the callback boundary.
+        let message = 'unknown error';
+        try {
+            if (typeof error?.message === 'string') message = error.message;
+            else if (typeof error === 'string') message = error;
+        } catch {}
+        try { console.error('Generated event listener failed:', message); } catch {}
+        if (!owner.signal.aborted && !owner.completed && owner.controller) {
+            const reason = new Error(`Generated event listener failed: ${message}`);
+            reason.code = 'callback_error';
+            owner.controller.abort(reason);
+        }
+    };
+
+    return {
+        register(emitter, event, listener, method) {
+            const owner = actionContext(bot);
+            if (!owner) return listener;
+            if (owner.completed || owner.signal.aborted) throw new Error('Cannot register an event listener after its action has ended.');
+
+            const once = method === EventEmitter.prototype.once || method === EventEmitter.prototype.prependOnceListener;
+            const entry = { done: false, wrapped: null, unregister: null };
+            entry.cleanup = () => {
+                if (entry.done) return;
+                entry.done = true;
+                try {
+                    if (emitter instanceof EventEmitter) Reflect.apply(EventEmitter.prototype.removeListener, emitter, [event, entry.wrapped]);
+                    else if (typeof emitter.removeListener === 'function') Reflect.apply(emitter.removeListener, emitter, [event, entry.wrapped]);
+                } catch {}
+                entry.unregister?.();
+                forget(emitter, event, listener, entry);
+            };
+            entry.wrapped = function (...args) {
+                if (once) entry.cleanup();
+                if (owner.completed || owner.signal.aborted) return;
+                let result;
+                try {
+                    result = withAction(owner, () => Reflect.apply(listener, this, args));
+                    // Promise.resolve safely assimilates thenables. Reading result.then directly here could invoke
+                    // a generated getter outside the listener's error boundary and throw through the host emitter.
+                    Promise.resolve(result).catch(error => fail(owner, error));
+                } catch (error) {
+                    fail(owner, error);
+                    return;
+                }
+                return result;
+            };
+            entry.unregister = onActionCleanup(bot, entry.cleanup);
+            stackFor(emitter, event, listener, true).push(entry);
+            return entry.wrapped;
+        },
+        remove(emitter, event, listener) {
+            const stack = stackFor(emitter, event, listener);
+            const entry = stack?.[stack.length - 1];
+            if (!entry) return listener;
+            entry.cleanup();
+            return entry.wrapped;
+        },
+    };
+}
+
 export function makeSandbox(bot) {
-    const membrane = makeMembrane({ guarded: bot, blocked: BLOCKED, blockedCalls: BLOCKED_CALLS });
+    const membrane = makeMembrane({ guarded: bot, blocked: BLOCKED, blockedCalls: BLOCKED_CALLS, listenerBinding: makeActionListenerBinding(bot) });
     const loaded = new Map();
     const load = (name) => {
         if (!Object.hasOwn(PACKAGES, name))
